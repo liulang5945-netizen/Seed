@@ -80,6 +80,22 @@ def bits_per_byte(loss_nats: float) -> float:
     return float(loss_nats) / math.log(2.0)
 
 
+def _pad_last(t: torch.Tensor, target: int) -> torch.Tensor:
+    pad = target - int(t.shape[-1])
+    return t if pad == 0 else F.pad(t, (0, pad))
+
+
+def _pad_first(t: torch.Tensor, target: int) -> torch.Tensor:
+    pad = target - int(t.shape[0])
+    return t if pad == 0 else F.pad(t, (0, 0, 0, pad))
+
+
+def _pad_square(t: torch.Tensor, target: int) -> torch.Tensor:
+    pad0 = target - int(t.shape[0])
+    pad1 = target - int(t.shape[1])
+    return t if (pad0 == 0 and pad1 == 0) else F.pad(t, (0, pad1, 0, pad0))
+
+
 @dataclass(frozen=True)
 class NativeBackboneConfig:
     d_model: int = 256
@@ -352,6 +368,7 @@ class StatefulNeuralGroup(nn.Module):
         self.unit_ids: list[str] = [f"g{self.group_idx}/u{i}" for i in range(self.n_units)]
         self.unit_branches: list[str] = ["base"] * self.n_units
         self.retired_unit_ids: list[str] = []
+        self._last_keep_mask: torch.Tensor | None = None
 
         # Inter-group Q/K/V projections
         self.msg_q = nn.Linear(self.d_model, self.d_model, bias=False)
@@ -697,6 +714,8 @@ class TaijiNativeCognitiveBackbone(nn.Module):
         labels: torch.Tensor | None = None,
         p_allowed: float = 1.0,
         use_batched_fast_path: bool = True,
+        _credit_trace: dict[str, list[torch.Tensor]] | None = None,
+        _aux_out: dict[str, torch.Tensor] | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor | None, NativeSubjectState]:
         bsz, seq_len = byte_ids.shape
         a_byte, e_patch = self.encoder(byte_ids)
@@ -715,38 +734,43 @@ class TaijiNativeCognitiveBackbone(nn.Module):
 
         scale = 1.0 / math.sqrt(self.cfg.d_model)
         groups_typed = [cast(StatefulNeuralGroup, g) for g in self.groups]
-        uniform_groups = (
+        can_batch_groups = (
             use_batched_fast_path
             and len(groups_typed) > 0
-            and len({g.n_units for g in groups_typed}) == 1
-            and len({g.psi_rank for g in groups_typed}) == 1
+            and min(g.n_units for g in groups_typed) > 0
+            and min(g.psi_rank for g in groups_typed) > 0
             and len({g.use_fast_memory for g in groups_typed}) == 1
         )
 
-        if uniform_groups:
+        if can_batch_groups:
             n_groups = len(groups_typed)
             d_dim = self.cfg.d_model
+            max_units = max(g.n_units for g in groups_typed)
+            uniform_units = all(g.n_units == max_units for g in groups_typed)
+            max_psi_rank = max(g.psi_rank for g in groups_typed)
             caches = [g.prepare_tick_tensors(dt) for g in groups_typed]
 
             H = torch.stack(h_cur, dim=0)  # (G, B, D)
-            Z = torch.stack(z_cur, dim=0)  # (G, B, U)
-            A = torch.stack(a_cur, dim=0)  # (G, B, U)
+            Z = torch.stack([_pad_last(z, max_units) for z in z_cur], dim=0)  # (G, B, U_max)
+            A = torch.stack([_pad_last(a, max_units) for a in a_cur], dim=0)  # (G, B, U_max)
 
-            ALIVE = torch.stack([c["alive"] for c in caches], dim=0).unsqueeze(1)
-            C_mem = torch.stack([c["c"] for c in caches], dim=0).unsqueeze(1)
-            ETA = torch.stack([c["eta"] for c in caches], dim=0).unsqueeze(1)
-            B_ad = torch.stack([c["b"] for c in caches], dim=0).unsqueeze(1)
+            ALIVE = torch.stack(
+                [_pad_last(c["alive"], max_units) for c in caches], dim=0
+            ).unsqueeze(1)
+            C_mem = torch.stack([_pad_last(c["c"], max_units) for c in caches], dim=0).unsqueeze(1)
+            ETA = torch.stack([_pad_last(c["eta"], max_units) for c in caches], dim=0).unsqueeze(1)
+            B_ad = torch.stack([_pad_last(c["b"], max_units) for c in caches], dim=0).unsqueeze(1)
             ELL = torch.stack([c["ell"] for c in caches], dim=0).view(n_groups, 1, 1)
 
-            W_eff_T = torch.stack([c["w_eff"].t() for c in caches], dim=0)
-            R_dyn_T = torch.stack([c["r_dyn"].t() for c in caches], dim=0)
-            R_e_T = torch.stack([c["r_e"].t() for c in caches], dim=0)
-            P_T = torch.stack([c["p_dt"].t() for c in caches], dim=0)
+            W_eff_T = torch.stack([_pad_square(c["w_eff"].t(), max_units) for c in caches], dim=0)
+            R_dyn_T = torch.stack([_pad_last(c["r_dyn"].t(), max_units) for c in caches], dim=0)
+            R_e_T = torch.stack([_pad_last(c["r_e"].t(), max_units) for c in caches], dim=0)
+            P_T = torch.stack([_pad_first(c["p_dt"].t(), max_units) for c in caches], dim=0)
             WS_dyn_T = torch.stack([c["ws_dyn"].t() for c in caches], dim=0)
             WS_e_T = torch.stack([c["ws_e"].t() for c in caches], dim=0)
-            PV_dyn = torch.stack([c["pv_dyn"] for c in caches], dim=0)
-            PV_e = torch.stack([c["pv_e"] for c in caches], dim=0)
-            PU_T = torch.stack([c["pu_dt"].t() for c in caches], dim=0)
+            PV_dyn = torch.stack([_pad_last(c["pv_dyn"], max_psi_rank) for c in caches], dim=0)
+            PV_e = torch.stack([_pad_last(c["pv_e"], max_psi_rank) for c in caches], dim=0)
+            PU_T = torch.stack([_pad_first(c["pu_dt"].t(), max_psi_rank) for c in caches], dim=0)
 
             MQ_T = torch.stack([g.msg_q.weight.to(dtype=dt).t() for g in groups_typed], dim=0)
             MK_T = torch.stack([g.msg_k.weight.to(dtype=dt).t() for g in groups_typed], dim=0)
@@ -792,14 +816,29 @@ class TaijiNativeCognitiveBackbone(nn.Module):
                 PSI_out = torch.bmm(torch.bmm(X_dyn, PV_dyn) + E_pv[:, :, p_idx, :], PU_T)
                 UNIT_out = torch.bmm(Z * ALIVE, P_T)
                 PRE = torch.bmm(X_dyn, WS_dyn_T) + E_ws[:, :, p_idx, :] + PSI_out + UNIT_out
+                if _credit_trace is not None:
+                    e_t_exp = e_patch[:, p_idx, :].unsqueeze(0).expand(n_groups, -1, -1)
+                    x_full = torch.cat([X_dyn[:, :, :d_dim], e_t_exp, X_dyn[:, :, d_dim:]], dim=-1)
+                    _credit_trace["x_hist"].append(x_full.detach())
+                    if not PRE.requires_grad:
+                        PRE = PRE.requires_grad_(True)
+                    _credit_trace["pre_hist"].append(PRE)
                 H = (1.0 - ELL) * H + ELL * torch.tanh(PRE)
                 h_hist.append(H)
 
             H_stack = torch.stack(h_hist, dim=2)  # (G, B, P, D)
             z_stack = self.group_read_proj(H_stack.mean(dim=0))  # (B, P, D)
             h_cur = list(H.unbind(0))
-            z_cur = list(Z.unbind(0))
-            a_cur = list(A.unbind(0))
+            if uniform_units:
+                z_cur = list(Z.unbind(0))
+                a_cur = list(A.unbind(0))
+            else:
+                z_cur = [
+                    z_g[:, : g.n_units] for z_g, g in zip(Z.unbind(0), groups_typed, strict=True)
+                ]
+                a_cur = [
+                    a_g[:, : g.n_units] for a_g, g in zip(A.unbind(0), groups_typed, strict=True)
+                ]
             h_traces_tensors = list(H_stack.unbind(0))
 
             if self.residual_groups:
@@ -883,6 +922,12 @@ class TaijiNativeCognitiveBackbone(nn.Module):
         z_shifted = F.pad(z_stack[:, :-1, :], (0, 0, 1, 0))  # (B, P, D), strictly causal!
         z_per_byte = z_shifted.repeat_interleave(self.cfg.patch_size, dim=1)[:, :seq_len, :]
         logits = self.byte_out(torch.cat([a_byte, z_per_byte], dim=-1))
+        if _aux_out is not None:
+            h_mean = torch.stack(h_traces_tensors, dim=0).mean(dim=0)  # (B, P, D)
+            h_mean_shifted = F.pad(h_mean[:, :-1, :], (0, 0, 1, 0))
+            _aux_out["h_mean_per_byte"] = h_mean_shifted.repeat_interleave(
+                self.cfg.patch_size, dim=1
+            )[:, :seq_len, :]
 
         loss: torch.Tensor | None = None
         if labels is not None:
@@ -1018,6 +1063,101 @@ class TaijiNativeCognitiveBackbone(nn.Module):
         }
         return text, cur_state, meta
 
+    def compute_experience_copy_loss(
+        self,
+        prompt: bytes | str | torch.Tensor,
+        target: bytes | str | torch.Tensor,
+        records: Sequence[bytes | str],
+        *,
+        state: NativeSubjectState | None = None,
+        revoked_indices: Sequence[int] = (),
+        append_eos: bool = False,
+        copy_coverage_penalty: float = 0.0,
+    ) -> tuple[torch.Tensor, dict[str, float]]:
+        """Differentiable U2 §7 position-sensitive copy loss over valid UTF-8 target bytes."""
+        dev = self.encoder.byte_emb.weight.device
+
+        def _to_1d_long(v: bytes | str | torch.Tensor) -> torch.Tensor:
+            if isinstance(v, torch.Tensor):
+                return v.to(device=dev, dtype=torch.long).reshape(-1)
+            raw_seq = list(v.encode("utf-8")) if isinstance(v, str) else list(v)
+            return torch.tensor(raw_seq, dtype=torch.long, device=dev)
+
+        prompt_t = _to_1d_long(prompt)
+        if prompt_t.numel() == 0:
+            prompt_t = torch.tensor([BOS_BYTE], dtype=torch.long, device=dev)
+        target_t = _to_1d_long(target)
+        if target_t.numel() == 0:
+            raise ValueError("target must be non-empty for compute_experience_copy_loss")
+        if append_eos and int(target_t[-1].item()) != EOS_BYTE:
+            target_t = torch.cat([target_t, torch.tensor([EOS_BYTE], dtype=torch.long, device=dev)])
+        n_tgt = int(target_t.numel())
+
+        rec_bytes_list: list[list[int]] = []
+        for r in records:
+            rb = list(r.encode("utf-8")) if isinstance(r, str) else list(r)
+            rec_bytes_list.append(rb)
+        n_records = len(rec_bytes_list)
+        max_rec_len = max((len(rb) for rb in rec_bytes_list), default=1)
+        record_bytes = torch.zeros((n_records, max_rec_len), dtype=torch.long, device=dev)
+        record_valid = torch.zeros((n_records, max_rec_len), dtype=torch.bool, device=dev)
+        for r_idx, rb in enumerate(rec_bytes_list):
+            if rb:
+                record_bytes[r_idx, : len(rb)] = torch.tensor(rb, dtype=torch.long, device=dev)
+                record_valid[r_idx, : len(rb)] = True
+
+        cursor = self.copy_head.init_cursor(n_records, max_rec_len, device=dev)
+        if revoked_indices:
+            cursor, _ = self.copy_head.revoke(cursor, revoked_indices)
+            for idx in revoked_indices:
+                r_i = int(idx)
+                if 0 <= r_i < n_records:
+                    record_valid[r_i] = False
+
+        ctx_t = torch.cat([prompt_t, target_t[:-1]], dim=0)
+        if ctx_t.numel() > self.cfg.max_seq_bytes:
+            ctx_t = ctx_t[-self.cfg.max_seq_bytes :]
+        prompt_end = max(0, int(ctx_t.numel()) - n_tgt)
+        effective_tgt = int(ctx_t.numel()) - prompt_end
+        if effective_tgt < n_tgt:
+            target_t = target_t[-effective_tgt:]
+            n_tgt = effective_tgt
+
+        aux: dict[str, torch.Tensor] = {}
+        logits, _, _ = self(ctx_t.unsqueeze(0), state=state, p_allowed=0.0, _aux_out=aux)
+        h_mean_per_byte = aux["h_mean_per_byte"]
+
+        nlls: list[torch.Tensor] = []
+        remaining, lead = 0, 0
+        for step in range(n_tgt):
+            pos = prompt_end + step
+            sym = int(target_t[step].item())
+            mask = utf8_mask(remaining, lead, n_tgt - step, device=dev)
+            em = self.copy_head.step_emission(
+                h_mean_per_byte[0, pos],
+                logits[0, pos].float(),
+                cursor,
+                record_bytes,
+                record_valid,
+                mask,
+            )
+            nlls.append(-em["log_output"][sym])
+            cursor = self.copy_head.step_accept(cursor, em, sym, record_bytes, record_valid)
+            if sym != EOS_BYTE:
+                remaining, lead = advance_utf8(remaining, lead, sym)
+
+        nll_loss = torch.stack(nlls).mean()
+        cov_sum = cursor["coverage"].sum()
+        if copy_coverage_penalty > 0.0:
+            loss = nll_loss + float(copy_coverage_penalty) * (cov_sum / max(1, n_tgt))
+        else:
+            loss = nll_loss
+        return loss, {
+            "copy_nll": float(nll_loss.item()),
+            "coverage_sum": float(cov_sum.item()),
+            "n_target_bytes": float(n_tgt),
+        }
+
     def _refresh_cfg(self) -> None:
         units = tuple(cast(StatefulNeuralGroup, g).n_units for g in self.groups)
         self.cfg = NativeBackboneConfig(
@@ -1036,6 +1176,90 @@ class TaijiNativeCognitiveBackbone(nn.Module):
             max_seq_bytes=self.cfg.max_seq_bytes,
         )
 
+    def collect_group_credit_matrices(
+        self,
+        byte_ids: torch.Tensor,
+        labels: torch.Tensor,
+        state: NativeSubjectState | None = None,
+        *,
+        p_allowed: float = 0.0,
+        noise: float = 0.0,
+    ) -> list[dict[str, Any]]:
+        """Compute exact SVD credit matrices `C_g = sum delta x^T` per group without polluting `.grad`."""
+        groups_typed = [cast(StatefulNeuralGroup, g) for g in self.groups]
+        if not groups_typed:
+            return []
+        d_dim = self.cfg.d_model
+        was_training = self.training
+        credit_trace: dict[str, list[torch.Tensor]] = {"x_hist": [], "pre_hist": []}
+        try:
+            self.eval()
+            with torch.enable_grad():
+                _, loss, _ = self(
+                    byte_ids,
+                    state=state,
+                    labels=labels,
+                    p_allowed=p_allowed,
+                    use_batched_fast_path=True,
+                    _credit_trace=credit_trace,
+                )
+                pre_hist = credit_trace["pre_hist"]
+                x_hist = credit_trace["x_hist"]
+                if loss is None or not pre_hist:
+                    return []
+                grads_pre = torch.autograd.grad(
+                    loss,
+                    pre_hist,
+                    retain_graph=False,
+                    allow_unused=True,
+                )
+        finally:
+            if was_training:
+                self.train()
+
+        clean_grads = [
+            g_t.detach().float() if g_t is not None else torch.zeros_like(p_t, dtype=torch.float32)
+            for g_t, p_t in zip(grads_pre, pre_hist, strict=True)
+        ]
+        deltas_all = torch.stack(clean_grads, dim=2)  # (G, B, P, D)
+        inputs_all = torch.stack([x_t.float() for x_t in x_hist], dim=2)  # (G, B, P, 4D)
+
+        results: list[dict[str, Any]] = []
+        for g_idx, grp in enumerate(groups_typed):
+            deltas_g = deltas_all[g_idx].reshape(-1, d_dim).detach()
+            inputs_g = inputs_all[g_idx].reshape(-1, 4 * d_dim).detach()
+            if not bool((deltas_g != 0).any()):
+                c_mat = torch.zeros((d_dim, 4 * d_dim), device=deltas_g.device, dtype=torch.float32)
+            else:
+                gates = torch.ones(
+                    (deltas_g.shape[0], 1), device=deltas_g.device, dtype=torch.float32
+                )
+                c_mat = credit_matrix(deltas_g, inputs_g, gates)[0]
+            svd = choose_left_directions(c_mat, budget=d_dim, noise=noise)
+            rank = int(svd["rank"])
+            valid_sv = svd["singular_values"][:rank]
+            fro_norm = float(valid_sv.pow(2).sum().sqrt().item()) if valid_sv.numel() else 0.0
+            tau_g = float(
+                grp.tau_min + (grp.tau_max - grp.tau_min) * torch.sigmoid(grp.rho).detach().item()
+            )
+            ell_g = 1.0 - math.exp(-1.0 / max(1e-6, tau_g))
+            results.append(
+                {
+                    "group_idx": g_idx,
+                    "n_units": grp.n_units,
+                    "tau": round(tau_g, 4),
+                    "leak_ell": round(ell_g, 6),
+                    "deltas": deltas_g,
+                    "inputs": inputs_g,
+                    "credit": c_mat,
+                    "singular_values": svd["singular_values"].detach(),
+                    "rank": rank,
+                    "threshold": float(svd["threshold"]),
+                    "credit_fro_norm": fro_norm,
+                }
+            )
+        return results
+
     @torch.no_grad()
     def grow_stateful_units_svd_neutral_(
         self,
@@ -1045,6 +1269,7 @@ class TaijiNativeCognitiveBackbone(nn.Module):
         deltas: torch.Tensor | None = None,
         inputs: torch.Tensor | None = None,
         birth_id: str | None = None,
+        svd_noise: float = 0.0,
         seed: int = 0,
     ) -> dict[str, Any]:
         """CORE_ALG §11.2 + U2_NEURAL_UNIT §5: zero incoming r=0, non-zero outgoing p."""
@@ -1062,18 +1287,29 @@ class TaijiNativeCognitiveBackbone(nn.Module):
         if deltas is not None and inputs is not None:
             gates = torch.ones((deltas.shape[0], 1), device=deltas.device, dtype=deltas.dtype)
             c_mat = credit_matrix(deltas, inputs, gates)[0]
-            chosen = choose_left_directions(c_mat, budget)
+            chosen = choose_left_directions(c_mat, budget, noise=svd_noise)
             directions = chosen["directions"].to(device=dev, dtype=dt)
+            credit_mode = "svd_credit"
+            effective_rank = int(chosen["rank"])
         else:
             with torch.random.fork_rng(devices=[]):
                 torch.manual_seed(int(seed))
                 raw_dir = torch.randn(grp.d_model, budget, device=dev, dtype=dt)
                 directions, _ = torch.linalg.qr(raw_dir.float())
                 directions = directions[:, :budget].to(dtype=dt)
+            credit_mode = "qr_fallback"
+            effective_rank = int(directions.shape[1])
 
         count = int(directions.shape[1])
         if count == 0:
-            return {"op": "grow_stateful_units_svd_neutral", "count": 0, "skipped": True}
+            return {
+                "op": "grow_stateful_units_svd_neutral",
+                "group_idx": group_idx,
+                "count": 0,
+                "skipped": True,
+                "credit_mode": credit_mode,
+                "effective_rank": effective_rank,
+            }
 
         res = append_neutral_units(
             grp.unit_r.detach(),
@@ -1122,6 +1358,8 @@ class TaijiNativeCognitiveBackbone(nn.Module):
             "op": "grow_stateful_units_svd_neutral",
             "group_idx": group_idx,
             "count": count,
+            "credit_mode": credit_mode,
+            "effective_rank": effective_rank,
             "before_params": before_params,
             "after_params": self.count_parameters(),
         }
@@ -1340,6 +1578,7 @@ class TaijiNativeCognitiveBackbone(nn.Module):
         grp.unit_ids = [grp.unit_ids[i] for i in keep_idx]
         grp.unit_branches = [grp.unit_branches[i] for i in keep_idx]
         grp.n_units = len(keep_idx)
+        grp._last_keep_mask = keep_mask.detach().cpu().clone()
 
         self._refresh_cfg()
         event = {
@@ -1380,6 +1619,14 @@ class TaijiNativeCognitiveBackbone(nn.Module):
         """U2_NEURAL_UNIT §6: migrate AdamW moments across replaced/grown parameters."""
         new_handles = dict(self.named_parameters())
         old_to_new: dict[nn.Parameter, nn.Parameter] = {}
+        grp_keep_masks: dict[int, torch.Tensor] = {}
+        for g_idx, g_m in enumerate(self.groups):
+            grp = cast(StatefulNeuralGroup, g_m)
+            if (
+                grp._last_keep_mask is not None
+                and int(grp._last_keep_mask.sum().item()) == grp.n_units
+            ):
+                grp_keep_masks[g_idx] = grp._last_keep_mask
         migrated = 0
         added = 0
 
@@ -1393,12 +1640,51 @@ class TaijiNativeCognitiveBackbone(nn.Module):
             if old_p is new_p:
                 continue
             old_to_new[old_p] = new_p
+            km_cpu: torch.Tensor | None = None
+            if name.startswith("groups."):
+                parts = name.split(".", 2)
+                if len(parts) >= 2 and parts[1].isdigit():
+                    km_cpu = grp_keep_masks.get(int(parts[1]))
             old_state = optimizer.state.pop(old_p, None)
             if isinstance(old_state, dict) and old_state:
                 new_state: dict[str, Any] = {}
                 for k, v in old_state.items():
                     if isinstance(v, torch.Tensor) and v.shape == old_p.shape:
                         dst = torch.zeros_like(new_p, dtype=v.dtype, device=new_p.device)
+                        if km_cpu is not None and old_p.shape != new_p.shape:
+                            km = km_cpu.to(device=v.device)
+                            old_len = int(km.shape[0])
+                            new_len = int(km.sum().item())
+                            if v.ndim == 1 and v.shape[0] == old_len and new_p.shape[0] == new_len:
+                                dst.copy_(v[km].to(device=new_p.device))
+                                new_state[k] = dst
+                                continue
+                            if (
+                                v.ndim == 2
+                                and v.shape == (old_len, old_len)
+                                and new_p.shape == (new_len, new_len)
+                            ):
+                                dst.copy_(v[km][:, km].to(device=new_p.device))
+                                new_state[k] = dst
+                                continue
+                            if (
+                                v.ndim == 2
+                                and v.shape[0] == old_len
+                                and new_p.shape[0] == new_len
+                                and v.shape[1] == new_p.shape[1]
+                            ):
+                                dst.copy_(v[km].to(device=new_p.device))
+                                new_state[k] = dst
+                                continue
+                            if (
+                                v.ndim == 2
+                                and v.shape[1] == old_len
+                                and new_p.shape[1] == new_len
+                                and v.shape[0] == new_p.shape[0]
+                            ):
+                                dst.copy_(v[:, km].to(device=new_p.device))
+                                new_state[k] = dst
+                                continue
                         slices = tuple(
                             slice(0, min(int(os_), int(ns_)))
                             for os_, ns_ in zip(v.shape, new_p.shape, strict=True)
@@ -1415,6 +1701,9 @@ class TaijiNativeCognitiveBackbone(nn.Module):
         if old_to_new:
             for pg in optimizer.param_groups:
                 pg["params"] = [old_to_new.get(p, p) for p in pg["params"]]
+
+        for g_m in self.groups:
+            cast(StatefulNeuralGroup, g_m)._last_keep_mask = None
 
         return {"migrated": migrated, "added": added}
 

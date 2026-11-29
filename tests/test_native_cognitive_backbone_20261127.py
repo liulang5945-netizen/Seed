@@ -351,3 +351,436 @@ def test_batched_bmm_fast_path_matches_reference_forward_and_grads() -> None:
     for name in grads_ref:
         diff = float((grads_fast[name] - grads_ref[name]).abs().max().item())
         assert diff < 1e-4, f"grad mismatch for {name}: {diff}"
+
+
+def test_heterogeneous_bmm_fast_path_after_growth_and_recycle_matches_reference() -> None:
+    torch.manual_seed(53)
+    model = TaijiNativeCognitiveBackbone(NATIVE_PRESETS["native_byte_tiny"])
+    model.grow_stateful_units_svd_neutral_(group_idx=0, budget=12, seed=1)
+    model.proliferate_units_neutral_(group_idx=1, parent_indices=[0, 2, 4])
+    model.set_dormant_(2, [0, 1, 2])
+    model.retire_(3, [0, 1, 2, 3])
+    model.recycle_retired_(3)
+    model.grow_group_neutral_(seed=7)
+
+    assert model.topology_summary()["group_units"] == [108, 99, 96, 92]
+
+    x1 = torch.randint(0, 256, (3, 32))
+    y1 = torch.randint(0, 256, (3, 32))
+    x2 = torch.randint(0, 256, (3, 32))
+    y2 = torch.randint(0, 256, (3, 32))
+    st0 = model.init_state(3)
+
+    model.zero_grad(set_to_none=True)
+    logits_r1, loss_r1, st_r1 = model(x1, state=st0, labels=y1, use_batched_fast_path=False)
+    logits_r2, loss_r2, st_r2 = model(x2, state=st_r1, labels=y2, use_batched_fast_path=False)
+    assert loss_r1 is not None and loss_r2 is not None
+    (loss_r1 + loss_r2).backward()
+    grads_ref = {
+        name: p.grad.detach().clone() for name, p in model.named_parameters() if p.grad is not None
+    }
+
+    model.zero_grad(set_to_none=True)
+    logits_f1, loss_f1, st_f1 = model(x1, state=st0, labels=y1, use_batched_fast_path=True)
+    logits_f2, loss_f2, st_f2 = model(x2, state=st_f1, labels=y2, use_batched_fast_path=True)
+    assert loss_f1 is not None and loss_f2 is not None
+    (loss_f1 + loss_f2).backward()
+    grads_fast = {
+        name: p.grad.detach().clone() for name, p in model.named_parameters() if p.grad is not None
+    }
+
+    assert float((logits_f1 - logits_r1).abs().max().item()) < 1e-5
+    assert float((logits_f2 - logits_r2).abs().max().item()) < 1e-5
+    assert abs(float(loss_f1.item()) - float(loss_r1.item())) < 1e-5
+    assert abs(float(loss_f2.item()) - float(loss_r2.item())) < 1e-5
+
+    expected_units = [108, 99, 96, 92]
+    for g_idx, n_u in enumerate(expected_units):
+        assert st_f1.unit_z[g_idx].shape == (3, n_u)
+        assert st_f2.unit_z[g_idx].shape == (3, n_u)
+        assert st_f2.unit_a[g_idx].shape == (3, n_u)
+
+    for attr in (
+        "h_states",
+        "unit_z",
+        "unit_a",
+        "fast_memories",
+        "residual_h",
+        "residual_z",
+        "residual_a",
+    ):
+        for a, b in zip(getattr(st_f2, attr), getattr(st_r2, attr), strict=True):
+            assert float((a - b).abs().max().item()) < 1e-5, f"state mismatch for {attr}"
+
+    assert set(grads_fast) == set(grads_ref)
+    for name in grads_ref:
+        diff = float((grads_fast[name] - grads_ref[name]).abs().max().item())
+        assert diff < 1e-4, f"grad mismatch for {name}: {diff}"
+
+    # Heterogeneous group config with no-F fast-memory ablation preserves exact None grads
+    torch.manual_seed(61)
+    cfg_no_f = NativeBackboneConfig(
+        d_model=128, n_groups=4, group_units=(64, 80, 48, 72), use_fast_memory=False
+    )
+    m_no_f = TaijiNativeCognitiveBackbone(cfg_no_f)
+    m_no_f.zero_grad(set_to_none=True)
+    lr_no_f, loss_r_nf, _ = m_no_f(x1, labels=y1, use_batched_fast_path=False)
+    assert loss_r_nf is not None
+    loss_r_nf.backward()
+    g_r_nf = {
+        n: p.grad.detach().clone() for n, p in m_no_f.named_parameters() if p.grad is not None
+    }
+
+    m_no_f.zero_grad(set_to_none=True)
+    lf_no_f, loss_f_nf, _ = m_no_f(x1, labels=y1, use_batched_fast_path=True)
+    assert loss_f_nf is not None
+    loss_f_nf.backward()
+    g_f_nf = {
+        n: p.grad.detach().clone() for n, p in m_no_f.named_parameters() if p.grad is not None
+    }
+
+    assert float((lf_no_f - lr_no_f).abs().max().item()) < 1e-5
+    assert set(g_f_nf) == set(g_r_nf)
+    assert not any("fast_" in n for n in g_f_nf)
+    for name in g_r_nf:
+        diff = float((g_f_nf[name] - g_r_nf[name]).abs().max().item())
+        assert diff < 1e-4, f"no-F grad mismatch for {name}: {diff}"
+
+
+def test_svd_credit_adaptive_sizing_and_group_selection() -> None:
+    from taiji.native_growth_controller import choose_adaptive_unit_count
+
+    # 1. Pure sizing rules: sharp low-rank, flat high-rank, and strict zero-rank rejection
+    sharp_sv = torch.tensor([10.0, 2.0, 0.5, 0.1] + [0.01] * 12)
+    k_sharp, cov_sharp = choose_adaptive_unit_count(
+        sharp_sv, rank=16, max_budget=32, min_units=4, energy_threshold=0.85
+    )
+    assert k_sharp == 4
+    assert cov_sharp >= 0.85
+
+    flat_sv = torch.ones(20)
+    k_flat, cov_flat = choose_adaptive_unit_count(
+        flat_sv, rank=20, max_budget=16, min_units=4, energy_threshold=0.85
+    )
+    assert k_flat == 16
+    assert abs(cov_flat - 0.8) < 1e-4
+
+    assert choose_adaptive_unit_count(flat_sv, rank=0, max_budget=16) == (0, 0.0)
+
+    # 2. Group credit matrix capture leaves model .grad clean & detects dominant bottleneck group
+    torch.manual_seed(71)
+    model = TaijiNativeCognitiveBackbone(NATIVE_PRESETS["native_byte_tiny"])
+    x = torch.randint(0, 256, (2, 32))
+    y = torch.randint(0, 256, (2, 32))
+
+    # Boost group 2 outgoing weights so group 2 carries largest credit Frobenius norm
+    with torch.no_grad():
+        cast(StatefulNeuralGroup, model.groups[2]).unit_p.mul_(5.0)
+        cast(StatefulNeuralGroup, model.groups[2]).w_slow.weight.mul_(5.0)
+
+    stats = model.collect_group_credit_matrices(x, y)
+    assert len(stats) == 4
+    assert all(p.grad is None for p in model.parameters())
+    for item in stats:
+        assert item["credit"].shape == (model.cfg.d_model, 4 * model.cfg.d_model)
+        assert torch.isfinite(item["credit"]).all()
+
+    ctrl = NativeGrowthController(
+        NativeGrowthPolicy(
+            auto_grow_enabled=True,
+            delta_units=24,
+            min_delta_units=4,
+            svd_energy_threshold=0.85,
+            min_gain=0.0,
+            max_retention_drop=1.0,
+        ),
+        error_threshold=0.1,
+        patience=1,
+        cooldown=0,
+    )
+    plan = ctrl.select_svd_growth_plan(model, x, y)
+    scores = plan["group_selection_scores"]
+    norms = plan["group_credit_norms"]
+    assert plan["group_idx"] == scores.index(max(scores))
+    assert len(plan["group_leak_ells"]) == 4
+    assert 4 <= plan["count"] <= 24
+
+    ctrl_raw = NativeGrowthController(
+        NativeGrowthPolicy(
+            auto_grow_enabled=True,
+            delta_units=24,
+            min_delta_units=4,
+            normalize_group_credit_by_ell=False,
+            normalize_group_credit_by_size=False,
+        )
+    )
+    plan_raw = ctrl_raw.select_svd_growth_plan(model, x, y)
+    assert plan_raw["group_idx"] == norms.index(max(norms))
+
+    # 3. Full shadow cycle with real probe_batch grows selected group adaptively with neutral birth
+    prop = ctrl.propose_action(model, 0.5, step=1)
+    assert prop["action"] == "grow_stateful_units_svd"
+    grown, rec = ctrl.run_shadow_growth_cycle(
+        model,
+        prop,
+        adapt_fn=lambda _m: None,
+        eval_old_fn=lambda _m: 1.0,
+        eval_new_fn=lambda m: 1.1 if m.count_parameters() > model.count_parameters() else 1.0,
+        sample_input=x[:1],
+        probe_batch=(x, y),
+        seed=9,
+    )
+    assert rec["accepted"] is True
+    assert rec["sizing_mode"] == "svd_credit"
+    assert rec["birth_max_abs_diff"] < 1e-4
+    sel_g = rec["selected_group_idx"]
+    assert sel_g == plan["group_idx"]
+    assert rec["selected_count"] == plan["count"]
+    assert grown.topology_summary()["group_units"][sel_g] == 96 + rec["selected_count"]
+    assert rec["growth_event"]["credit_mode"] == "svd_credit"
+
+    # 4. Zero-credit sequence (too short for causal patch shift -> all credit zero) rejects cleanly
+    x_short = torch.randint(0, 256, (1, 8))
+    prop_zero = ctrl.propose_action(model, 0.5, step=2)
+    _, rec_zero = ctrl.run_shadow_growth_cycle(
+        model,
+        prop_zero,
+        adapt_fn=lambda _m: None,
+        eval_old_fn=lambda _m: 1.0,
+        eval_new_fn=lambda _m: 1.1,
+        probe_batch=(x_short, x_short),
+        seed=10,
+    )
+    assert rec_zero["accepted"] is False
+    assert rec_zero["reject_reason"] == "zero_credit_rank"
+
+
+def test_growth_controller_eval_cooldown_and_shadow_recycle() -> None:
+    torch.manual_seed(83)
+    model = TaijiNativeCognitiveBackbone(NATIVE_PRESETS["native_byte_tiny"])
+
+    ctrl = NativeGrowthController(
+        NativeGrowthPolicy(
+            auto_grow_enabled=True,
+            delta_units=8,
+            cooldown_evals=2,
+            max_growth_events=4,
+            recycle_activity_threshold=1e-4,
+            min_units_per_group=64,
+            max_recycle_per_group=8,
+            max_retention_drop=0.02,
+        ),
+        error_threshold=0.1,
+        patience=1,
+    )
+
+    # First 3 proposals spaced by cooldown_evals=2 prove >2 total growth events are no longer deadlocked
+    assert ctrl.propose_action(model, 0.5, step=1)["action"] == "grow_stateful_units_svd"
+    assert ctrl.propose_action(model, 0.5, step=2)["reason"] == "cooldown_active"
+    assert ctrl.propose_action(model, 0.5, step=3)["reason"] == "cooldown_active"
+    assert ctrl.propose_action(model, 0.5, step=4)["action"] == "grow_stateful_units_svd"
+    assert ctrl.propose_action(model, 0.5, step=5)["reason"] == "cooldown_active"
+    assert ctrl.propose_action(model, 0.5, step=6)["reason"] == "cooldown_active"
+    assert ctrl.propose_action(model, 0.5, step=7)["action"] == "grow_stateful_units_svd"
+
+    # Shadow recycling compacts zeroed low-contribution mature units & rolls back on retention breach
+    model.mark_all_mature_()
+    grp1 = cast(StatefulNeuralGroup, model.groups[1])
+    target_ids = [grp1.unit_ids[0], grp1.unit_ids[1], grp1.unit_ids[2]]
+    with torch.no_grad():
+        grp1.unit_p[:, :3].zero_()
+        grp1.unit_w_rec[:, :3].zero_()
+
+    # Retention breach simulation -> rollback cleanly
+    unchanged, rec_fail = ctrl.run_shadow_recycle_cycle(
+        model,
+        eval_old_fn=lambda m: 1.0 if m.count_parameters() == model.count_parameters() else 0.90,
+    )
+    assert rec_fail["accepted"] is False
+    assert "retention_breach" in rec_fail["reject_reason"]
+    assert unchanged.count_parameters() == model.count_parameters()
+
+    # Retention OK -> commits compacted topology and keeps fast bmm output consistent
+    compacted, rec_ok = ctrl.run_shadow_recycle_cycle(model, eval_old_fn=lambda _m: 1.0)
+    assert rec_ok["accepted"] is True
+    assert rec_ok["recycled_total"] == 3
+    assert compacted.topology_summary()["group_units"] == [96, 93, 96, 96]
+    compacted_g1 = cast(StatefulNeuralGroup, compacted.groups[1])
+    for rid in target_ids:
+        assert rid in compacted_g1.retired_unit_ids
+    x = torch.randint(0, 256, (2, 24))
+    with torch.no_grad():
+        la, _, _ = compacted(x, use_batched_fast_path=True)
+        lb, _, _ = compacted(x, use_batched_fast_path=False)
+    assert float((la - lb).abs().max().item()) < 1e-5
+
+    # Exact surviving-slot AdamW moment migration when retiring & recycling middle unit
+    opt_m = torch.optim.AdamW(model.parameters(), lr=1e-3)
+    opt_m.zero_grad(set_to_none=True)
+    _, l_m, _ = model(x, labels=x)
+    assert l_m is not None
+    l_m.backward()
+    opt_m.step()
+    g0 = cast(StatefulNeuralGroup, model.groups[0])
+    old_c_p = g0.unit_c
+    surviving_idx2_exp = opt_m.state[old_c_p]["exp_avg"][2].detach().clone()
+    handles = model.snapshot_param_handles()
+    model.retire_(0, [1])
+    model.recycle_retired_(0)
+    model.migrate_adamw_state_(opt_m, handles)
+    migrated_idx1_exp = opt_m.state[g0.unit_c]["exp_avg"][1].detach()
+    assert torch.equal(migrated_idx1_exp, surviving_idx2_exp)
+
+
+def test_experience_copy_loss_and_unrolled_fp1_writer_grads() -> None:
+    torch.manual_seed(97)
+    model = TaijiNativeCognitiveBackbone(NATIVE_PRESETS["native_byte_tiny"])
+    opt = torch.optim.AdamW(model.parameters(), lr=2e-3)
+
+    recs = ["档案编号：TJ79，负责人是林青。", "无关记录：档案馆例行检查。"]
+    opt.zero_grad(set_to_none=True)
+    loss0, meta0 = model.compute_experience_copy_loss(
+        "根据档案记录：", "编号TJ79，负责人林青", recs
+    )
+    assert torch.isfinite(loss0) and float(loss0.item()) > 0.0
+    loss0.backward()
+    for pname in (
+        "copy_head.rec_emb.weight",
+        "copy_head.route_proj.weight",
+        "copy_head.pos_proj.weight",
+        "copy_head.lam_head.weight",
+        "copy_head.gamma_head.weight",
+        "byte_out.weight",
+    ):
+        g = dict(model.named_parameters())[pname].grad
+        assert g is not None and torch.isfinite(g).all() and float(g.norm().item()) > 0.0
+    opt.step()
+
+    for _ in range(3):
+        opt.zero_grad(set_to_none=True)
+        lc, _ = model.compute_experience_copy_loss("根据档案记录：", "编号TJ79，负责人林青", recs)
+        lc.backward()
+        opt.step()
+    assert float(lc.item()) < float(loss0.item())
+    assert meta0["coverage_sum"] > 0.0
+
+    # Revoked episode with append_eos + distractor coverage penalty must yield finite gradients
+    opt.zero_grad(set_to_none=True)
+    loss_rev, meta_rev = model.compute_experience_copy_loss(
+        "根据档案记录：",
+        "暂无有效档案记录。",
+        recs,
+        revoked_indices=[0],
+        append_eos=True,
+        copy_coverage_penalty=0.35,
+    )
+    assert torch.isfinite(loss_rev)
+    loss_rev.backward()
+    assert meta_rev["coverage_sum"] >= 0.0
+    assert meta_rev["n_target_bytes"] == float(len("暂无有效档案记录。".encode()) + 1)
+
+    # Unrolled multi-window FP1 recall (with non-zero prior F so alpha also trains)
+    opt.zero_grad(set_to_none=True)
+    x_bg = torch.randint(0, 256, (2, 32))
+    x_w = torch.randint(0, 256, (2, 32))
+    x_q = torch.randint(0, 256, (2, 32))
+    y_q = x_q.clone()
+    y_q[:, :20] = 258
+    st0 = model.init_state(2)
+    with torch.no_grad():
+        _, _, st_pre = model(x_bg, state=st0, p_allowed=1.0)
+    _, _, st1 = model(x_w, state=st_pre.detach(), p_allowed=1.0)
+    _, loss_fp1, _ = model(x_q, state=st1, labels=y_q, p_allowed=0.0)
+    assert loss_fp1 is not None
+    loss_fp1.backward()
+    params_map = dict(model.named_parameters())
+    for suffix in (
+        "fast_k.weight",
+        "fast_v.weight",
+        "fast_alpha.weight",
+        "fast_gain.weight",
+        "fast_chi.weight",
+        "fast_q.weight",
+        "fast_read_out.weight",
+    ):
+        g = params_map[f"groups.0.{suffix}"].grad
+        assert g is not None and torch.isfinite(g).all() and float(g.norm().item()) > 0.0
+
+
+def test_interleaved_stream_balanced_val_and_stage_c_aux(tmp_path: Path) -> None:
+    import json
+
+    import numpy as np
+
+    from scripts.training.n38_2_02_pretrain_native_zh import (
+        _bucket_id,
+        _compute_stage_c_aux_loss,
+        _ensure_val_bytes,
+        _eval_fp1_recall_delta,
+        _extract_text,
+        _parse_source_specs,
+        _stream_byte_chunks,
+    )
+
+    assert _extract_text({"instruction": "计算加法", "input": "1+2", "output": "3"}) == (
+        "问：计算加法\n1+2\n答：3"
+    )
+    parsed_specs = _parse_source_specs(["E:\\Seed\\data\\a.jsonl:0.4", "data/b.jsonl"])
+    assert parsed_specs is not None and len(parsed_specs) == 2 and parsed_specs[0][1] == 0.4
+
+    src_a = tmp_path / "src_a.jsonl"
+    src_b = tmp_path / "src_b.jsonl"
+    dup_txt = "完全重复的跨来源中文文本片段用于去重检查。" * 3
+    lines_a: list[str] = [json.dumps({"text": dup_txt}, ensure_ascii=False)]
+    lines_b: list[str] = [json.dumps({"text": dup_txt}, ensure_ascii=False)]
+
+    # Ensure both train (<980) and val (980..989) documents exist in each source
+    for idx in range(200):
+        ta = f"来源甲正文条目编号{idx:03d}：今天我们学习中文基础表达。"
+        tb = f"来源乙对话条目编号{idx:03d}：请回答当前问题并核对档案。"
+        lines_a.append(json.dumps({"text": ta}, ensure_ascii=False))
+        lines_b.append(json.dumps({"text": tb}, ensure_ascii=False))
+    src_a.write_text("\n".join(lines_a) + "\n", encoding="utf-8")
+    src_b.write_text("\n".join(lines_b) + "\n", encoding="utf-8")
+
+    # Sanity: ensure at least one val doc exists in each source
+    assert any(980 <= _bucket_id(json.loads(ln)["text"]) < 990 for ln in lines_a)
+    assert any(980 <= _bucket_id(json.loads(ln)["text"]) < 990 for ln in lines_b)
+
+    specs = [(src_a, 0.5), (src_b, 0.5)]
+    val_path = tmp_path / "val_balanced.bin"
+    val_arr = _ensure_val_bytes(val_path, max_bytes=512, source_specs=specs)
+    assert len(val_arr) > 0
+    val_text = bytes(int(x) for x in val_arr.tolist() if int(x) < 256).decode(
+        "utf-8", errors="ignore"
+    )
+    assert "来源甲" in val_text and "来源乙" in val_text
+
+    stream = _stream_byte_chunks(32, 2, seed=11, source_specs=specs)
+    slot_chunks: list[list[int]] = [[], []]
+    prev_y_last: torch.Tensor | None = None
+    for _ in range(12):
+        bx, by = next(stream)
+        assert bx.shape == (2, 32) and by.shape == (2, 32)
+        if prev_y_last is not None:
+            # Slot continuity: last target byte of window t equals first input byte of window t+1
+            assert torch.equal(prev_y_last, bx[:, 0])
+        prev_y_last = by[:, -1]
+        for s_idx in range(2):
+            slot_chunks[s_idx].extend(int(v) for v in bx[s_idx].tolist())
+    joined = "".join(
+        bytes(v for v in buf if v < 256).decode("utf-8", errors="ignore") for buf in slot_chunks
+    )
+    assert "来源甲" in joined and "来源乙" in joined
+    assert joined.count("完全重复的跨来源中文文本片段用于去重检查") == 3
+
+    torch.manual_seed(101)
+    model = TaijiNativeCognitiveBackbone(NATIVE_PRESETS["native_byte_tiny"])
+    aux_loss, aux_meta = _compute_stage_c_aux_loss(model, np.random.default_rng(7), seq_bytes=64)
+    assert torch.isfinite(aux_loss) and aux_meta["aux_fp1_loss"] > 0.0
+    aux_loss.backward()
+    assert model.copy_head.route_proj.weight.grad is not None
+    assert cast(StatefulNeuralGroup, model.groups[0]).fast_k.weight.grad is not None
+
+    probe = _eval_fp1_recall_delta(model, seq_bytes=64)
+    assert {"nll_write", "nll_freeze", "nll_gain"} == set(probe)

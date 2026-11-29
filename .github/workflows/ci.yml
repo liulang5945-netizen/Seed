@@ -260,9 +260,13 @@ jobs:
         --deselect tests/taiji_native/test_u1r2_scale_supervision.py::test_neutral_birth_and_interventions
         --deselect tests/taiji_native/test_u1r2_scale_supervision.py::test_gradient_coverage_includes_temperature
         --deselect tests/taiji_native/test_u1r2_scale_supervision.py::test_encoding_oracle_still_faithful
+        --deselect tests/taiji_native/test_u1r2_scale_supervision.py::test_run_mode_refuses_without_authority
+        --deselect tests/taiji_native/test_u1r2_scale_supervision.py::test_actual_contract_run_gate
         --deselect tests/taiji_native/test_v1_hard_selection.py::test_parent_capsule_is_loudly_rejected
         --deselect tests/taiji_native/test_v1_hard_selection.py::test_only_two_tensors_are_trainable
         --deselect tests/taiji_native/test_v1_hard_selection.py::test_hard_forward_matches_parent_chain
+        --deselect tests/taiji_native/test_v1_hard_selection.py::test_source_pins_and_parent_capsules_match
+        --deselect tests/taiji_native/test_v1_hard_selection.py::test_run_guards_refuse_without_authority
     strategy:
       fail-fast: false
       matrix:
@@ -1022,9 +1026,13 @@ jobs:
         --deselect tests/taiji_native/test_u1r2_scale_supervision.py::test_neutral_birth_and_interventions
         --deselect tests/taiji_native/test_u1r2_scale_supervision.py::test_gradient_coverage_includes_temperature
         --deselect tests/taiji_native/test_u1r2_scale_supervision.py::test_encoding_oracle_still_faithful
+        --deselect tests/taiji_native/test_u1r2_scale_supervision.py::test_run_mode_refuses_without_authority
+        --deselect tests/taiji_native/test_u1r2_scale_supervision.py::test_actual_contract_run_gate
         --deselect tests/taiji_native/test_v1_hard_selection.py::test_parent_capsule_is_loudly_rejected
         --deselect tests/taiji_native/test_v1_hard_selection.py::test_only_two_tensors_are_trainable
         --deselect tests/taiji_native/test_v1_hard_selection.py::test_hard_forward_matches_parent_chain
+        --deselect tests/taiji_native/test_v1_hard_selection.py::test_source_pins_and_parent_capsules_match
+        --deselect tests/taiji_native/test_v1_hard_selection.py::test_run_guards_refuse_without_authority
     steps:
       # Frozen hashes describe the committed LF bytes; Windows checkout must not
       # convert plans/manifests/source to CRLF before their contracts run.

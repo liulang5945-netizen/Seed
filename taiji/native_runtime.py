@@ -294,6 +294,7 @@ class TaijiNativeRuntime:
         eval_old_fn: Callable[[TaijiNativeCognitiveBackbone], float],
         eval_new_fn: Callable[[TaijiNativeCognitiveBackbone], float],
         sample_input: torch.Tensor | None = None,
+        probe_batch: tuple[torch.Tensor, torch.Tensor] | None = None,
         optimizer: torch.optim.Optimizer | None = None,
         policy_path: str | Path | None = None,
         seed: int = 0,
@@ -310,6 +311,7 @@ class TaijiNativeRuntime:
             eval_old_fn=eval_old_fn,
             eval_new_fn=eval_new_fn,
             sample_input=sample_input,
+            probe_batch=probe_batch,
             outcome_router=self.outcome_router,
             seed=seed,
         )

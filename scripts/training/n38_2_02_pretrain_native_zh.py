@@ -19,7 +19,7 @@ import os
 import sys
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -41,6 +41,7 @@ from taiji.dynamic_byte_chunker import (  # noqa: E402
 from taiji.native_cognitive_backbone import (  # noqa: E402
     EOS_BYTE,
     NATIVE_PRESETS,
+    PAD_BYTE,
     NativeBackboneConfig,
     NativeSubjectState,
     StatefulNeuralGroup,
@@ -53,20 +54,20 @@ from taiji.native_growth_controller import (  # noqa: E402
 )
 
 NATIVE_DIR = ROOT / "data" / "n38_native_zh"
-VAL_BYTES_PATH = NATIVE_DIR / "val_bytes.bin"
+VAL_BYTES_PATH = NATIVE_DIR / "val_bytes_balanced_v2.bin"
 STATUS_PATH = NATIVE_DIR / "native_backbone_status.json"
 METRICS_PATH = NATIVE_DIR / "training_metrics.jsonl"
 DEFAULT_CKPT_DIR = NATIVE_DIR / "checkpoints"
 DEFAULT_POLICY_PATH = ROOT / "data" / "taiji_ops" / "growth_policy.json"
 
-TRAIN_SOURCES: list[Path] = [
-    ROOT / "data" / "simple_zh" / "simple_zh_texts.jsonl",
-    ROOT / "data" / "simple_zh" / "shared_core.jsonl",
-    ROOT / "data" / "simple_zh" / "dialogue_extended_clean.jsonl",
-    ROOT / "data" / "p3b_dialogue_subset.jsonl",
-    ROOT / "data" / "p3b_dialogue_fresh.jsonl",
-    ROOT / "data" / "ultradata" / "derived" / "ultradata_sft_nothink_simplezh.jsonl",
+TRAIN_SOURCE_SPECS: list[tuple[Path, float]] = [
+    (ROOT / "data" / "simple_zh" / "shared_core.jsonl", 0.30),
+    (ROOT / "data" / "simple_zh" / "dialogue_extended_clean.jsonl", 0.30),
+    (ROOT / "data" / "simple_zh" / "simple_zh_texts.jsonl", 0.20),
+    (ROOT / "data" / "p3b_dialogue_fresh.jsonl", 0.10),
+    (ROOT / "data" / "ultradata" / "derived" / "ultradata_sft_nothink_simplezh.jsonl", 0.10),
 ]
+TRAIN_SOURCES: list[Path] = [p for p, _ in TRAIN_SOURCE_SPECS]
 
 
 def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
@@ -110,21 +111,57 @@ def _extract_text(obj: dict[str, Any]) -> str:
             if isinstance(m, dict) and isinstance(m.get("value"), str)
         ]
         return "\n".join(parts)
+    if "instruction" in obj and isinstance(obj["instruction"], str):
+        inp = obj.get("input")
+        out = obj.get("output")
+        prompt = (
+            f"{obj['instruction']}\n{inp}"
+            if isinstance(inp, str) and inp.strip()
+            else obj["instruction"]
+        )
+        return f"问：{prompt}\n答：{out}" if isinstance(out, str) else prompt
+    if "prompt" in obj and isinstance(obj["prompt"], str):
+        resp = obj.get("response")
+        return f"问：{obj['prompt']}\n答：{resp}" if isinstance(resp, str) else obj["prompt"]
     return ""
+
+
+def _parse_source_specs(raw_specs: Sequence[str] | None) -> list[tuple[Path, float]] | None:
+    """Parse CLI `--source-spec path:weight` entries (supports Windows drive colons)."""
+    if not raw_specs:
+        return None
+    out: list[tuple[Path, float]] = []
+    for item in raw_specs:
+        raw = str(item).strip()
+        if not raw:
+            continue
+        weight = 1.0
+        path_str = raw
+        if ":" in raw:
+            cand_path, cand_w = raw.rsplit(":", 1)
+            try:
+                weight = float(cand_w)
+                path_str = cand_path
+            except ValueError:
+                pass
+        p = Path(path_str)
+        if not p.is_absolute():
+            p = ROOT / p
+        if weight > 0:
+            out.append((p, weight))
+    return out or None
 
 
 def _bucket_id(text: str) -> int:
     return int(hashlib.sha256(text.encode("utf-8")).hexdigest()[:8], 16) % 1000
 
 
-def _ensure_val_bytes(path: Path, max_bytes: int = 1_000_000) -> np.ndarray:
-    if path.exists():
-        return np.fromfile(path, dtype=np.uint16)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    buf: list[int] = []
-    for src in TRAIN_SOURCES:
-        if not src.exists():
-            continue
+def _text_digest16(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def _iter_source_texts(src: Path, *, val_split: bool, loop: bool) -> Iterator[str]:
+    while True:
         with src.open("r", encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 line = line.strip()
@@ -137,13 +174,77 @@ def _ensure_val_bytes(path: Path, max_bytes: int = 1_000_000) -> np.ndarray:
                 txt = _extract_text(obj).strip()
                 if len(txt) < 16:
                     continue
-                if 980 <= _bucket_id(txt) < 990:
-                    buf.extend(txt.encode("utf-8"))
-                    buf.append(EOS_BYTE)
-                    if len(buf) >= max_bytes:
-                        break
-        if len(buf) >= max_bytes:
+                bkt = _bucket_id(txt)
+                if val_split:
+                    if 980 <= bkt < 990:
+                        yield txt
+                elif bkt < 980:
+                    yield txt
+        if not loop:
             break
+
+
+def _ensure_val_bytes(
+    path: Path,
+    max_bytes: int = 1_000_000,
+    source_specs: Sequence[tuple[Path, float]] | None = None,
+) -> np.ndarray:
+    if path.exists():
+        return np.fromfile(path, dtype=np.uint16)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    specs = [(p, float(w)) for p, w in (source_specs or TRAIN_SOURCE_SPECS) if p.exists() and w > 0]
+    if not specs:
+        return np.zeros((0,), dtype=np.uint16)
+    total_w = sum(w for _, w in specs)
+    seen: set[str] = set()
+    per_source_chunks: list[list[int]] = []
+    for src, w in specs:
+        quota = max(1, int(round(max_bytes * (w / total_w))))
+        src_buf: list[int] = []
+        for txt in _iter_source_texts(src, val_split=True, loop=False):
+            dig = _text_digest16(txt)
+            if dig in seen:
+                continue
+            seen.add(dig)
+            src_buf.extend(txt.encode("utf-8"))
+            src_buf.append(EOS_BYTE)
+            if len(src_buf) >= quota:
+                src_buf = src_buf[:quota]
+                break
+        per_source_chunks.append(src_buf)
+
+    # Round-robin interleave 4KB blocks so every slice contains all weighted sources
+    buf: list[int] = []
+    block = 4096
+    offsets = [0] * len(per_source_chunks)
+    while len(buf) < max_bytes:
+        progressed = False
+        for i, chunk in enumerate(per_source_chunks):
+            off = offsets[i]
+            if off < len(chunk):
+                take = min(block, len(chunk) - off, max_bytes - len(buf))
+                buf.extend(chunk[off : off + take])
+                offsets[i] = off + take
+                progressed = True
+                if len(buf) >= max_bytes:
+                    break
+        if not progressed:
+            break
+
+    if len(buf) < max_bytes:
+        for src, _ in specs:
+            for txt in _iter_source_texts(src, val_split=True, loop=False):
+                dig = _text_digest16(txt)
+                if dig in seen:
+                    continue
+                seen.add(dig)
+                buf.extend(txt.encode("utf-8"))
+                buf.append(EOS_BYTE)
+                if len(buf) >= max_bytes:
+                    break
+            if len(buf) >= max_bytes:
+                break
+
     arr = np.array(buf[:max_bytes], dtype=np.uint16)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     arr.tofile(tmp)
@@ -152,41 +253,188 @@ def _ensure_val_bytes(path: Path, max_bytes: int = 1_000_000) -> np.ndarray:
 
 
 def _stream_byte_chunks(
-    seq_bytes: int, batch_size: int
+    seq_bytes: int,
+    batch_size: int,
+    *,
+    seed: int = 0,
+    source_specs: Sequence[tuple[Path, float]] | None = None,
 ) -> Iterator[tuple[torch.Tensor, torch.Tensor]]:
     chunk_len = seq_bytes + 1
-    buf: list[int] = []
-    batch_x: list[list[int]] = []
-    batch_y: list[list[int]] = []
-    existing = [p for p in TRAIN_SOURCES if p.exists()]
+    specs = [(p, float(w)) for p, w in (source_specs or TRAIN_SOURCE_SPECS) if p.exists() and w > 0]
+    if not specs:
+        raise FileNotFoundError("No existing TRAIN_SOURCE_SPECS files found")
+    weights = np.array([w for _, w in specs], dtype=np.float64)
+    probs = weights / weights.sum()
+    rng = np.random.default_rng(seed)
+
+    iters = [_iter_source_texts(p, val_split=False, loop=True) for p, _ in specs]
+    slot_bufs: list[list[int]] = [[] for _ in range(batch_size)]
+    seen: set[str] = set()
+
+    def _next_unique_doc(src_idx: int) -> list[int]:
+        it = iters[src_idx]
+        for _ in range(128):
+            txt = next(it)
+            dig = _text_digest16(txt)
+            if dig not in seen:
+                if len(seen) >= 100_000:
+                    seen.clear()
+                seen.add(dig)
+                return list(txt.encode("utf-8")) + [EOS_BYTE]
+        return list(next(it).encode("utf-8")) + [EOS_BYTE]
+
     while True:
-        for src in existing:
-            with src.open("r", encoding="utf-8", errors="replace") as fh:
-                for line in fh:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        obj = json.loads(line)
-                    except Exception:
-                        continue
-                    txt = _extract_text(obj).strip()
-                    if len(txt) < 16 or _bucket_id(txt) >= 980:
-                        continue
-                    buf.extend(txt.encode("utf-8"))
-                    buf.append(EOS_BYTE)
-                    while len(buf) >= chunk_len:
-                        chunk = buf[:chunk_len]
-                        buf = buf[chunk_len:]
-                        batch_x.append(chunk[:-1])
-                        batch_y.append(chunk[1:])
-                        if len(batch_x) == batch_size:
-                            yield (
-                                torch.tensor(batch_x, dtype=torch.long),
-                                torch.tensor(batch_y, dtype=torch.long),
-                            )
-                            batch_x.clear()
-                            batch_y.clear()
+        batch_x: list[list[int]] = []
+        batch_y: list[list[int]] = []
+        for slot in range(batch_size):
+            buf = slot_bufs[slot]
+            while len(buf) < chunk_len:
+                src_idx = int(rng.choice(len(specs), p=probs))
+                buf.extend(_next_unique_doc(src_idx))
+            chunk = buf[:chunk_len]
+            slot_bufs[slot] = buf[seq_bytes:]  # seamless byte-level slot continuity
+            batch_x.append(chunk[:-1])
+            batch_y.append(chunk[1:])
+        yield (
+            torch.tensor(batch_x, dtype=torch.long),
+            torch.tensor(batch_y, dtype=torch.long),
+        )
+
+
+_FP1_ENTITIES = ("青松", "苍鹰", "赤狐", "白鹿", "寒梅", "晨曦", "北风", "南山")
+_FP1_ATTRS = ("口令", "暗号", "代号", "密钥", "编号", "信标")
+_FP1_CODES = (
+    "TJ79",
+    "X402",
+    "K815",
+    "M336",
+    "Q918",
+    "B624",
+    "N507",
+    "R281",
+    "TJ-2026-8891",
+    "GH-4092-117",
+    "SW-9083-552",
+)
+_COPY_PERSONS = ("林青", "沈默", "苏禾", "陈实", "周远", "顾岚")
+_COPY_DISTRACTORS = (
+    "无关干扰记录：今天档案馆例行维护。",
+    "无关干扰记录：今天股市休市，各交易大厅暂停开放。",
+    "无关干扰记录：明天上午九点召开季度行政例会。",
+)
+
+
+def _sample_fp1_recall_batch(
+    rng: np.random.Generator,
+    batch_size: int = 2,
+    seq_bytes: int = 128,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Generate 2-window associative recall episodes for end-to-end FP1 training."""
+    w1_rows: list[list[int]] = []
+    q_seqs: list[list[int]] = []
+    q_tgts: list[list[int]] = []
+    filler = list("背景说明：请保持连续记忆，稍后会按字段进行精确查询。".encode())
+    for _ in range(batch_size):
+        ent = str(_FP1_ENTITIES[int(rng.integers(0, len(_FP1_ENTITIES)))])
+        attr = str(_FP1_ATTRS[int(rng.integers(0, len(_FP1_ATTRS)))])
+        code = str(_FP1_CODES[int(rng.integers(0, len(_FP1_CODES)))])
+        fact_b = list(f"记录：{ent}的{attr}是{code}。".encode())
+        w1 = (fact_b + [EOS_BYTE] + fact_b + filler * 4)[:seq_bytes]
+        if len(w1) < seq_bytes:
+            w1 = w1 + [PAD_BYTE] * (seq_bytes - len(w1))
+        w1_rows.append(w1)
+
+        q_pref = list(f"请问{ent}的{attr}是什么？答：".encode())
+        ans = list(code.encode("utf-8")) + [EOS_BYTE]
+        seq = q_pref + ans
+        q_seqs.append(seq[:-1])
+        q_tgts.append([PAD_BYTE] * (len(q_pref) - 1) + ans)
+
+    max_q = max(len(r) for r in q_seqs)
+    x_q_rows = [r + [PAD_BYTE] * (max_q - len(r)) for r in q_seqs]
+    y_q_rows = [r + [PAD_BYTE] * (max_q - len(r)) for r in q_tgts]
+    return (
+        torch.tensor(w1_rows, dtype=torch.long),
+        torch.tensor(x_q_rows, dtype=torch.long),
+        torch.tensor(y_q_rows, dtype=torch.long),
+    )
+
+
+def _sample_copy_episode(
+    rng: np.random.Generator, *, revoked: bool = False
+) -> tuple[str, str, list[str], tuple[int, ...]]:
+    code = str(_FP1_CODES[int(rng.integers(0, len(_FP1_CODES)))])
+    person = str(_COPY_PERSONS[int(rng.integers(0, len(_COPY_PERSONS)))])
+    rec0 = f"档案编号：{code}，负责人是{person}。"
+    rec1 = str(_COPY_DISTRACTORS[int(rng.integers(0, len(_COPY_DISTRACTORS)))])
+    prompt = "根据档案记录："
+    if revoked:
+        return prompt, "暂无有效档案记录。", [rec0, rec1], (0,)
+    return prompt, f"编号{code}，负责人{person}", [rec0, rec1], ()
+
+
+def _compute_stage_c_aux_loss(
+    model: TaijiNativeCognitiveBackbone,
+    rng: np.random.Generator,
+    *,
+    seq_bytes: int = 128,
+) -> tuple[torch.Tensor, dict[str, float]]:
+    """Compute Stage C unrolled FP1 KKT recall + U2 §7 copy_head supervision loss."""
+    dev = model.encoder.byte_emb.weight.device
+    dt = model.encoder.byte_emb.weight.dtype
+    x_bg, _, _ = _sample_fp1_recall_batch(rng, batch_size=2, seq_bytes=seq_bytes)
+    x_w, x_q, y_q = _sample_fp1_recall_batch(rng, batch_size=2, seq_bytes=seq_bytes)
+    x_bg, x_w, x_q, y_q = x_bg.to(dev), x_w.to(dev), x_q.to(dev), y_q.to(dev)
+    st0 = model.init_state(2, device=dev, dtype=dt)
+    with torch.no_grad():
+        _, _, st_pre = model(x_bg, state=st0, p_allowed=1.0)
+    st_pre = st_pre.detach()
+    _, _, st_w1 = model(x_w, state=st_pre, p_allowed=1.0)
+    _, loss_fp1, _ = model(x_q, state=st_w1, labels=y_q, p_allowed=0.0)
+    assert loss_fp1 is not None
+
+    pr_a, tg_a, recs_a, rev_a = _sample_copy_episode(rng, revoked=False)
+    loss_copy_a, _ = model.compute_experience_copy_loss(
+        pr_a, tg_a, recs_a, revoked_indices=rev_a, append_eos=True
+    )
+    pr_r, tg_r, recs_r, rev_r = _sample_copy_episode(rng, revoked=True)
+    loss_copy_r, _ = model.compute_experience_copy_loss(
+        pr_r, tg_r, recs_r, revoked_indices=rev_r, append_eos=True, copy_coverage_penalty=0.35
+    )
+    loss_copy = 0.5 * (loss_copy_a + loss_copy_r)
+    total = loss_fp1 + loss_copy
+    return total, {
+        "aux_fp1_loss": round(float(loss_fp1.item()), 4),
+        "aux_copy_loss": round(float(loss_copy.item()), 4),
+    }
+
+
+@torch.no_grad()
+def _eval_fp1_recall_delta(
+    model: TaijiNativeCognitiveBackbone, seq_bytes: int = 128
+) -> dict[str, float]:
+    """Deterministic cross-window probe measuring FP1 fast-memory write-vs-freeze NLL gain."""
+    was_training = model.training
+    model.eval()
+    dev = model.encoder.byte_emb.weight.device
+    dt = model.encoder.byte_emb.weight.dtype
+    rng = np.random.default_rng(20261128)
+    x_w, x_q, y_q = _sample_fp1_recall_batch(rng, batch_size=2, seq_bytes=seq_bytes)
+    x_w, x_q, y_q = x_w.to(dev), x_q.to(dev), y_q.to(dev)
+    st0 = model.init_state(2, device=dev, dtype=dt)
+    _, _, st_w = model(x_w, state=st0, p_allowed=1.0)
+    _, _, st_0 = model(x_w, state=st0, p_allowed=0.0)
+    _, lw, _ = model(x_q, state=st_w, labels=y_q, p_allowed=0.0)
+    _, l0, _ = model(x_q, state=st_0, labels=y_q, p_allowed=0.0)
+    if was_training:
+        model.train()
+    nll_w = float(lw.item()) if lw is not None else 0.0
+    nll_0 = float(l0.item()) if l0 is not None else 0.0
+    return {
+        "nll_write": round(nll_w, 4),
+        "nll_freeze": round(nll_0, 4),
+        "nll_gain": round(nll_0 - nll_w, 4),
+    }
 
 
 @torch.no_grad()
@@ -382,7 +630,8 @@ def _lr_for_step(
 
 def run_training(args: argparse.Namespace) -> dict[str, Any]:
     torch.set_num_threads(args.threads)
-    val_arr = _ensure_val_bytes(Path(args.val_bytes_path))
+    source_specs = _parse_source_specs(getattr(args, "source_spec", None))
+    val_arr = _ensure_val_bytes(Path(args.val_bytes_path), source_specs=source_specs)
 
     cfg = NATIVE_PRESETS[args.preset]
     seq_bytes = 128 if args.smoke else cfg.max_seq_bytes
@@ -396,27 +645,35 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
     ckpt_dir.mkdir(parents=True, exist_ok=True)
 
     latest_ckpt = ckpt_dir / "latest.pt"
+    init_path = Path(args.init_from) if args.init_from else None
     opt_step = 0
     bytes_seen = 0
     best_val_loss = float("inf")
     resume_state: dict[str, Any] | None = None
+    init_state: dict[str, Any] | None = None
     if args.resume and latest_ckpt.exists():
         resume_state = torch.load(latest_ckpt, map_location="cpu", weights_only=True)
-        if isinstance(resume_state, dict) and "cfg" in resume_state:
-            cfg = NativeBackboneConfig.from_dict(resume_state["cfg"])
+    elif init_path is not None and init_path.exists():
+        init_state = torch.load(init_path, map_location="cpu", weights_only=True)
+
+    load_src = resume_state if resume_state is not None else init_state
+    if isinstance(load_src, dict) and "cfg" in load_src:
+        cfg = NativeBackboneConfig.from_dict(load_src["cfg"])
 
     model = TaijiNativeCognitiveBackbone(cfg)
-    if resume_state is not None:
-        capsule_meta = resume_state.get("capsule_meta")
+    if load_src is not None:
+        capsule_meta = load_src.get("capsule_meta")
         if isinstance(capsule_meta, dict):
             for _ in range(int(capsule_meta.get("n_residual", 0))):
                 model.grow_group_neutral_()
             _apply_capsule_meta(model, capsule_meta)
-        macro_w = resume_state.get("model", {}).get("encoder.macro_delta")
+        macro_w = load_src.get("model", {}).get("encoder.macro_delta")
         if isinstance(macro_w, torch.Tensor) and macro_w.shape != model.encoder.macro_delta.shape:
             model.encoder.macro_delta = torch.nn.Parameter(torch.zeros_like(macro_w))
-        model.load_state_dict(resume_state["model"])
-        model.growth_lineage = list(resume_state.get("growth_lineage", []))
+        model.load_state_dict(load_src["model"])
+        model.growth_lineage = list(load_src.get("growth_lineage", []))
+
+    if resume_state is not None:
         opt_step = int(resume_state.get("opt_step", 0))
         bytes_seen = int(resume_state.get("bytes_seen", 0))
         best_val_loss = float(resume_state.get("best_val_loss", float("inf")))
@@ -426,7 +683,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
     else:
         subject_state = model.init_state(batch_size)
 
-    opt = torch.optim.AdamW(model.parameters(), lr=3e-4, betas=(0.9, 0.95), weight_decay=0.1)
+    opt = torch.optim.AdamW(model.parameters(), lr=args.max_lr, betas=(0.9, 0.95), weight_decay=0.1)
     if resume_state is not None and "opt" in resume_state:
         opt.load_state_dict(resume_state["opt"])
 
@@ -445,13 +702,18 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
         )
     )
 
-    stream = _stream_byte_chunks(seq_bytes, batch_size)
+    stream = _stream_byte_chunks(
+        seq_bytes, batch_size, seed=args.stream_seed, source_specs=source_specs
+    )
+    aux_rng = np.random.default_rng(int(args.stream_seed) + 17)
     t_start = time.monotonic()
     max_sec = args.max_hours * 3600.0
     last_train_loss = 0.0
     last_val_loss = best_val_loss if math.isfinite(best_val_loss) else 0.0
     last_val_bpb = round(bits_per_byte(last_val_loss), 4) if last_val_loss > 0 else 0.0
     last_sample = ""
+    last_aux_meta: dict[str, float] = {"aux_fp1_loss": 0.0, "aux_copy_loss": 0.0}
+    last_fp1_probe: dict[str, float] = {"nll_write": 0.0, "nll_freeze": 0.0, "nll_gain": 0.0}
     last_chunk_stats: dict[str, Any] = {
         "boundary_role": BOUNDARY_ROLE,
         "n_bytes": 0,
@@ -464,13 +726,14 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
 
     max_opt_steps = 4 if args.smoke else 10_000_000
     eval_every = 2 if args.smoke else args.eval_every
+    aux_every = 2 if args.smoke else args.aux_every
 
     while opt_step < max_opt_steps:
         elapsed = time.monotonic() - t_start
         if not args.smoke and elapsed >= max_sec:
             break
 
-        lr = _lr_for_step(opt_step, 400, total_steps_est, 3e-4, 3e-5)
+        lr = _lr_for_step(opt_step, 400, total_steps_est, args.max_lr, args.min_lr)
         for pg in opt.param_groups:
             pg["lr"] = lr
 
@@ -488,6 +751,11 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
             (loss / grad_accum).backward()
             accum_loss += float(loss.item()) / grad_accum
             subject_state = next_state.detach()
+        if aux_every > 0 and args.aux_weight > 0.0 and (opt_step + 1) % aux_every == 0:
+            aux_loss, last_aux_meta = _compute_stage_c_aux_loss(
+                model, aux_rng, seq_bytes=min(128, seq_bytes)
+            )
+            (args.aux_weight * aux_loss).backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         opt.step()
 
@@ -502,6 +770,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
             last_val_loss, last_val_bpb = evaluate_val(
                 model, val_arr, seq_bytes, batch_size, use_bf16, n_batches=4 if args.smoke else 16
             )
+            last_fp1_probe = _eval_fp1_recall_delta(model, seq_bytes=min(128, seq_bytes))
             last_chunk_stats = _compute_entropy_chunk_stats(
                 model, val_arr, seq_bytes, use_bf16, chunker
             )
@@ -545,14 +814,44 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                             m, val_arr, seq_bytes, batch_size, use_bf16, start_batch=2, n_batches=2
                         ),
                         sample_input=adapt_xb[:1, : min(64, adapt_xb.shape[1])],
+                        probe_batch=(adapt_xb, adapt_yb),
                         outcome_router=outcome_router,
                         seed=opt_step,
                     )
+                    receipts_path = status_path.parent / "growth_receipts.jsonl"
+                    with receipts_path.open("a", encoding="utf-8") as rf:
+                        rf.write(json.dumps(g_receipt, ensure_ascii=False) + "\n")
                     if g_receipt.get("accepted"):
                         model = grown_model
                         model.migrate_adamw_state_(opt, old_handles)
                         subject_state = _sync_state_after_growth(subject_state, model, batch_size)
                         params = model.count_parameters()
+
+            recycle_every = int(getattr(args, "recycle_every", 2000))
+            if (
+                not args.smoke
+                and opt_step >= args.min_growth_step
+                and recycle_every > 0
+                and opt_step % recycle_every == 0
+            ):
+                growth_controller.refresh_policy(policy_path)
+                old_handles = model.snapshot_param_handles()
+                recycled_model, r_receipt = growth_controller.run_shadow_recycle_cycle(
+                    model,
+                    eval_old_fn=lambda m: _eval_slice_neg_loss(
+                        m, val_arr, seq_bytes, batch_size, use_bf16, start_batch=0, n_batches=2
+                    ),
+                    outcome_router=outcome_router,
+                )
+                if r_receipt.get("action") != "no_recycle":
+                    receipts_path = status_path.parent / "growth_receipts.jsonl"
+                    with receipts_path.open("a", encoding="utf-8") as rf:
+                        rf.write(json.dumps(r_receipt, ensure_ascii=False) + "\n")
+                if r_receipt.get("accepted"):
+                    model = recycled_model
+                    model.migrate_adamw_state_(opt, old_handles)
+                    subject_state = _sync_state_after_growth(subject_state, model, batch_size)
+                    params = model.count_parameters()
 
             last_sample, _ = model.generate_utf8(
                 "今天我们一起", max_new_bytes=16 if args.smoke else 48
@@ -588,6 +887,9 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                             "val_bpb": last_val_bpb,
                             "lr": round(lr, 7),
                             "params": params,
+                            "aux_fp1_loss": last_aux_meta["aux_fp1_loss"],
+                            "aux_copy_loss": last_aux_meta["aux_copy_loss"],
+                            "fp1_probe": last_fp1_probe,
                             "entropy_chunk_stats": last_chunk_stats,
                         },
                         ensure_ascii=False,
@@ -623,6 +925,9 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                     "val_bpb": last_val_bpb,
                     "best_val_loss": round(best_val_loss, 4) if math.isfinite(best_val_loss) else 0,
                     "lr": round(lr, 7),
+                    "aux_fp1_loss": last_aux_meta["aux_fp1_loss"],
+                    "aux_copy_loss": last_aux_meta["aux_copy_loss"],
+                    "fp1_probe": last_fp1_probe,
                     "sample_generation": last_sample,
                     "entropy_chunk_stats": last_chunk_stats,
                     "growth_controller_receipts_count": len(growth_controller.history),
@@ -646,6 +951,9 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
         "val_loss": last_val_loss,
         "val_bpb": last_val_bpb,
         "best_val_loss": round(best_val_loss, 4) if math.isfinite(best_val_loss) else 0,
+        "aux_fp1_loss": last_aux_meta["aux_fp1_loss"],
+        "aux_copy_loss": last_aux_meta["aux_copy_loss"],
+        "fp1_probe": last_fp1_probe,
         "sample_generation": last_sample,
         "entropy_chunk_stats": last_chunk_stats,
         "growth_controller_receipts_count": len(growth_controller.history),
@@ -665,6 +973,14 @@ def main() -> int:
     ap.add_argument("--batch-size", type=int, default=16)
     ap.add_argument("--grad-accum", type=int, default=1)
     ap.add_argument("--eval-every", type=int, default=250)
+    ap.add_argument("--max-lr", type=float, default=3e-4)
+    ap.add_argument("--min-lr", type=float, default=3e-5)
+    ap.add_argument("--aux-every", type=int, default=10)
+    ap.add_argument("--aux-weight", type=float, default=0.25)
+    ap.add_argument("--stream-seed", type=int, default=0)
+    ap.add_argument("--source-spec", action="append", default=[])
+    ap.add_argument("--recycle-every", type=int, default=2000)
+    ap.add_argument("--init-from", default="")
     ap.add_argument("--val-bytes-path", default=str(VAL_BYTES_PATH))
     ap.add_argument("--ckpt-dir", default=str(DEFAULT_CKPT_DIR))
     ap.add_argument("--status-path", default=str(STATUS_PATH))
