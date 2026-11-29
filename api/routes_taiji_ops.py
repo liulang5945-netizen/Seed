@@ -148,7 +148,7 @@ def taiji_native_backbone() -> dict[str, Any]:
     baseline.setdefault("role", "baseline_transformer")
     return {
         "schema": "taiji-native-backbone-ops-v1",
-        "architecture": "taiji-native-byte-group-v3",
+        "architecture": "taiji-native-byte-group-v4",
         "input_encoding": "raw_utf8_bytes_259",
         "non_transformer": True,
         "growth_trigger_scope": "engineering_prototype",

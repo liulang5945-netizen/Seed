@@ -672,6 +672,8 @@ def _sync_state_after_growth(
             keep = min(int(oz.shape[1]), int(fresh.unit_z[i].shape[1]))
             fresh.unit_z[i][:, :keep].copy_(oz[:, :keep].to(dtype=fresh.unit_z[i].dtype))
             fresh.unit_a[i][:, :keep].copy_(oa[:, :keep].to(dtype=fresh.unit_a[i].dtype))
+    if prev.wb_cache is not None and fresh.wb_cache is not None:
+        fresh.wb_cache = prev.wb_cache.detach()
     return fresh.detach()
 
 
@@ -696,6 +698,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
     seq_bytes = 128 if args.smoke else cfg.max_seq_bytes
     batch_size = 2 if args.smoke else args.batch_size
     grad_accum = 1 if args.smoke else args.grad_accum
+    tbptt_windows = 1 if args.smoke else max(1, int(getattr(args, "tbptt_windows", 1)))
     use_bf16 = args.dtype == "bfloat16"
 
     ckpt_dir = Path(args.ckpt_dir)
@@ -747,7 +750,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
         opt.load_state_dict(resume_state["opt"])
 
     params = model.count_parameters()
-    bytes_per_opt = batch_size * seq_bytes * grad_accum
+    bytes_per_opt = batch_size * seq_bytes * grad_accum * tbptt_windows
     total_steps_est = max(100, int((args.max_hours * 3600.0 * 3500.0) / bytes_per_opt))
 
     policy_path = Path(args.policy_path)
@@ -803,17 +806,23 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
         opt.zero_grad(set_to_none=True)
         accum_loss = 0.0
         for _ in range(grad_accum):
-            xb, yb = next(stream)
-            last_xb, last_yb = xb, yb
-            if use_bf16:
-                with torch.amp.autocast("cpu", dtype=torch.bfloat16):
-                    _, loss, next_state = model(xb, state=subject_state, labels=yb)
-            else:
-                _, loss, next_state = model(xb, state=subject_state, labels=yb)
-            assert loss is not None
-            (loss / grad_accum).backward()
-            accum_loss += float(loss.item()) / grad_accum
-            subject_state = next_state.detach()
+            unroll_losses: list[torch.Tensor] = []
+            cur_st = subject_state
+            for _ in range(tbptt_windows):
+                xb, yb = next(stream)
+                last_xb, last_yb = xb, yb
+                if use_bf16:
+                    with torch.amp.autocast("cpu", dtype=torch.bfloat16):
+                        _, w_loss, cur_st = model(xb, state=cur_st, labels=yb)
+                else:
+                    _, w_loss, cur_st = model(xb, state=cur_st, labels=yb)
+                assert w_loss is not None
+                unroll_losses.append(w_loss)
+            loss_chain = torch.stack(unroll_losses).mean()
+            (loss_chain / grad_accum).backward()
+            accum_loss += float(loss_chain.item()) / grad_accum
+            assert cur_st is not None
+            subject_state = cur_st.detach()
         if aux_every > 0 and args.aux_weight > 0.0 and (opt_step + 1) % aux_every == 0:
             aux_loss, last_aux_meta = _compute_stage_c_aux_loss(
                 model, aux_rng, seq_bytes=min(128, seq_bytes)
@@ -965,7 +974,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                 status_path,
                 {
                     "schema": "taiji-n38-native-training-status-v2",
-                    "architecture": "taiji-native-byte-group-v3",
+                    "architecture": "taiji-native-byte-group-v4",
                     "input_encoding": "raw_utf8_bytes_259",
                     "non_transformer": True,
                     "subject_state_persisted": True,
@@ -1001,7 +1010,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
 
     final_payload = {
         "schema": "taiji-n38-native-training-status-v2",
-        "architecture": "taiji-native-byte-group-v3",
+        "architecture": "taiji-native-byte-group-v4",
         "input_encoding": "raw_utf8_bytes_259",
         "non_transformer": True,
         "subject_state_persisted": True,
@@ -1037,6 +1046,7 @@ def main() -> int:
     ap.add_argument("--dtype", default="float32", choices=("bfloat16", "float32"))
     ap.add_argument("--batch-size", type=int, default=16)
     ap.add_argument("--grad-accum", type=int, default=1)
+    ap.add_argument("--tbptt-windows", type=int, default=1)
     ap.add_argument("--eval-every", type=int, default=250)
     ap.add_argument("--max-lr", type=float, default=3e-4)
     ap.add_argument("--min-lr", type=float, default=3e-5)

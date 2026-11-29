@@ -103,7 +103,7 @@ def main() -> int:
 
     payload = {
         "schema": "taiji-n38-native-preflight-v2",
-        "architecture": "taiji-native-byte-group-v3",
+        "architecture": "taiji-native-byte-group-v4",
         "non_transformer": True,
         "input_encoding": "raw_utf8_bytes_259",
         "threads": threads,

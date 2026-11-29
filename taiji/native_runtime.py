@@ -283,6 +283,8 @@ class TaijiNativeRuntime:
                 keep = min(int(old_z.shape[1]), int(fresh.unit_z[i].shape[1]))
                 fresh.unit_z[i][:, :keep].copy_(old_z[:, :keep].to(dtype=fresh.unit_z[i].dtype))
                 fresh.unit_a[i][:, :keep].copy_(old_a[:, :keep].to(dtype=fresh.unit_a[i].dtype))
+        if self.subject_state.wb_cache is not None and fresh.wb_cache is not None:
+            fresh.wb_cache = self.subject_state.wb_cache.detach()
         self.subject_state = fresh.detach()
 
     def governed_growth_step(

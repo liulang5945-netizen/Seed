@@ -1,22 +1,20 @@
-"""态极 Native Byte-Group Cognitive Backbone (`taiji-native-byte-group-v3`).
+"""态极 Native Byte-Group Cognitive Backbone (`taiji-native-byte-group-v4`).
 
-Strictly aligned with `TAIJI_CORE_ALGORITHM_V1_DRAFT`, `SPEC-TAIJI-CLOSED_LOOP_U2`,
-and `SPEC-TAIJI_U2_NEURAL_UNIT_LIFECYCLE`, upgraded with clean-cut v3 operators:
+Unified native hierarchical cognitive architecture:
   * Pure UTF-8 raw byte input (`BYTE_VOCAB = 259`, `OUT_VOCAB = 257`) with 3-layer causal
-    SiLU Conv1d (`k=3, d=1/2/4`) + position-aware patch compressor & streaming 15B cone
-    (ZERO BPE, ZERO Transformer);
-  * Frequency-band-locked heterogeneous persistent neural groups with selective
-    input-conditioned leak gates `ell_t`, hollow cross-group Q/K/V messaging (`k != g`),
-    per-group gated readout routing, patch SwiGLU reasoning, and contextual FiLM byte decoding;
-  * Factorized low-rank stateful neural units (`unit_id`, `z`, `a`, `W_in @ W_out` in `O(U*R)`,
-    smooth non-dead-zone `c/eta/b`, and 5-stage lifecycle `proposed/immature/mature/dormant/retired`);
-  * Intra-window online FP1 KKT constrained quadratic fast memory (`taiji.u2_operators.fp1`)
-    with normalized gated readout, `allowed=False` bit-exact freeze, and `use_fast_memory=False`
-    no-F ablation switch;
-  * SVD zero-in / non-zero-out neutral birth (`grow_stateful_units_svd_neutral_`),
-    inheritance proliferation (`proliferate_units_neutral_`), additive residual group growth,
-    and decoupled AdamW weight-decay parameter groups;
-  * Strict UTF-8 legal byte streaming decoding (`O(1)` per byte) via `utf8_mask` + `utf8_state`.
+    SiLU Conv1d (`k=3, d=1/2/4`), `patch_size = 4` position-aware patch compressor,
+    streaming 15B receptive-field cone, and strict causal `EOS_BYTE` episode isolation;
+  * Two-stage vertical hierarchy (`2 stages x 3 groups = 6 groups`) over an additive
+    residual bus, bridged by a bounded causal RoPE Working-Buffer Patch Attention router
+    (`O(P * W)` complexity) for exact 2-hop K-composition and verbatim working recall;
+  * Band-locked heterogeneous persistent neural groups with selective input-conditioned
+    group leak gates `ell_t(x)`, low-rank selective unit keep-first gates `c_t(x)`,
+    `O(U * R)` factorized unit recurrence, and hollow cross-group messaging (`k != g`);
+  * Zero-lag query `q(H_{p-1}, u_p)` + tick-by-tick closed-form proximal error-correcting
+    Delta-KKT fast memory updates (`F_p = Pi(F_bar + omega * k * (v - F_bar^T k)^T)`),
+    plus zero-lag byte-level fast-memory cross-readout into a multiplicative SwiGLU decoder;
+  * Whitened subspace-orthogonal SVD neutral birth, inheritance proliferation, additive
+    residual group growth, 5-stage unit lifecycle, quantile shadow recycling, and U2 §7 copy.
 """
 
 from __future__ import annotations
@@ -31,6 +29,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from taiji.dynamic_byte_chunker import DynamicByteVocab
+from taiji.native_working_attention import WorkingBufferCache, WorkingBufferPatchAttention
 from taiji.u2_operators import (
     CursorState,
     Emission,
@@ -54,7 +53,7 @@ from taiji.u2_operators import (
 )
 from taiji.utf8_state import advance_utf8
 
-SCHEMA = "taiji-native-byte-group-v3"
+SCHEMA = "taiji-native-byte-group-v4"
 
 BYTE_VOCAB = 259  # 0..255 raw UTF-8 bytes, 256=EOS, 257=BOS, 258=PAD
 OUT_VOCAB = 257  # 0..255 + 256=EOS (matches u2_operators.utf8_mask)
@@ -153,17 +152,22 @@ def compute_group_tau_band(
 class NativeBackboneConfig:
     d_model: int = 256
     byte_emb_dim: int = 64
-    patch_size: int = 8
-    n_groups: int = 4
+    patch_size: int = 4
+    n_stages: int = 2
+    n_groups: int = 6
     group_units: int | tuple[int, ...] = 256
     rec_rank: int = 32
+    unit_gate_rank: int = 16
+    use_working_attn: bool = True
+    working_attn_heads: int = 4
+    working_attn_window: int = 128
     fast_key_dim: int = 32
     fast_val_dim: int = 32
     fast_radius: float = 4.0
     fp1_chunk_patches: int = 16
     psi_rank: int = 16
     tau_min: float = 0.5
-    tau_max: float = 128.0
+    tau_max: float = 384.0
     use_fast_memory: bool = True
     max_seq_bytes: int = 512
 
@@ -190,43 +194,64 @@ NATIVE_PRESETS: dict[str, NativeBackboneConfig] = {
     "native_byte_tiny": NativeBackboneConfig(
         d_model=128,
         byte_emb_dim=64,
-        patch_size=8,
-        n_groups=4,
-        group_units=96,
+        patch_size=4,
+        n_stages=2,
+        n_groups=6,
+        group_units=64,
         rec_rank=16,
+        unit_gate_rank=8,
+        use_working_attn=True,
+        working_attn_heads=4,
+        working_attn_window=64,
         fast_key_dim=16,
         fast_val_dim=16,
         fast_radius=4.0,
         fp1_chunk_patches=8,
         psi_rank=8,
+        tau_min=0.5,
+        tau_max=256.0,
         max_seq_bytes=256,
     ),
     "native_byte_small": NativeBackboneConfig(
         d_model=256,
         byte_emb_dim=64,
-        patch_size=8,
-        n_groups=4,
-        group_units=384,
+        patch_size=4,
+        n_stages=2,
+        n_groups=6,
+        group_units=256,
         rec_rank=32,
+        unit_gate_rank=16,
+        use_working_attn=True,
+        working_attn_heads=4,
+        working_attn_window=128,
         fast_key_dim=32,
         fast_val_dim=32,
         fast_radius=4.0,
         fp1_chunk_patches=16,
         psi_rank=16,
+        tau_min=0.5,
+        tau_max=384.0,
         max_seq_bytes=512,
     ),
     "native_byte_mid": NativeBackboneConfig(
         d_model=384,
         byte_emb_dim=64,
-        patch_size=8,
-        n_groups=4,
-        group_units=768,
+        patch_size=4,
+        n_stages=2,
+        n_groups=6,
+        group_units=512,
         rec_rank=48,
+        unit_gate_rank=16,
+        use_working_attn=True,
+        working_attn_heads=6,
+        working_attn_window=128,
         fast_key_dim=32,
         fast_val_dim=32,
         fast_radius=4.0,
         fp1_chunk_patches=16,
         psi_rank=24,
+        tau_min=0.5,
+        tau_max=512.0,
         max_seq_bytes=512,
     ),
 }
@@ -234,7 +259,7 @@ NATIVE_PRESETS: dict[str, NativeBackboneConfig] = {
 
 @dataclass
 class NativeSubjectState:
-    """Persistent cross-window / cross-session state (H, z, a, F, residual)."""
+    """Persistent cross-window / cross-session state (H, z, a, F, residual, working_buffer)."""
 
     h_states: list[torch.Tensor]
     unit_z: list[torch.Tensor]
@@ -243,6 +268,7 @@ class NativeSubjectState:
     residual_h: list[torch.Tensor]
     residual_z: list[torch.Tensor]
     residual_a: list[torch.Tensor]
+    wb_cache: WorkingBufferCache | None = None
 
     def detach(self) -> NativeSubjectState:
         return NativeSubjectState(
@@ -253,11 +279,12 @@ class NativeSubjectState:
             residual_h=[t.detach() for t in self.residual_h],
             residual_z=[t.detach() for t in self.residual_z],
             residual_a=[t.detach() for t in self.residual_a],
+            wb_cache=self.wb_cache.detach() if self.wb_cache is not None else None,
         )
 
-    def to_dict(self) -> dict[str, list[torch.Tensor]]:
-        """Serialize state to plain CPU tensor lists safe for `torch.load(..., weights_only=True)`."""
-        return {
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize state to plain CPU tensors safe for `torch.load(..., weights_only=True)`."""
+        out: dict[str, Any] = {
             "h_states": [t.detach().cpu().clone() for t in self.h_states],
             "unit_z": [t.detach().cpu().clone() for t in self.unit_z],
             "unit_a": [t.detach().cpu().clone() for t in self.unit_a],
@@ -266,16 +293,25 @@ class NativeSubjectState:
             "residual_z": [t.detach().cpu().clone() for t in self.residual_z],
             "residual_a": [t.detach().cpu().clone() for t in self.residual_a],
         }
+        if self.wb_cache is not None:
+            out["wb_cache"] = self.wb_cache.to_dict()
+        return out
 
     @classmethod
     def from_dict(
         cls,
-        data: dict[str, list[torch.Tensor]],
+        data: dict[str, Any],
         device: torch.device | None = None,
     ) -> NativeSubjectState:
         def _move(xs: list[torch.Tensor]) -> list[torch.Tensor]:
             return [x.to(device=device).clone() if device is not None else x.clone() for x in xs]
 
+        raw_wb = data.get("wb_cache")
+        wb = (
+            WorkingBufferCache.from_dict(raw_wb, device=device)
+            if isinstance(raw_wb, dict) and "k_raw" in raw_wb
+            else None
+        )
         return cls(
             h_states=_move(list(data["h_states"])),
             unit_z=_move(list(data["unit_z"])),
@@ -284,6 +320,7 @@ class NativeSubjectState:
             residual_h=_move(list(data.get("residual_h", []))),
             residual_z=_move(list(data.get("residual_z", []))),
             residual_a=_move(list(data.get("residual_a", []))),
+            wb_cache=wb,
         )
 
 
@@ -355,18 +392,55 @@ class BytePatchEncoder(nn.Module):
             "vocab_size": self.dynamic_vocab.vocab_size,
         }
 
-    def compress_patches(self, a_byte: torch.Tensor) -> torch.Tensor:
-        """Compress `(B, T, D)` causal byte features into `(B, P, D)` position-aware patches."""
+    def compress_patches(
+        self, a_byte: torch.Tensor, byte_ids: torch.Tensor | None = None
+    ) -> torch.Tensor:
+        """Compress `(B, T, D)` causal byte features into `(B, P, D)` EOS-isolated patches."""
         bsz, seq_len, d_dim = a_byte.shape
         rem = seq_len % self.patch_size
-        padded = F.pad(a_byte, (0, 0, 0, self.patch_size - rem)) if rem != 0 else a_byte
+        pad_len = (self.patch_size - rem) if rem != 0 else 0
+        padded = F.pad(a_byte, (0, 0, 0, pad_len)) if pad_len > 0 else a_byte
         n_patches = padded.shape[1] // self.patch_size
+        patch_view = padded.view(bsz, n_patches, self.patch_size, d_dim)
+        if byte_ids is not None:
+            is_eos = byte_ids == EOS_BYTE
+            doc_id = is_eos.to(dtype=torch.long).cumsum(dim=1)
+            if pad_len > 0:
+                doc_id = torch.cat([doc_id, doc_id[:, -1:].expand(bsz, pad_len)], dim=1)
+            doc_p = doc_id.view(bsz, n_patches, self.patch_size)
+            same_end = (doc_p == doc_p[:, :, -1:]).to(dtype=a_byte.dtype).unsqueeze(-1)
+            patch_view = patch_view * same_end
         pos_w = self.patch_pos_weight.to(dtype=a_byte.dtype).view(1, 1, self.patch_size, d_dim)
-        weighted = (padded.view(bsz, n_patches, self.patch_size, d_dim) * pos_w).mean(dim=2)
+        weighted = (patch_view * pos_w).mean(dim=2)
         return cast(torch.Tensor, weighted + self.patch_proj(F.silu(weighted)))
+
+    @staticmethod
+    def _causal_conv_k3(
+        conv: nn.Conv1d, h: torch.Tensor, dilation: int, doc_id: torch.Tensor | None
+    ) -> torch.Tensor:
+        """Causal Conv1d (`k=3`) that zeroes cross-episode taps when `EOS_BYTE` is present."""
+        if doc_id is None:
+            return cast(torch.Tensor, conv(F.pad(h, (2 * dilation, 0))))
+        bsz, _, seq_len = h.shape
+        w = conv.weight  # (C_out, C_in, 3)
+        out = F.conv1d(h, w[:, :, 2:3], conv.bias)
+        if seq_len > dilation:
+            m1 = (doc_id[:, dilation:] == doc_id[:, :-dilation]).to(dtype=h.dtype).unsqueeze(1)
+            y1 = F.conv1d(h[:, :, :-dilation], w[:, :, 1:2], None) * m1
+            out = out + F.pad(y1, (dilation, 0))
+        if seq_len > 2 * dilation:
+            d2 = 2 * dilation
+            m0 = (doc_id[:, d2:] == doc_id[:, :-d2]).to(dtype=h.dtype).unsqueeze(1)
+            y0 = F.conv1d(h[:, :, :-d2], w[:, :, 0:1], None) * m0
+            out = out + F.pad(y0, (d2, 0))
+        return out
 
     def forward_last_byte(self, tail_ids: torch.Tensor) -> torch.Tensor:
         """Compute exact `a_byte[:, -1, :]` in O(1) using at most the last 15 causal bytes."""
+        if int(tail_ids.shape[0]) == 1 and bool((tail_ids == EOS_BYTE).any()):
+            eos_pos = torch.nonzero(tail_ids[0] == EOS_BYTE, as_tuple=False).flatten()
+            last_eos = int(eos_pos[-1].item())
+            tail_ids = tail_ids[:, last_eos:]
         seq_len = int(tail_ids.shape[1])
         if seq_len < self.CONV_RECEPTIVE_FIELD:
             x = self._embed_symbols(tail_ids).transpose(1, 2)
@@ -384,16 +458,22 @@ class BytePatchEncoder(nn.Module):
     def forward(self, byte_ids: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Return strictly causal per-byte features `(B, T, D)` and patch embeddings `(B, P, D)`."""
         x = self._embed_symbols(byte_ids).transpose(1, 2)  # (B, E, T)
-        h1 = F.silu(self.conv1(F.pad(x, (2, 0))))
-        h2 = h1 + F.silu(self.conv2(F.pad(self._chan_scale_floor_norm(h1), (4, 0))))
-        h3 = h2 + F.silu(self.conv3(F.pad(self._chan_scale_floor_norm(h2), (8, 0))))
+        has_eos = bool((byte_ids == EOS_BYTE).any())
+        doc_id = (byte_ids == EOS_BYTE).to(dtype=torch.long).cumsum(dim=1) if has_eos else None
+        h1 = F.silu(self._causal_conv_k3(self.conv1, x, 1, doc_id))
+        h2 = h1 + F.silu(
+            self._causal_conv_k3(self.conv2, self._chan_scale_floor_norm(h1), 2, doc_id)
+        )
+        h3 = h2 + F.silu(
+            self._causal_conv_k3(self.conv3, self._chan_scale_floor_norm(h2), 4, doc_id)
+        )
         a_byte = h3.transpose(1, 2)  # (B, T, D)
-        e_patch = self.compress_patches(a_byte)
+        e_patch = self.compress_patches(a_byte, byte_ids=byte_ids)
         return a_byte, e_patch
 
 
 class StatefulNeuralGroup(nn.Module):
-    """Band-locked heterogeneous neural group with selective leak, O(U*R) recurrence & FP1."""
+    """Band-locked group with selective unit/group gates, O(U*R) recurrence & Delta-KKT fast memory."""
 
     def __init__(
         self,
@@ -408,6 +488,7 @@ class StatefulNeuralGroup(nn.Module):
         tau_init: float,
         tau_min: float = 0.5,
         tau_max: float = 128.0,
+        unit_gate_rank: int = 16,
         use_fast_memory: bool = True,
         *,
         is_residual: bool = False,
@@ -417,6 +498,7 @@ class StatefulNeuralGroup(nn.Module):
         self.d_model = int(d_model)
         self.n_units = int(n_units)
         self.rec_rank = int(rec_rank)
+        self.unit_gate_rank = int(unit_gate_rank)
         self.fast_key_dim = int(fast_key_dim)
         self.fast_val_dim = int(fast_val_dim)
         self.fast_radius = float(fast_radius)
@@ -432,7 +514,7 @@ class StatefulNeuralGroup(nn.Module):
         )
         self.rho = nn.Parameter(torch.tensor(math.log(frac / (1.0 - frac)), dtype=torch.float32))
 
-        in_dim = 4 * self.d_model  # [N(H_g), e_patch, m_g, r_F]
+        in_dim = 4 * self.d_model  # [N(H_g), u_stage, m_g, r_F]
         self.w_slow = nn.Linear(in_dim, self.d_model, bias=False)
         nn.init.normal_(self.w_slow.weight, std=0.02)
 
@@ -443,7 +525,7 @@ class StatefulNeuralGroup(nn.Module):
         self.psi_u = nn.Parameter(torch.zeros(self.d_model, self.psi_rank))
         self.psi_v = nn.Parameter(torch.randn(in_dim, self.psi_rank) * 0.02)
 
-        # Factorized O(U*R) stateful neural units (smooth non-dead-zone c/eta/b)
+        # Factorized O(U*R) stateful neural units + low-rank keep-first selective unit gate c_t(x)
         self.unit_r = nn.Parameter(torch.randn(self.n_units, in_dim) * (0.5 / math.sqrt(in_dim)))
         self.unit_p = nn.Parameter(
             torch.randn(self.d_model, self.n_units) * (0.5 / math.sqrt(max(1, self.n_units)))
@@ -452,7 +534,13 @@ class StatefulNeuralGroup(nn.Module):
         self.unit_w_out = nn.Parameter(
             torch.randn(self.rec_rank, self.n_units) * (0.5 / math.sqrt(max(1, self.n_units)))
         )
-        self.unit_c_logit = nn.Parameter(torch.zeros(self.n_units))
+        self.unit_gate_in = nn.Linear(in_dim, self.unit_gate_rank, bias=False)
+        nn.init.normal_(self.unit_gate_in.weight, std=1.0 / math.sqrt(in_dim))
+        self.unit_gate_u = nn.Parameter(
+            torch.randn(self.n_units, self.unit_gate_rank)
+            * (0.1 / math.sqrt(max(1, self.unit_gate_rank)))
+        )
+        self.unit_c_logit = nn.Parameter(torch.full((self.n_units,), 1.2))
         self.unit_eta_logit = nn.Parameter(torch.full((self.n_units,), -2.2))
         self.unit_b_raw = nn.Parameter(torch.full((self.n_units,), -2.5))
 
@@ -474,9 +562,10 @@ class StatefulNeuralGroup(nn.Module):
         nn.init.normal_(self.msg_k.weight, std=0.02)
         nn.init.normal_(self.msg_v.weight, std=0.02)
 
-        # FP1 KKT Fast Memory projections + normalized readout gain (fan-in scaled for active ball)
+        # Zero-lag query `fast_q([N(H), N(u_in)])` + tick-by-tick error-correcting Delta-FP1
         inv_sqrt_d = 1.0 / math.sqrt(self.d_model)
-        self.fast_q = nn.Linear(self.d_model, self.fast_key_dim, bias=False)
+        inv_sqrt_2d = 1.0 / math.sqrt(2 * self.d_model)
+        self.fast_q = nn.Linear(2 * self.d_model, self.fast_key_dim, bias=False)
         self.fast_k = nn.Linear(self.d_model, self.fast_key_dim, bias=False)
         self.fast_v = nn.Linear(self.d_model, self.fast_val_dim, bias=False)
         self.fast_read_out = nn.Linear(self.fast_val_dim, self.d_model, bias=False)
@@ -484,17 +573,18 @@ class StatefulNeuralGroup(nn.Module):
         self.fast_alpha = nn.Linear(self.d_model, self.fast_key_dim, bias=True)
         self.fast_gain = nn.Linear(self.d_model, 1, bias=True)
         self.fast_chi = nn.Linear(self.d_model, 1, bias=True)
-        nn.init.normal_(self.fast_q.weight, std=2.0 * inv_sqrt_d)
+        nn.init.normal_(self.fast_q.weight, std=2.0 * inv_sqrt_2d)
         nn.init.normal_(self.fast_k.weight, std=2.0 * inv_sqrt_d)
         nn.init.normal_(self.fast_v.weight, std=2.0 * inv_sqrt_d)
         nn.init.normal_(self.fast_read_out.weight, std=1.0 / math.sqrt(max(1, self.fast_val_dim)))
-        nn.init.constant_(self.fast_alpha.bias, 1.5)
+        nn.init.constant_(self.fast_alpha.bias, 2.5)
         nn.init.constant_(self.fast_chi.bias, 0.0)
 
         if self.is_residual:
             # CORE_ALG §11.3: zero incoming mapping for residual group at birth
             self.w_slow.weight.data.zero_()
             self.ell_proj.weight.data.zero_()
+            self.unit_gate_in.weight.data.zero_()
             self.psi_v.data.zero_()
             self.unit_r.data.zero_()
 
@@ -512,18 +602,20 @@ class StatefulNeuralGroup(nn.Module):
     def unit_coefficients(
         self, dtype: torch.dtype
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        c = (0.999 * torch.sigmoid(self.unit_c_logit)).to(dtype=dtype)
+        c_bias = self.unit_c_logit.to(dtype=dtype)
         eta = (1e-4 + (1.0 - 1e-4) * torch.sigmoid(self.unit_eta_logit)).to(dtype=dtype)
         b = (2.0 * torch.sigmoid(self.unit_b_raw)).to(dtype=dtype)
-        return c, eta, b
+        return c_bias, eta, b
 
     def prepare_tick_tensors(self, dtype: torch.dtype) -> dict[str, torch.Tensor]:
         """Hoist invariant masks, smooth gates, splits, and dtype casts once outside the tick loop."""
         d = self.d_model
         alive = self.alive_mask(dtype)
-        c, eta, b = self.unit_coefficients(dtype)
+        c_bias, eta, b = self.unit_coefficients(dtype)
         w_in_dt = self.unit_w_in.to(dtype=dtype)
         w_out_dt = self.unit_w_out.to(dtype=dtype)
+        ugi_dt = self.unit_gate_in.weight.to(dtype=dtype)
+        ugu_dt = self.unit_gate_u.to(dtype=dtype)
         r_dt = self.unit_r.to(dtype=dtype)
         p_dt = self.unit_p.to(dtype=dtype)
         ws_dt = self.w_slow.weight.to(dtype=dtype)
@@ -534,11 +626,14 @@ class StatefulNeuralGroup(nn.Module):
         ell_bias = torch.log(base_ell / (1.0 - base_ell)).to(dtype=dtype)
         return {
             "alive": alive,
-            "c": c,
+            "c_bias": c_bias,
             "eta": eta,
             "b": b,
             "w_in_dt": w_in_dt,
             "w_out_dt": w_out_dt,
+            "ugi_e": ugi_dt[:, d : 2 * d],
+            "ugi_dyn": torch.cat([ugi_dt[:, :d], ugi_dt[:, 2 * d :]], dim=-1),
+            "ugu_dt": ugu_dt,
             "r_e": r_dt[:, d : 2 * d],
             "r_dyn": torch.cat([r_dt[:, :d], r_dt[:, 2 * d :]], dim=-1),
             "p_dt": p_dt,
@@ -557,6 +652,7 @@ class StatefulNeuralGroup(nn.Module):
         self,
         x_dyn: torch.Tensor,
         e_r: torch.Tensor,
+        e_ugi: torch.Tensor,
         e_ws: torch.Tensor,
         e_ep: torch.Tensor,
         e_pv: torch.Tensor,
@@ -565,11 +661,12 @@ class StatefulNeuralGroup(nn.Module):
         a_prev: torch.Tensor,
         cache: dict[str, torch.Tensor],
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Exact v3 tick using pre-hoisted weights & pre-projected patch input."""
+        """Exact v4 tick using pre-hoisted weights & pre-projected patch input."""
         alive = cache["alive"]
-        c = cache["c"]
         eta = cache["eta"]
         b = cache["b"]
+        g_lat = F.linear(x_dyn, cache["ugi_dyn"]) + e_ugi
+        c = 0.999 * torch.sigmoid(cache["c_bias"] + F.linear(g_lat, cache["ugu_dt"]))
         z_alive = z_prev * alive
         z_lat = F.linear(z_alive, cache["w_out_dt"])
         v_rec = F.linear(z_lat, cache["w_in_dt"])
@@ -584,10 +681,14 @@ class StatefulNeuralGroup(nn.Module):
         h_next = (1.0 - ell) * h_prev + ell * torch.tanh(pre_act)
         return h_next, z_next, a_next
 
-    def read_fast(self, h_prev: torch.Tensor, f_prev: torch.Tensor) -> torch.Tensor:
+    def read_fast(
+        self, h_prev: torch.Tensor, u_in: torch.Tensor, f_prev: torch.Tensor
+    ) -> torch.Tensor:
+        """Zero-lag fast-memory read conditioned jointly on `h_prev` and current `u_in`."""
         if not self.use_fast_memory:
             return torch.zeros_like(h_prev)
-        q = smooth_unit_ball(self.fast_q(h_prev))
+        q_in = torch.cat([scale_floor_norm(h_prev), scale_floor_norm(u_in)], dim=-1)
+        q = smooth_unit_ball(self.fast_q(q_in))
         v_read = torch.einsum("bkv,bk->bv", f_prev.to(dtype=q.dtype), q)
         raw_r = cast(torch.Tensor, self.fast_read_out(v_read))
         return fast_read_norm(raw_r) * self.fast_read_gain.to(dtype=raw_r.dtype)
@@ -599,10 +700,12 @@ class StatefulNeuralGroup(nn.Module):
         z_prev: torch.Tensor,
         a_prev: torch.Tensor,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Exact synchronous v3 tick (reference path)."""
+        """Exact synchronous v4 tick (reference path)."""
         dt = x_g.dtype
         alive = self.alive_mask(dt)
-        c, eta, b = self.unit_coefficients(dt)
+        c_bias, eta, b = self.unit_coefficients(dt)
+        g_lat = F.linear(x_g, self.unit_gate_in.weight.to(dtype=dt))
+        c = 0.999 * torch.sigmoid(c_bias + F.linear(g_lat, self.unit_gate_u.to(dtype=dt)))
 
         z_alive = z_prev * alive
         z_lat = F.linear(z_alive, self.unit_w_out.to(dtype=dt))
@@ -620,6 +723,36 @@ class StatefulNeuralGroup(nn.Module):
         ell = torch.sigmoid(ell_bias + self.ell_proj(x_g))
         h_next = (1.0 - ell) * h_prev + ell * torch.tanh(pre_act)
         return h_next, z_next, a_next
+
+    def step_fast_delta(
+        self,
+        f_prev: torch.Tensor,
+        h_cur: torch.Tensor,
+        p_allowed: float,
+    ) -> torch.Tensor:
+        """Exact rank-1 Sherman-Morrison proximal error-correcting fast-memory step."""
+        if not self.use_fast_memory or p_allowed <= 0.0:
+            return f_prev
+        with torch.amp.autocast("cpu", enabled=False):
+            f_f = f_prev.float()
+            h_n = scale_floor_norm(h_cur.float())
+            k = smooth_unit_ball(self.fast_k(h_n))  # (B, dk)
+            v = smooth_unit_ball(torch.tanh(self.fast_v(h_n)))  # (B, dv)
+            alpha = torch.sigmoid(self.fast_alpha(h_n))  # (B, dk)
+            beta = 4.0 * torch.sigmoid(self.fast_gain(h_n))  # (B, 1)
+            chi = float(p_allowed) * torch.sigmoid(self.fast_chi(h_n))  # (B, 1)
+
+            decay = (1.0 - chi * (1.0 - alpha)).unsqueeze(-1)  # (B, dk, 1)
+            f_bar = decay * f_f
+            v_pred = torch.einsum("bkv,bk->bv", f_bar, k)
+            err = v - v_pred
+            k_norm_sq = (k * k).sum(dim=-1, keepdim=True)  # (B, 1)
+            cb = chi * beta
+            omega = cb / (1.0 + cb * k_norm_sq)  # (B, 1)
+            f_cand = f_bar + omega.unsqueeze(-1) * torch.einsum("bk,bv->bkv", k, err)
+            f_norm = f_cand.norm(dim=(1, 2), keepdim=True).clamp(min=1e-12)
+            scale = (self.fast_radius / f_norm).clamp(max=1.0)
+            return cast(torch.Tensor, (f_cand * scale).to(dtype=f_prev.dtype))
 
     def write_fast_fp1(
         self,
@@ -750,7 +883,7 @@ class NativeExperienceCopyHead(nn.Module):
 
 
 class TaijiNativeCognitiveBackbone(nn.Module):
-    """态极 Native Byte-Group Cognitive Backbone v3 (Zero Transformer, Zero BPE)."""
+    """态极 Native Byte-Group Cognitive Backbone v4 (2x3 Hierarchy + Working Attn + Delta-FP1)."""
 
     def __init__(self, cfg: NativeBackboneConfig) -> None:
         super().__init__()
@@ -775,33 +908,69 @@ class TaijiNativeCognitiveBackbone(nn.Module):
                     tau_init=t_init,
                     tau_min=t_lo,
                     tau_max=t_hi,
+                    unit_gate_rank=cfg.unit_gate_rank,
                     use_fast_memory=cfg.use_fast_memory,
                 )
             )
         self.groups = nn.ModuleList(groups_list)
         self.residual_groups = nn.ModuleList()
 
-        # Per-group readout projections + dynamic input/state-conditioned softmax router
+        self._stage_ranges = self._compute_stage_ranges(cfg.n_groups, cfg.n_stages)
+        n_eff_stages = len(self._stage_ranges)
+
         inv_sqrt_d = 1.0 / math.sqrt(cfg.d_model)
         self.group_read_projs = nn.ModuleList(
             [nn.Linear(cfg.d_model, cfg.d_model, bias=False) for _ in range(cfg.n_groups)]
         )
         for p_lin in self.group_read_projs:
             nn.init.normal_(cast(nn.Linear, p_lin).weight, std=inv_sqrt_d)
-        self.group_router = nn.Linear(2 * cfg.d_model, max(1, cfg.n_groups), bias=True)
-        nn.init.normal_(self.group_router.weight, std=0.02)
-        nn.init.zeros_(self.group_router.bias)
 
-        # Patch-rate SwiGLU compositional reasoning block
+        self.stage_routers = nn.ModuleList()
+        self.stage_ffn_gates = nn.ModuleList()
+        self.stage_ffn_ups = nn.ModuleList()
+        self.stage_ffn_downs = nn.ModuleList()
         ffn_dim = 2 * cfg.d_model
-        self.patch_ffn_gate = nn.Linear(cfg.d_model, ffn_dim, bias=False)
-        self.patch_ffn_up = nn.Linear(cfg.d_model, ffn_dim, bias=False)
-        self.patch_ffn_down = nn.Linear(ffn_dim, cfg.d_model, bias=False)
-        nn.init.normal_(self.patch_ffn_gate.weight, std=inv_sqrt_d)
-        nn.init.normal_(self.patch_ffn_up.weight, std=inv_sqrt_d)
-        nn.init.normal_(self.patch_ffn_down.weight, std=0.5 / math.sqrt(ffn_dim))
+        for s_lo, s_hi in self._stage_ranges:
+            r_lin = nn.Linear(2 * cfg.d_model, max(1, s_hi - s_lo), bias=True)
+            nn.init.normal_(r_lin.weight, std=0.02)
+            nn.init.zeros_(r_lin.bias)
+            self.stage_routers.append(r_lin)
 
-        # Intra-patch offset-aware first-order + multiplicative SwiGLU byte decoder
+            fg = nn.Linear(cfg.d_model, ffn_dim, bias=False)
+            fu = nn.Linear(cfg.d_model, ffn_dim, bias=False)
+            fd = nn.Linear(ffn_dim, cfg.d_model, bias=False)
+            nn.init.normal_(fg.weight, std=inv_sqrt_d)
+            nn.init.normal_(fu.weight, std=inv_sqrt_d)
+            nn.init.normal_(fd.weight, std=0.5 / math.sqrt(ffn_dim))
+            self.stage_ffn_gates.append(fg)
+            self.stage_ffn_ups.append(fu)
+            self.stage_ffn_downs.append(fd)
+
+        # Bounded causal RoPE Working-Buffer Patch Attention bridging Stage 0 -> Stage 1
+        self.working_attn: WorkingBufferPatchAttention | None = None
+        if cfg.use_working_attn and n_eff_stages >= 1:
+            n_heads = cfg.working_attn_heads
+            if cfg.d_model % n_heads != 0:
+                n_heads = math.gcd(cfg.d_model, max(1, n_heads)) or 1
+            self.working_attn = WorkingBufferPatchAttention(
+                cfg.d_model,
+                n_heads=n_heads,
+                window_size=cfg.working_attn_window,
+            )
+
+        # Zero-lag byte-level fast-memory cross-readout + offset-aware SwiGLU byte decoder
+        self.byte_fast_q: nn.Linear | None = None
+        self.byte_fast_out: nn.Linear | None = None
+        self.byte_fast_gain: nn.Parameter | None = None
+        if cfg.use_fast_memory:
+            self.byte_fast_q = nn.Linear(cfg.d_model, cfg.fast_key_dim, bias=False)
+            self.byte_fast_out = nn.Linear(cfg.fast_val_dim, cfg.d_model, bias=False)
+            self.byte_fast_gain = nn.Parameter(torch.tensor(0.35, dtype=torch.float32))
+            nn.init.normal_(self.byte_fast_q.weight, std=2.0 * inv_sqrt_d)
+            nn.init.normal_(
+                self.byte_fast_out.weight, std=1.0 / math.sqrt(max(1, cfg.fast_val_dim))
+            )
+
         inv_sqrt_2d = 1.0 / math.sqrt(2 * cfg.d_model)
         self.patch_offset_emb = nn.Parameter(torch.zeros(cfg.patch_size, cfg.d_model))
         self.dec_ctx_proj = nn.Linear(cfg.d_model, cfg.d_model, bias=False)
@@ -820,6 +989,21 @@ class TaijiNativeCognitiveBackbone(nn.Module):
 
         # U2 §7 position-sensitive raw-experience copy head (used on experience-grounded rollout)
         self.copy_head = NativeExperienceCopyHead(cfg.d_model)
+
+    @staticmethod
+    def _compute_stage_ranges(n_groups: int, n_stages: int) -> list[tuple[int, int]]:
+        if n_groups <= 0:
+            return []
+        eff = min(max(1, int(n_stages)), int(n_groups))
+        base = n_groups // eff
+        rem = n_groups % eff
+        ranges: list[tuple[int, int]] = []
+        cur = 0
+        for s in range(eff):
+            nxt = cur + base + (1 if s < rem else 0)
+            ranges.append((cur, nxt))
+            cur = nxt
+        return ranges
 
     def count_parameters(self) -> int:
         return sum(p.numel() for p in self.parameters())
@@ -870,6 +1054,11 @@ class TaijiNativeCognitiveBackbone(nn.Module):
     ) -> NativeSubjectState:
         dev = device or self.encoder.byte_emb.weight.device
         dt = dtype or self.encoder.byte_emb.weight.dtype
+        wb = (
+            self.working_attn.init_cache(batch_size, dev, dt)
+            if self.working_attn is not None
+            else None
+        )
         return NativeSubjectState(
             h_states=[
                 torch.zeros(batch_size, self.cfg.d_model, device=dev, dtype=dt) for _ in self.groups
@@ -904,45 +1093,346 @@ class TaijiNativeCognitiveBackbone(nn.Module):
                 torch.zeros(batch_size, cast(StatefulNeuralGroup, g).n_units, device=dev, dtype=dt)
                 for g in self.residual_groups
             ],
+            wb_cache=wb,
         )
 
-    def _compute_patch_readout(
+    def _route_stage_readout(
         self,
-        h_stack: torch.Tensor,
-        e_patch: torch.Tensor,
-        res_accum: torch.Tensor | None = None,
+        stage_idx: int,
+        s_lo: int,
+        s_hi: int,
+        h_stage: torch.Tensor,
+        u_in: torch.Tensor,
     ) -> torch.Tensor:
-        """Route heterogeneous group states `(G, B, P, D)` + SwiGLU patch reasoning -> `(B, P, D)`."""
-        n_groups, bsz, n_patches, d_dim = h_stack.shape
-        dt = h_stack.dtype
+        """Route stage group states `(G_s, B, P, D)` conditioned on `u_in: (B, P, D)`."""
+        g_cnt, bsz, n_p, d_dim = h_stage.shape
+        dt = h_stage.dtype
         gr_t = torch.stack(
-            [cast(nn.Linear, p).weight.to(dtype=dt).t() for p in self.group_read_projs], dim=0
+            [
+                cast(nn.Linear, self.group_read_projs[g_i]).weight.to(dtype=dt).t()
+                for g_i in range(s_lo, s_hi)
+            ],
+            dim=0,
         )
-        h_proj = torch.bmm(h_stack.reshape(n_groups, bsz * n_patches, d_dim), gr_t).view(
-            n_groups, bsz, n_patches, d_dim
+        h_proj = torch.bmm(h_stage.reshape(g_cnt, bsz * n_p, d_dim), gr_t).view(
+            g_cnt, bsz, n_p, d_dim
         )
+        router = cast(nn.Linear, self.stage_routers[stage_idx])
         route_in = torch.cat(
-            [scale_floor_norm(h_stack.mean(dim=0)), scale_floor_norm(e_patch)], dim=-1
+            [scale_floor_norm(h_stage.mean(dim=0)), scale_floor_norm(u_in)], dim=-1
         )
-        w_route = torch.softmax(self.group_router(route_in), dim=-1)  # (B, P, G)
-        z_raw = torch.einsum("bpg,gbpd->bpd", w_route, h_proj)
-        if res_accum is not None:
-            z_raw = z_raw + res_accum
-        z_norm = scale_floor_norm(z_raw)
-        ffn_out = self.patch_ffn_down(
-            F.silu(self.patch_ffn_gate(z_norm)) * self.patch_ffn_up(z_norm)
+        w_route = torch.softmax(router(route_in), dim=-1)  # (B, P, G_s)
+        return torch.einsum("bpg,gbpd->bpd", w_route, h_proj)
+
+    def _apply_stage_ffn(self, stage_idx: int, u_cur: torch.Tensor) -> torch.Tensor:
+        u_norm = scale_floor_norm(u_cur)
+        fg = cast(nn.Linear, self.stage_ffn_gates[stage_idx])
+        fu = cast(nn.Linear, self.stage_ffn_ups[stage_idx])
+        fd = cast(nn.Linear, self.stage_ffn_downs[stage_idx])
+        return cast(torch.Tensor, u_cur + fd(F.silu(fg(u_norm)) * fu(u_norm)))
+
+    def _run_stage_groups(
+        self,
+        groups_slice: list[StatefulNeuralGroup],
+        u_stage: torch.Tensor,
+        h_cur: list[torch.Tensor],
+        z_cur: list[torch.Tensor],
+        a_cur: list[torch.Tensor],
+        f_cur: list[torch.Tensor],
+        *,
+        patch_has_eos: torch.Tensor | None,
+        p_allowed: float,
+        use_batched_fast_path: bool,
+        capture_credit: bool,
+        record_prev_f: bool,
+    ) -> tuple[
+        torch.Tensor,
+        list[torch.Tensor],
+        list[torch.Tensor],
+        list[torch.Tensor],
+        list[torch.Tensor],
+        torch.Tensor | None,
+        tuple[torch.Tensor, list[torch.Tensor]] | None,
+    ]:
+        """Run one horizontal stage of `G_s` heterogeneous groups across `u_stage: (B, P, D)`."""
+        bsz, n_patches, d_dim = u_stage.shape
+        dt = u_stage.dtype
+        dev = u_stage.device
+        n_g = len(groups_slice)
+        scale = 1.0 / math.sqrt(d_dim)
+
+        can_batch = (
+            use_batched_fast_path
+            and n_g > 0
+            and min(g.n_units for g in groups_slice) > 0
+            and min(g.rec_rank for g in groups_slice) > 0
+            and min(g.unit_gate_rank for g in groups_slice) > 0
+            and min(g.psi_rank for g in groups_slice) > 0
+            and len({g.use_fast_memory for g in groups_slice}) == 1
         )
-        return cast(torch.Tensor, z_raw + ffn_out)
+
+        f_prev_snaps: list[torch.Tensor] = []
+
+        if can_batch:
+            max_u = max(g.n_units for g in groups_slice)
+            uniform_u = all(g.n_units == max_u for g in groups_slice)
+            max_rr = max(g.rec_rank for g in groups_slice)
+            max_gr = max(g.unit_gate_rank for g in groups_slice)
+            max_pr = max(g.psi_rank for g in groups_slice)
+            caches = [g.prepare_tick_tensors(dt) for g in groups_slice]
+
+            H = torch.stack(h_cur, dim=0)  # (G_s, B, D)
+            Z = torch.stack([_pad_last(z, max_u) for z in z_cur], dim=0)
+            A = torch.stack([_pad_last(a, max_u) for a in a_cur], dim=0)
+
+            ALIVE = torch.stack([_pad_last(c["alive"], max_u) for c in caches], dim=0).unsqueeze(1)
+            C_BIAS = torch.stack([_pad_last(c["c_bias"], max_u) for c in caches], dim=0).unsqueeze(
+                1
+            )
+            ETA = torch.stack([_pad_last(c["eta"], max_u) for c in caches], dim=0).unsqueeze(1)
+            B_ad = torch.stack([_pad_last(c["b"], max_u) for c in caches], dim=0).unsqueeze(1)
+            ELL_BIAS = torch.stack([c["ell_bias"] for c in caches], dim=0).view(n_g, 1, 1)
+
+            W_out_T = torch.stack(
+                [_pad_rect(c["w_out_dt"].t(), max_u, max_rr) for c in caches], dim=0
+            )
+            W_in_T = torch.stack(
+                [_pad_rect(c["w_in_dt"].t(), max_rr, max_u) for c in caches], dim=0
+            )
+            UGI_dyn_T = torch.stack([_pad_last(c["ugi_dyn"].t(), max_gr) for c in caches], dim=0)
+            UGI_e_T = torch.stack([_pad_last(c["ugi_e"].t(), max_gr) for c in caches], dim=0)
+            UGU_T = torch.stack([_pad_rect(c["ugu_dt"].t(), max_gr, max_u) for c in caches], dim=0)
+            R_dyn_T = torch.stack([_pad_last(c["r_dyn"].t(), max_u) for c in caches], dim=0)
+            R_e_T = torch.stack([_pad_last(c["r_e"].t(), max_u) for c in caches], dim=0)
+            P_T = torch.stack([_pad_first(c["p_dt"].t(), max_u) for c in caches], dim=0)
+            WS_dyn_T = torch.stack([c["ws_dyn"].t() for c in caches], dim=0)
+            WS_e_T = torch.stack([c["ws_e"].t() for c in caches], dim=0)
+            EP_dyn_T = torch.stack([c["ep_dyn"].t() for c in caches], dim=0)
+            EP_e_T = torch.stack([c["ep_e"].t() for c in caches], dim=0)
+            PV_dyn = torch.stack([_pad_last(c["pv_dyn"], max_pr) for c in caches], dim=0)
+            PV_e = torch.stack([_pad_last(c["pv_e"], max_pr) for c in caches], dim=0)
+            PU_T = torch.stack([_pad_first(c["pu_dt"].t(), max_pr) for c in caches], dim=0)
+
+            # Fuse identical-input projections into single wide AVX-512 bmm kernels
+            XDYN_ALL_T = torch.cat([UGI_dyn_T, R_dyn_T, PV_dyn, WS_dyn_T, EP_dyn_T], dim=-1)
+            UE_ALL_T = torch.cat([UGI_e_T, R_e_T, PV_e, WS_e_T, EP_e_T], dim=-1)
+            split_sizes = [max_gr, max_u, max_pr, d_dim, d_dim]
+
+            MQ_T = torch.stack([g.msg_q.weight.to(dtype=dt).t() for g in groups_slice], dim=0)
+            MK_T = torch.stack([g.msg_k.weight.to(dtype=dt).t() for g in groups_slice], dim=0)
+            MV_T = torch.stack([g.msg_v.weight.to(dtype=dt).t() for g in groups_slice], dim=0)
+            MQKV_T = torch.cat([MQ_T, MK_T, MV_T], dim=-1)  # (G_s, D, 3D)
+            hollow_mask = (
+                torch.eye(n_g, dtype=torch.bool, device=dev).unsqueeze(1) if n_g > 1 else None
+            )
+
+            use_fast = groups_slice[0].use_fast_memory
+            dk_dim = groups_slice[0].fast_key_dim if n_g > 0 else 0
+            dv_dim = groups_slice[0].fast_val_dim if n_g > 0 else 0
+            F_mem_f = torch.stack([f.float() for f in f_cur], dim=0)  # (G_s, B, dk, dv)
+            if use_fast:
+                FQ_h_T = torch.stack(
+                    [g.fast_q.weight[:, :d_dim].to(dtype=dt).t() for g in groups_slice], dim=0
+                )
+                FQ_u_T = torch.stack(
+                    [g.fast_q.weight[:, d_dim:].to(dtype=dt).t() for g in groups_slice], dim=0
+                )
+                FRO_T = torch.stack(
+                    [g.fast_read_out.weight.to(dtype=dt).t() for g in groups_slice], dim=0
+                )
+                FR_GAIN = torch.stack(
+                    [g.fast_read_gain.to(dtype=dt) for g in groups_slice], dim=0
+                ).view(n_g, 1, 1)
+                if p_allowed > 0.0:
+                    FK_T_f = torch.stack([g.fast_k.weight.float().t() for g in groups_slice], dim=0)
+                    FV_T_f = torch.stack([g.fast_v.weight.float().t() for g in groups_slice], dim=0)
+                    FA_W_T_f = torch.stack(
+                        [g.fast_alpha.weight.float().t() for g in groups_slice], dim=0
+                    )
+                    FA_B_f = torch.stack(
+                        [g.fast_alpha.bias.float() for g in groups_slice], dim=0
+                    ).unsqueeze(1)
+                    FG_W_T_f = torch.stack(
+                        [g.fast_gain.weight.float().t() for g in groups_slice], dim=0
+                    )
+                    FG_B_f = torch.stack(
+                        [g.fast_gain.bias.float() for g in groups_slice], dim=0
+                    ).unsqueeze(1)
+                    FC_W_T_f = torch.stack(
+                        [g.fast_chi.weight.float().t() for g in groups_slice], dim=0
+                    )
+                    FC_B_f = torch.stack(
+                        [g.fast_chi.bias.float() for g in groups_slice], dim=0
+                    ).unsqueeze(1)
+                    FWRITE_ALL_T_f = torch.cat(
+                        [FK_T_f, FV_T_f, FA_W_T_f, FG_W_T_f, FC_W_T_f], dim=-1
+                    )
+                    fwrite_splits = [dk_dim, dv_dim, dk_dim, 1, 1]
+                    f_rad = float(groups_slice[0].fast_radius)
+
+            u_flat = u_stage.reshape(1, bsz * n_patches, d_dim).expand(n_g, -1, -1)
+            E_all = torch.bmm(u_flat, UE_ALL_T).view(n_g, bsz, n_patches, -1)
+            if use_fast:
+                u_norm_flat = (
+                    scale_floor_norm(u_stage).reshape(1, bsz * n_patches, d_dim).expand(n_g, -1, -1)
+                )
+                E_fq = torch.bmm(u_norm_flat, FQ_u_T).view(n_g, bsz, n_patches, -1)
+
+            h_hist: list[torch.Tensor] = []
+            x_credit_list: list[torch.Tensor] = []
+            pre_credit_list: list[torch.Tensor] = []
+
+            for p_idx in range(n_patches):
+                if record_prev_f and use_fast:
+                    f_prev_snaps.append(F_mem_f.mean(dim=0))
+                if patch_has_eos is not None:
+                    keep_b = (~patch_has_eos[:, p_idx]).view(1, bsz, 1)
+                    H = H * keep_b.to(dtype=dt)
+                    Z = Z * keep_b.to(dtype=dt)
+                    A = A * keep_b.to(dtype=dt)
+                    if use_fast:
+                        F_mem_f = F_mem_f * keep_b.unsqueeze(-1).to(dtype=torch.float32)
+
+                Q, K, V = torch.bmm(H, MQKV_T).split(d_dim, dim=-1)
+                scores = torch.einsum("gbd,kbd->gbk", Q, K) * scale
+                if hollow_mask is not None:
+                    scores = scores.masked_fill(hollow_mask, -torch.inf)
+                attn = torch.softmax(scores, dim=-1)
+                M = torch.einsum("gbk,kbd->gbd", attn, V)
+                n_H = scale_floor_norm(H)
+                if use_fast:
+                    q_f = smooth_unit_ball(torch.bmm(n_H, FQ_h_T) + E_fq[:, :, p_idx, :])
+                    v_f = torch.einsum("gbkv,gbk->gbv", F_mem_f.to(dtype=dt), q_f)
+                    R_f = fast_read_norm(torch.bmm(v_f, FRO_T)) * FR_GAIN
+                else:
+                    R_f = torch.zeros_like(H)
+                X_dyn = torch.cat([n_H, M, R_f], dim=-1)
+
+                proj_sum = torch.bmm(X_dyn, XDYN_ALL_T) + E_all[:, :, p_idx, :]
+                G_lat, X_r, X_pv, X_ws, X_ep = proj_sum.split(split_sizes, dim=-1)
+
+                C_t = 0.999 * torch.sigmoid(C_BIAS + torch.bmm(G_lat, UGU_T))
+                Z_alive = Z * ALIVE
+                Z_lat = torch.bmm(Z_alive, W_out_T)
+                V_rec = torch.bmm(Z_lat, W_in_T)
+                V_in = X_r + V_rec - B_ad * A
+                Z = (C_t * Z + (1.0 - C_t) * torch.tanh(V_in)) * ALIVE
+                A = ((1.0 - ETA) * A + ETA * Z) * ALIVE
+
+                PSI_out = torch.bmm(X_pv, PU_T)
+                UNIT_out = torch.bmm(Z * ALIVE, P_T)
+                PRE = X_ws + PSI_out + UNIT_out
+                if capture_credit:
+                    u_t_exp = u_stage[:, p_idx, :].unsqueeze(0).expand(n_g, -1, -1)
+                    x_full = torch.cat([X_dyn[:, :, :d_dim], u_t_exp, X_dyn[:, :, d_dim:]], dim=-1)
+                    x_credit_list.append(x_full.detach())
+                    if not PRE.requires_grad:
+                        PRE = PRE.requires_grad_(True)
+                    pre_credit_list.append(PRE)
+                ELL = torch.sigmoid(ELL_BIAS + X_ep)
+                H = (1.0 - ELL) * H + ELL * torch.tanh(PRE)
+                h_hist.append(H)
+
+                if use_fast and p_allowed > 0.0:
+                    with torch.amp.autocast("cpu", enabled=False):
+                        H_n_f = scale_floor_norm(H.float())
+                        K_r, V_r, A_r, G_r, C_r = torch.bmm(H_n_f, FWRITE_ALL_T_f).split(
+                            fwrite_splits, dim=-1
+                        )
+                        K_f = smooth_unit_ball(K_r)
+                        V_f = smooth_unit_ball(torch.tanh(V_r))
+                        ALPHA_f = torch.sigmoid(A_r + FA_B_f)
+                        BETA_f = 4.0 * torch.sigmoid(G_r + FG_B_f)
+                        CHI_f = float(p_allowed) * torch.sigmoid(C_r + FC_B_f)
+                        F_bar = (1.0 - CHI_f * (1.0 - ALPHA_f)).unsqueeze(-1) * F_mem_f
+                        V_pred = torch.einsum("gbkv,gbk->gbv", F_bar, K_f)
+                        ERR = V_f - V_pred
+                        CB = CHI_f * BETA_f
+                        K_sq = (K_f * K_f).sum(dim=-1, keepdim=True)
+                        OMEGA = CB / (1.0 + CB * K_sq)
+                        F_cand = F_bar + OMEGA.unsqueeze(-1) * torch.einsum(
+                            "gbk,gbv->gbkv", K_f, ERR
+                        )
+                        F_norm = F_cand.norm(dim=(2, 3), keepdim=True).clamp(min=1e-12)
+                        F_mem_f = F_cand * (f_rad / F_norm).clamp(max=1.0)
+
+            H_stack = torch.stack(h_hist, dim=2)  # (G_s, B, P, D)
+            next_h = list(H.unbind(0))
+            if uniform_u:
+                next_z = list(Z.unbind(0))
+                next_a = list(A.unbind(0))
+            else:
+                next_z = [
+                    z_g[:, : g.n_units] for z_g, g in zip(Z.unbind(0), groups_slice, strict=True)
+                ]
+                next_a = [
+                    a_g[:, : g.n_units] for a_g, g in zip(A.unbind(0), groups_slice, strict=True)
+                ]
+            next_f = [f_g.to(dtype=f_cur[i].dtype) for i, f_g in enumerate(F_mem_f.unbind(0))]
+            credit_pair = (
+                (torch.stack(x_credit_list, dim=2), pre_credit_list) if capture_credit else None
+            )
+        else:
+            use_fast = groups_slice[0].use_fast_memory if n_g > 0 else False
+            h_traces: list[list[torch.Tensor]] = [[] for _ in groups_slice]
+            for p_idx in range(n_patches):
+                if record_prev_f and use_fast:
+                    f_prev_snaps.append(torch.stack([f.float() for f in f_cur], dim=0).mean(dim=0))
+                if patch_has_eos is not None:
+                    keep_1d = (~patch_has_eos[:, p_idx]).view(bsz, 1)
+                    h_cur = [h * keep_1d.to(dtype=dt) for h in h_cur]
+                    z_cur = [z * keep_1d.to(dtype=dt) for z in z_cur]
+                    a_cur = [a * keep_1d.to(dtype=dt) for a in a_cur]
+                    if use_fast:
+                        keep_2d = keep_1d.unsqueeze(-1).to(dtype=f_cur[0].dtype)
+                        f_cur = [f * keep_2d for f in f_cur]
+
+                u_t = u_stage[:, p_idx, :]
+                qs = [g.msg_q(h_cur[i]) for i, g in enumerate(groups_slice)]
+                ks = torch.stack([g.msg_k(h_cur[i]) for i, g in enumerate(groups_slice)], dim=1)
+                vs = torch.stack([g.msg_v(h_cur[i]) for i, g in enumerate(groups_slice)], dim=1)
+
+                nh_step: list[torch.Tensor] = []
+                nz_step: list[torch.Tensor] = []
+                na_step: list[torch.Tensor] = []
+                nf_step: list[torch.Tensor] = []
+                for i, grp in enumerate(groups_slice):
+                    scores = torch.einsum("bd,bgd->bg", qs[i], ks) * scale
+                    if n_g > 1:
+                        scores = scores.clone()
+                        scores[:, i] = -torch.inf
+                    attn = torch.softmax(scores, dim=-1)
+                    m_g = torch.einsum("bg,bgd->bd", attn, vs)
+                    r_f = grp.read_fast(h_cur[i], u_t, f_cur[i])
+                    x_g = torch.cat([scale_floor_norm(h_cur[i]), u_t, m_g, r_f], dim=-1)
+                    h_n, z_n, a_n = grp.step_tick(x_g, h_cur[i], z_cur[i], a_cur[i])
+                    f_n = grp.step_fast_delta(f_cur[i], h_n, p_allowed=p_allowed)
+                    nh_step.append(h_n)
+                    nz_step.append(z_n)
+                    na_step.append(a_n)
+                    nf_step.append(f_n)
+                    h_traces[i].append(h_n)
+                h_cur, z_cur, a_cur, f_cur = nh_step, nz_step, na_step, nf_step
+
+            H_stack = torch.stack([torch.stack(tr, dim=1) for tr in h_traces], dim=0)
+            next_h, next_z, next_a, next_f = h_cur, z_cur, a_cur, f_cur
+            credit_pair = None
+
+        f_prev_tensor = torch.stack(f_prev_snaps, dim=1) if f_prev_snaps else None
+        return H_stack, next_h, next_z, next_a, next_f, f_prev_tensor, credit_pair
 
     def _decode_bytes(
         self,
         a_byte: torch.Tensor,
         z_per_byte: torch.Tensor,
+        r_byte_fast: torch.Tensor | None,
         offsets: torch.Tensor,
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        """Fuse causal byte features `(B, T, D)` with patch context `(B, T, D)` (1st-order + SwiGLU)."""
+        """Fuse causal byte features `(B, T, D)` with patch context + zero-lag fast memory."""
         off_emb = self.patch_offset_emb[offsets].to(dtype=a_byte.dtype).unsqueeze(0)
         ctx = z_per_byte + off_emb
+        if r_byte_fast is not None:
+            ctx = ctx + r_byte_fast
         n_a = scale_floor_norm(a_byte)
         n_ctx = scale_floor_norm(ctx)
         dec_in = torch.cat([n_a, n_ctx], dim=-1)
@@ -955,273 +1445,211 @@ class TaijiNativeCognitiveBackbone(nn.Module):
         logits = cast(torch.Tensor, self.byte_out(h_out))
         return logits, h_out
 
+    def _read_byte_fast_memory(
+        self,
+        a_byte: torch.Tensor,
+        f_prev_patch: torch.Tensor | None,
+        same_doc_mask: torch.Tensor | None = None,
+    ) -> torch.Tensor | None:
+        """Zero-lag per-byte cross-readout from prior patch fast memory `F_{p-1}`."""
+        if (
+            f_prev_patch is None
+            or self.byte_fast_q is None
+            or self.byte_fast_out is None
+            or self.byte_fast_gain is None
+        ):
+            return None
+        bsz, seq_len, _ = a_byte.shape
+        dt = a_byte.dtype
+        p_sz = self.cfg.patch_size
+        n_p = f_prev_patch.shape[1]
+        q_b = smooth_unit_ball(self.byte_fast_q(scale_floor_norm(a_byte)))  # (B, T, dk)
+        rem = seq_len % p_sz
+        pad_len = (p_sz - rem) if rem != 0 else 0
+        q_pad = F.pad(q_b, (0, 0, 0, pad_len)) if pad_len > 0 else q_b
+        q_view = q_pad.view(bsz, n_p, p_sz, -1)
+        v_view = torch.einsum("bpkv,bprk->bprv", f_prev_patch.to(dtype=dt), q_view)
+        v_flat = v_view.reshape(bsz, n_p * p_sz, -1)[:, :seq_len, :]
+        r_b = fast_read_norm(self.byte_fast_out(v_flat)) * self.byte_fast_gain.to(dtype=dt)
+        if same_doc_mask is not None:
+            r_b = r_b * same_doc_mask.to(dtype=dt)
+        return r_b
+
     def _advance_patches(
         self,
         e_patch: torch.Tensor,
         state: NativeSubjectState,
         *,
+        patch_has_eos: torch.Tensor | None = None,
         p_allowed: float = 1.0,
         use_batched_fast_path: bool = True,
-        _credit_trace: dict[str, list[torch.Tensor]] | None = None,
-    ) -> tuple[torch.Tensor, NativeSubjectState]:
-        """Advance persistent neural groups across `e_patch: (B, P, D)` with intra-window FP1."""
+        _credit_out: dict[str, Any] | None = None,
+    ) -> tuple[torch.Tensor, NativeSubjectState, torch.Tensor | None]:
+        """Advance 2-stage persistent group hierarchy + Working-Buffer Patch Attention."""
         bsz, n_patches, d_dim = e_patch.shape
         dt = e_patch.dtype
         dev = e_patch.device
 
-        h_cur = [h.to(dtype=dt) for h in state.h_states]
-        z_cur = [z.to(dtype=dt) for z in state.unit_z]
-        a_cur = [a.to(dtype=dt) for a in state.unit_a]
-        f_cur = list(state.fast_memories)
+        h_all: list[torch.Tensor] = [h.to(dtype=dt) for h in state.h_states]
+        z_all: list[torch.Tensor] = [z.to(dtype=dt) for z in state.unit_z]
+        a_all: list[torch.Tensor] = [a.to(dtype=dt) for a in state.unit_a]
+        f_all: list[torch.Tensor] = list(state.fast_memories)
         rh_cur = [h.to(dtype=dt) for h in state.residual_h]
         rz_cur = [z.to(dtype=dt) for z in state.residual_z]
         ra_cur = [a.to(dtype=dt) for a in state.residual_a]
+        wb_cur = state.wb_cache
 
-        scale = 1.0 / math.sqrt(d_dim)
         groups_typed = [cast(StatefulNeuralGroup, g) for g in self.groups]
-        seg_len = max(1, int(self.cfg.fp1_chunk_patches))
-        can_batch_groups = (
-            use_batched_fast_path
-            and len(groups_typed) > 0
-            and min(g.n_units for g in groups_typed) > 0
-            and min(g.rec_rank for g in groups_typed) > 0
-            and min(g.psi_rank for g in groups_typed) > 0
-            and len({g.use_fast_memory for g in groups_typed}) == 1
-        )
+        u_cur = e_patch
+        n_stages = len(self._stage_ranges)
+        f_prev_last: torch.Tensor | None = None
+        credit_xs: list[torch.Tensor] = []
+        credit_pres_stages: list[list[torch.Tensor]] = []
 
-        if can_batch_groups:
-            n_groups = len(groups_typed)
-            max_units = max(g.n_units for g in groups_typed)
-            uniform_units = all(g.n_units == max_units for g in groups_typed)
-            max_rec_rank = max(g.rec_rank for g in groups_typed)
-            max_psi_rank = max(g.psi_rank for g in groups_typed)
-            caches = [g.prepare_tick_tensors(dt) for g in groups_typed]
-
-            H = torch.stack(h_cur, dim=0)  # (G, B, D)
-            Z = torch.stack([_pad_last(z, max_units) for z in z_cur], dim=0)  # (G, B, U_max)
-            A = torch.stack([_pad_last(a, max_units) for a in a_cur], dim=0)  # (G, B, U_max)
-
-            ALIVE = torch.stack(
-                [_pad_last(c["alive"], max_units) for c in caches], dim=0
-            ).unsqueeze(1)
-            C_mem = torch.stack([_pad_last(c["c"], max_units) for c in caches], dim=0).unsqueeze(1)
-            ETA = torch.stack([_pad_last(c["eta"], max_units) for c in caches], dim=0).unsqueeze(1)
-            B_ad = torch.stack([_pad_last(c["b"], max_units) for c in caches], dim=0).unsqueeze(1)
-            ELL_BIAS = torch.stack([c["ell_bias"] for c in caches], dim=0).view(n_groups, 1, 1)
-
-            W_out_T = torch.stack(
-                [_pad_rect(c["w_out_dt"].t(), max_units, max_rec_rank) for c in caches], dim=0
+        for s_idx, (s_lo, s_hi) in enumerate(self._stage_ranges):
+            is_last_stage = s_idx == n_stages - 1
+            h_stack, nh, nz, na, nf, f_prev_s, cred_s = self._run_stage_groups(
+                groups_typed[s_lo:s_hi],
+                u_cur,
+                h_all[s_lo:s_hi],
+                z_all[s_lo:s_hi],
+                a_all[s_lo:s_hi],
+                f_all[s_lo:s_hi],
+                patch_has_eos=patch_has_eos,
+                p_allowed=p_allowed,
+                use_batched_fast_path=use_batched_fast_path,
+                capture_credit=(_credit_out is not None),
+                record_prev_f=is_last_stage,
             )
-            W_in_T = torch.stack(
-                [_pad_rect(c["w_in_dt"].t(), max_rec_rank, max_units) for c in caches], dim=0
-            )
-            R_dyn_T = torch.stack([_pad_last(c["r_dyn"].t(), max_units) for c in caches], dim=0)
-            R_e_T = torch.stack([_pad_last(c["r_e"].t(), max_units) for c in caches], dim=0)
-            P_T = torch.stack([_pad_first(c["p_dt"].t(), max_units) for c in caches], dim=0)
-            WS_dyn_T = torch.stack([c["ws_dyn"].t() for c in caches], dim=0)
-            WS_e_T = torch.stack([c["ws_e"].t() for c in caches], dim=0)
-            EP_dyn_T = torch.stack([c["ep_dyn"].t() for c in caches], dim=0)
-            EP_e_T = torch.stack([c["ep_e"].t() for c in caches], dim=0)
-            PV_dyn = torch.stack([_pad_last(c["pv_dyn"], max_psi_rank) for c in caches], dim=0)
-            PV_e = torch.stack([_pad_last(c["pv_e"], max_psi_rank) for c in caches], dim=0)
-            PU_T = torch.stack([_pad_first(c["pu_dt"].t(), max_psi_rank) for c in caches], dim=0)
+            h_all[s_lo:s_hi] = nh
+            z_all[s_lo:s_hi] = nz
+            a_all[s_lo:s_hi] = na
+            f_all[s_lo:s_hi] = nf
+            if is_last_stage:
+                f_prev_last = f_prev_s
+            if cred_s is not None:
+                credit_xs.append(cred_s[0])
+                credit_pres_stages.append(cred_s[1])
 
-            MQ_T = torch.stack([g.msg_q.weight.to(dtype=dt).t() for g in groups_typed], dim=0)
-            MK_T = torch.stack([g.msg_k.weight.to(dtype=dt).t() for g in groups_typed], dim=0)
-            MV_T = torch.stack([g.msg_v.weight.to(dtype=dt).t() for g in groups_typed], dim=0)
-            hollow_mask = (
-                torch.eye(n_groups, dtype=torch.bool, device=dev).unsqueeze(1)
-                if n_groups > 1
-                else None
-            )
+            routed = self._route_stage_readout(s_idx, s_lo, s_hi, h_stack, u_cur)
+            u_cur = u_cur + routed
 
-            use_fast = groups_typed[0].use_fast_memory
-            if use_fast:
-                FQ_T = torch.stack([g.fast_q.weight.to(dtype=dt).t() for g in groups_typed], dim=0)
-                FRO_T = torch.stack(
-                    [g.fast_read_out.weight.to(dtype=dt).t() for g in groups_typed], dim=0
-                )
-                FR_GAIN = torch.stack(
-                    [g.fast_read_gain.to(dtype=dt) for g in groups_typed], dim=0
-                ).view(n_groups, 1, 1)
-
-            # Pre-project patch embeddings across all groups & ticks once
-            e_flat = e_patch.reshape(1, bsz * n_patches, d_dim).expand(n_groups, -1, -1)
-            E_r = torch.bmm(e_flat, R_e_T).view(n_groups, bsz, n_patches, -1)
-            E_ws = torch.bmm(e_flat, WS_e_T).view(n_groups, bsz, n_patches, d_dim)
-            E_ep = torch.bmm(e_flat, EP_e_T).view(n_groups, bsz, n_patches, d_dim)
-            E_pv = torch.bmm(e_flat, PV_e).view(n_groups, bsz, n_patches, -1)
-
-            h_hist: list[torch.Tensor] = []
-            for seg_start in range(0, n_patches, seg_len):
-                seg_end = min(n_patches, seg_start + seg_len)
-                if use_fast:
-                    F_mem = torch.stack([f.to(dtype=dt) for f in f_cur], dim=0)
-                for p_idx in range(seg_start, seg_end):
-                    Q = torch.bmm(H, MQ_T)
-                    K = torch.bmm(H, MK_T)
-                    V = torch.bmm(H, MV_T)
-                    scores = torch.einsum("gbd,kbd->gbk", Q, K) * scale
-                    if hollow_mask is not None:
-                        scores = scores.masked_fill(hollow_mask, -torch.inf)
-                    attn = torch.softmax(scores, dim=-1)
-                    M = torch.einsum("gbk,kbd->gbd", attn, V)
-                    if use_fast:
-                        q_f = smooth_unit_ball(torch.bmm(H, FQ_T))
-                        v_f = torch.einsum("gbkv,gbk->gbv", F_mem, q_f)
-                        R_f = fast_read_norm(torch.bmm(v_f, FRO_T)) * FR_GAIN
-                    else:
-                        R_f = torch.zeros_like(H)
-                    X_dyn = torch.cat([scale_floor_norm(H), M, R_f], dim=-1)
-                    Z_alive = Z * ALIVE
-                    Z_lat = torch.bmm(Z_alive, W_out_T)
-                    V_rec = torch.bmm(Z_lat, W_in_T)
-                    V_in = torch.bmm(X_dyn, R_dyn_T) + E_r[:, :, p_idx, :] + V_rec - B_ad * A
-                    Z = (C_mem * Z + (1.0 - C_mem) * torch.tanh(V_in)) * ALIVE
-                    A = ((1.0 - ETA) * A + ETA * Z) * ALIVE
-                    PSI_out = torch.bmm(torch.bmm(X_dyn, PV_dyn) + E_pv[:, :, p_idx, :], PU_T)
-                    UNIT_out = torch.bmm(Z * ALIVE, P_T)
-                    PRE = torch.bmm(X_dyn, WS_dyn_T) + E_ws[:, :, p_idx, :] + PSI_out + UNIT_out
-                    if _credit_trace is not None:
-                        e_t_exp = e_patch[:, p_idx, :].unsqueeze(0).expand(n_groups, -1, -1)
-                        x_full = torch.cat(
-                            [X_dyn[:, :, :d_dim], e_t_exp, X_dyn[:, :, d_dim:]], dim=-1
-                        )
-                        _credit_trace["x_hist"].append(x_full.detach())
-                        if not PRE.requires_grad:
-                            PRE = PRE.requires_grad_(True)
-                        _credit_trace["pre_hist"].append(PRE)
-                    ELL = torch.sigmoid(
-                        ELL_BIAS + torch.bmm(X_dyn, EP_dyn_T) + E_ep[:, :, p_idx, :]
-                    )
-                    H = (1.0 - ELL) * H + ELL * torch.tanh(PRE)
-                    h_hist.append(H)
-                if use_fast and p_allowed > 0.0:
-                    seg_h = torch.stack(h_hist[seg_start:seg_end], dim=2)
-                    f_cur = [
-                        grp.write_fast_fp1(f_cur[i], seg_h[i], p_allowed=p_allowed)
-                        for i, grp in enumerate(groups_typed)
-                    ]
-
-            H_stack = torch.stack(h_hist, dim=2)  # (G, B, P, D)
-            h_cur = list(H.unbind(0))
-            if uniform_units:
-                z_cur = list(Z.unbind(0))
-                a_cur = list(A.unbind(0))
-            else:
-                z_cur = [
-                    z_g[:, : g.n_units] for z_g, g in zip(Z.unbind(0), groups_typed, strict=True)
-                ]
-                a_cur = [
-                    a_g[:, : g.n_units] for a_g, g in zip(A.unbind(0), groups_typed, strict=True)
-                ]
-
-            res_accum: torch.Tensor | None = None
-            if self.residual_groups:
+            # Residual groups attach cleanly onto the final cognitive stage
+            if is_last_stage and self.residual_groups:
                 res_accum = torch.zeros((bsz, n_patches, d_dim), device=dev, dtype=dt)
                 for r_i, r_grp_m in enumerate(self.residual_groups):
                     r_grp = cast(StatefulNeuralGroup, r_grp_m)
-                    rcache = r_grp.prepare_tick_tensors(dt)
-                    r_e_r = F.linear(e_patch, rcache["r_e"])
-                    r_e_ws = F.linear(e_patch, rcache["ws_e"])
-                    r_e_ep = F.linear(e_patch, rcache["ep_e"])
-                    r_e_pv = e_patch @ rcache["pv_e"]
-                    zero_2d = torch.zeros((bsz, 2 * d_dim), device=dev, dtype=dt)
-                    rh_list: list[torch.Tensor] = []
-                    for p_idx in range(n_patches):
-                        rx_dyn = torch.cat([scale_floor_norm(rh_cur[r_i]), zero_2d], dim=-1)
-                        rh_n, rz_n, ra_n = r_grp.step_tick_cached(
-                            rx_dyn,
-                            r_e_r[:, p_idx, :],
-                            r_e_ws[:, p_idx, :],
-                            r_e_ep[:, p_idx, :],
-                            r_e_pv[:, p_idx, :],
-                            rh_cur[r_i],
-                            rz_cur[r_i],
-                            ra_cur[r_i],
-                            rcache,
-                        )
-                        rh_cur[r_i], rz_cur[r_i], ra_cur[r_i] = rh_n, rz_n, ra_n
-                        rh_list.append(rh_n)
-                    res_accum = res_accum + torch.stack(rh_list, dim=1)
-            z_stack = self._compute_patch_readout(H_stack, e_patch, res_accum)
-        else:
-            n_groups = len(groups_typed)
-            h_traces: list[list[torch.Tensor]] = [[] for _ in self.groups]
-            res_patches: list[torch.Tensor] = []
-            for seg_start in range(0, n_patches, seg_len):
-                seg_end = min(n_patches, seg_start + seg_len)
-                for p_idx in range(seg_start, seg_end):
-                    e_t = e_patch[:, p_idx, :]
-                    qs = [g.msg_q(h_cur[i]) for i, g in enumerate(groups_typed)]
-                    ks = torch.stack(
-                        [g.msg_k(h_cur[i]) for i, g in enumerate(groups_typed)],
-                        dim=1,
-                    )
-                    vs = torch.stack(
-                        [g.msg_v(h_cur[i]) for i, g in enumerate(groups_typed)],
-                        dim=1,
-                    )
-
-                    next_h: list[torch.Tensor] = []
-                    next_z: list[torch.Tensor] = []
-                    next_a: list[torch.Tensor] = []
-                    for i, grp in enumerate(groups_typed):
-                        scores = torch.einsum("bd,bgd->bg", qs[i], ks) * scale
-                        if n_groups > 1:
-                            scores = scores.clone()
-                            scores[:, i] = -torch.inf
-                        attn = torch.softmax(scores, dim=-1)
-                        m_g = torch.einsum("bg,bgd->bd", attn, vs)
-                        r_f = grp.read_fast(h_cur[i], f_cur[i])
-                        x_g = torch.cat([scale_floor_norm(h_cur[i]), e_t, m_g, r_f], dim=-1)
-                        h_n, z_n, a_n = grp.step_tick(x_g, h_cur[i], z_cur[i], a_cur[i])
-                        next_h.append(h_n)
-                        next_z.append(z_n)
-                        next_a.append(a_n)
-                        h_traces[i].append(h_n)
-
-                    h_cur, z_cur, a_cur = next_h, next_z, next_a
-
-                    if self.residual_groups:
-                        res_step = torch.zeros((bsz, d_dim), device=dev, dtype=dt)
-                        zero_msg = torch.zeros_like(res_step)
-                        for r_i, r_grp_m in enumerate(self.residual_groups):
-                            r_grp = cast(StatefulNeuralGroup, r_grp_m)
+                    if use_batched_fast_path:
+                        rcache = r_grp.prepare_tick_tensors(dt)
+                        r_e_r = F.linear(e_patch, rcache["r_e"])
+                        r_e_ugi = F.linear(e_patch, rcache["ugi_e"])
+                        r_e_ws = F.linear(e_patch, rcache["ws_e"])
+                        r_e_ep = F.linear(e_patch, rcache["ep_e"])
+                        r_e_pv = e_patch @ rcache["pv_e"]
+                        zero_2d = torch.zeros((bsz, 2 * d_dim), device=dev, dtype=dt)
+                        rh_list: list[torch.Tensor] = []
+                        for p_idx in range(n_patches):
+                            if patch_has_eos is not None:
+                                r_keep = (~patch_has_eos[:, p_idx]).view(bsz, 1).to(dtype=dt)
+                                rh_cur[r_i] = rh_cur[r_i] * r_keep
+                                rz_cur[r_i] = rz_cur[r_i] * r_keep
+                                ra_cur[r_i] = ra_cur[r_i] * r_keep
+                            rx_dyn = torch.cat([scale_floor_norm(rh_cur[r_i]), zero_2d], dim=-1)
+                            rh_n, rz_n, ra_n = r_grp.step_tick_cached(
+                                rx_dyn,
+                                r_e_r[:, p_idx, :],
+                                r_e_ugi[:, p_idx, :],
+                                r_e_ws[:, p_idx, :],
+                                r_e_ep[:, p_idx, :],
+                                r_e_pv[:, p_idx, :],
+                                rh_cur[r_i],
+                                rz_cur[r_i],
+                                ra_cur[r_i],
+                                rcache,
+                            )
+                            rh_cur[r_i], rz_cur[r_i], ra_cur[r_i] = rh_n, rz_n, ra_n
+                            rh_list.append(rh_n)
+                        res_accum = res_accum + torch.stack(rh_list, dim=1)
+                    else:
+                        zero_msg = torch.zeros((bsz, d_dim), device=dev, dtype=dt)
+                        rh_list = []
+                        for p_idx in range(n_patches):
+                            if patch_has_eos is not None:
+                                r_keep = (~patch_has_eos[:, p_idx]).view(bsz, 1).to(dtype=dt)
+                                rh_cur[r_i] = rh_cur[r_i] * r_keep
+                                rz_cur[r_i] = rz_cur[r_i] * r_keep
+                                ra_cur[r_i] = ra_cur[r_i] * r_keep
                             rx_g = torch.cat(
-                                [scale_floor_norm(rh_cur[r_i]), e_t, zero_msg, zero_msg], dim=-1
+                                [
+                                    scale_floor_norm(rh_cur[r_i]),
+                                    e_patch[:, p_idx, :],
+                                    zero_msg,
+                                    zero_msg,
+                                ],
+                                dim=-1,
                             )
                             rh_n, rz_n, ra_n = r_grp.step_tick(
                                 rx_g, rh_cur[r_i], rz_cur[r_i], ra_cur[r_i]
                             )
                             rh_cur[r_i], rz_cur[r_i], ra_cur[r_i] = rh_n, rz_n, ra_n
-                            res_step = res_step + rh_n
-                        res_patches.append(res_step)
+                            rh_list.append(rh_n)
+                        res_accum = res_accum + torch.stack(rh_list, dim=1)
+                u_cur = u_cur + res_accum
 
-                if p_allowed > 0.0:
-                    f_cur = [
-                        grp.write_fast_fp1(
-                            f_cur[i],
-                            torch.stack(h_traces[i][seg_start:seg_end], dim=1),
-                            p_allowed=p_allowed,
-                        )
-                        for i, grp in enumerate(groups_typed)
-                    ]
+            # Working-Buffer RoPE Patch Attention bridges Stage 0 -> Stage 1 (or caps single stage)
+            if self.working_attn is not None and (s_idx == 0):
+                attn_out, wb_cur = self.working_attn(
+                    scale_floor_norm(u_cur), wb_cur, patch_has_eos=patch_has_eos
+                )
+                u_cur = u_cur + attn_out
 
-            H_stack = torch.stack([torch.stack(tr, dim=1) for tr in h_traces], dim=0)
-            res_accum_ref = torch.stack(res_patches, dim=1) if res_patches else None
-            z_stack = self._compute_patch_readout(H_stack, e_patch, res_accum_ref)
+            u_cur = self._apply_stage_ffn(s_idx, u_cur)
+
+        if _credit_out is not None and credit_xs and credit_pres_stages:
+            _credit_out["inputs_all"] = torch.cat(credit_xs, dim=0)
+            _credit_out["pre_stages"] = credit_pres_stages
 
         next_state = NativeSubjectState(
-            h_states=h_cur,
-            unit_z=z_cur,
-            unit_a=a_cur,
-            fast_memories=f_cur,
+            h_states=h_all,
+            unit_z=z_all,
+            unit_a=a_all,
+            fast_memories=f_all,
             residual_h=rh_cur,
             residual_z=rz_cur,
             residual_a=ra_cur,
+            wb_cache=wb_cur,
         )
-        return z_stack, next_state
+        return u_cur, next_state, f_prev_last
+
+    @staticmethod
+    def _compute_eos_masks(
+        byte_ids: torch.Tensor, patch_size: int
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Compute `(patch_has_eos: (B, P), same_doc_as_prev_patch: (B, T, 1))` strictly causally."""
+        bsz, seq_len = byte_ids.shape
+        dev = byte_ids.device
+        is_eos = byte_ids == EOS_BYTE
+        byte_doc = is_eos.to(dtype=torch.long).cumsum(dim=1)  # (B, T)
+
+        rem = seq_len % patch_size
+        pad_len = (patch_size - rem) if rem != 0 else 0
+        is_eos_pad = F.pad(is_eos, (0, pad_len), value=False) if pad_len > 0 else is_eos
+        doc_pad = (
+            torch.cat([byte_doc, byte_doc[:, -1:].expand(bsz, pad_len)], dim=1)
+            if pad_len > 0
+            else byte_doc
+        )
+        n_p = is_eos_pad.shape[1] // patch_size
+        patch_has_eos = is_eos_pad.view(bsz, n_p, patch_size).any(dim=-1)  # (B, P)
+        patch_end_doc = doc_pad.view(bsz, n_p, patch_size)[:, :, -1]  # (B, P)
+
+        # For patch p=0, prev_patch_doc = 0 (matches initial state before any EOS in patch 0!);
+        # if EOS occurs at byte s in patch p, byte_doc[t >= s] > prev_patch_doc[p] -> masked to 0!
+        zero_doc = torch.zeros((bsz, 1), device=dev, dtype=torch.long)
+        prev_patch_doc = torch.cat([zero_doc, patch_end_doc[:, :-1]], dim=1)  # (B, P)
+        prev_doc_per_byte = prev_patch_doc.repeat_interleave(patch_size, dim=1)[:, :seq_len]
+        same_doc_mask = (byte_doc == prev_doc_per_byte).unsqueeze(-1)  # (B, T, 1)
+        return patch_has_eos, same_doc_mask
 
     def forward(
         self,
@@ -1230,7 +1658,7 @@ class TaijiNativeCognitiveBackbone(nn.Module):
         labels: torch.Tensor | None = None,
         p_allowed: float = 1.0,
         use_batched_fast_path: bool = True,
-        _credit_trace: dict[str, list[torch.Tensor]] | None = None,
+        _credit_out: dict[str, Any] | None = None,
         _aux_out: dict[str, torch.Tensor] | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor | None, NativeSubjectState]:
         bsz, seq_len = byte_ids.shape
@@ -1239,19 +1667,23 @@ class TaijiNativeCognitiveBackbone(nn.Module):
         if state is None:
             state = self.init_state(bsz, device=byte_ids.device, dtype=dt)
 
-        z_stack, next_state = self._advance_patches(
+        patch_has_eos, same_doc_mask = self._compute_eos_masks(byte_ids, self.cfg.patch_size)
+        z_stack, next_state, f_prev_last = self._advance_patches(
             e_patch,
             state,
+            patch_has_eos=patch_has_eos,
             p_allowed=p_allowed,
             use_batched_fast_path=use_batched_fast_path,
-            _credit_trace=_credit_trace,
+            _credit_out=_credit_out,
         )
 
-        # Strictly causal byte readout: byte t in patch p uses z_{p-1} (0 for p=0) + offset r + a_byte[:, t]
+        # Strictly causal byte readout: byte t in patch p uses z_{p-1} (0 for p=0 or post-EOS) + zero-lag F_{p-1}
         z_shifted = F.pad(z_stack[:, :-1, :], (0, 0, 1, 0))  # (B, P, D), strictly causal!
         z_per_byte = z_shifted.repeat_interleave(self.cfg.patch_size, dim=1)[:, :seq_len, :]
+        z_per_byte = z_per_byte * same_doc_mask.to(dtype=dt)
+        r_byte_fast = self._read_byte_fast_memory(a_byte, f_prev_last, same_doc_mask)
         offsets = torch.arange(seq_len, device=byte_ids.device) % self.cfg.patch_size
-        logits, h_out = self._decode_bytes(a_byte, z_per_byte, offsets)
+        logits, h_out = self._decode_bytes(a_byte, z_per_byte, r_byte_fast, offsets)
         if _aux_out is not None:
             _aux_out["h_dec"] = h_out
             _aux_out["h_mean_per_byte"] = h_out
@@ -1264,10 +1696,21 @@ class TaijiNativeCognitiveBackbone(nn.Module):
 
         return logits, loss, next_state
 
+    def _last_stage_fast_mean(self, st: NativeSubjectState) -> torch.Tensor | None:
+        if not self.cfg.use_fast_memory or not self._stage_ranges:
+            return None
+        s_lo, s_hi = self._stage_ranges[-1]
+        f_slice = st.fast_memories[s_lo:s_hi]
+        if not f_slice:
+            return None
+        return torch.stack([f.float() for f in f_slice], dim=0).mean(dim=0).unsqueeze(1)
+
     def _prefill_streaming_rollout(self, raw: list[int], state: NativeSubjectState | None) -> tuple[
         NativeSubjectState,
         torch.Tensor,
+        torch.Tensor | None,
         list[torch.Tensor],
+        list[int],
         list[int],
     ]:
         """Prefill complete prompt patches once and initialize streaming O(1)-per-byte state."""
@@ -1281,40 +1724,86 @@ class TaijiNativeCognitiveBackbone(nn.Module):
         seq_len = len(raw)
         n_full = (seq_len - 1) // p_sz
         if n_full > 0:
-            e_done = self.encoder.compress_patches(a_prefill[:, : n_full * p_sz, :])
-            z_done, run_state = self._advance_patches(e_done, run_state, p_allowed=0.0)
+            sub_ids = x_prefill[:, : n_full * p_sz]
+            e_done = self.encoder.compress_patches(
+                a_prefill[:, : n_full * p_sz, :], byte_ids=sub_ids
+            )
+            p_eos, _ = self._compute_eos_masks(sub_ids, p_sz)
+            z_done, run_state, _ = self._advance_patches(
+                e_done, run_state, patch_has_eos=p_eos, p_allowed=0.0
+            )
             z_ctx = z_done[:, -1:, :]
         else:
             z_ctx = torch.zeros((1, 1, self.cfg.d_model), device=dev, dtype=dt)
 
+        f_ctx = self._last_stage_fast_mean(run_state)
+        rem_bytes = list(raw[n_full * p_sz : seq_len])
+        if EOS_BYTE in rem_bytes:
+            z_ctx = torch.zeros_like(z_ctx)
+            if f_ctx is not None:
+                f_ctx = torch.zeros_like(f_ctx)
+
         patch_buf = [a_prefill[:, idx : idx + 1, :] for idx in range(n_full * p_sz, seq_len)]
         tail_buf = list(raw)
-        return run_state, z_ctx, patch_buf, tail_buf
+        return run_state, z_ctx, f_ctx, patch_buf, rem_bytes, tail_buf
 
     def _advance_streaming_byte(
         self,
         sym: int,
         run_state: NativeSubjectState,
         z_ctx: torch.Tensor,
+        f_ctx: torch.Tensor | None,
         patch_buf: list[torch.Tensor],
+        patch_bytes: list[int],
         tail_buf: list[int],
-    ) -> tuple[NativeSubjectState, torch.Tensor]:
-        """Advance streaming buffers by 1 byte, stepping recurrent groups iff a patch completes."""
+    ) -> tuple[NativeSubjectState, torch.Tensor, torch.Tensor | None]:
+        """Advance streaming buffers by 1 byte, stepping hierarchy iff a patch completes."""
         dev = self.encoder.byte_emb.weight.device
         p_sz = self.cfg.patch_size
         if len(patch_buf) == p_sz:
-            e_one = self.encoder.compress_patches(torch.cat(patch_buf, dim=1))
-            z_ctx, run_state = self._advance_patches(e_one, run_state, p_allowed=0.0)
+            pb_t = torch.tensor([patch_bytes], dtype=torch.long, device=dev)
+            e_one = self.encoder.compress_patches(torch.cat(patch_buf, dim=1), byte_ids=pb_t)
+            has_eos_one = torch.tensor([[EOS_BYTE in patch_bytes]], dtype=torch.bool, device=dev)
+            z_ctx, run_state, _ = self._advance_patches(
+                e_one, run_state, patch_has_eos=has_eos_one, p_allowed=0.0
+            )
+            f_ctx = self._last_stage_fast_mean(run_state)
             patch_buf.clear()
+            patch_bytes.clear()
 
         tail_buf.append(sym)
+        patch_bytes.append(sym)
+        if sym == EOS_BYTE:
+            z_ctx = torch.zeros_like(z_ctx)
+            if f_ctx is not None:
+                f_ctx = torch.zeros_like(f_ctx)
         rf = self.encoder.CONV_RECEPTIVE_FIELD
         tail_slice = tail_buf if len(tail_buf) < rf else tail_buf[-rf:]
         a_next = self.encoder.forward_last_byte(
             torch.tensor([tail_slice], dtype=torch.long, device=dev)
         ).unsqueeze(1)
         patch_buf.append(a_next)
-        return run_state, z_ctx
+        return run_state, z_ctx, f_ctx
+
+    def _decode_streaming_step(
+        self,
+        a_step: torch.Tensor,
+        z_ctx: torch.Tensor,
+        f_ctx: torch.Tensor | None,
+        offset_t: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        r_bf: torch.Tensor | None = None
+        if (
+            f_ctx is not None
+            and self.byte_fast_q is not None
+            and self.byte_fast_out is not None
+            and self.byte_fast_gain is not None
+        ):
+            dt = a_step.dtype
+            q_b = smooth_unit_ball(self.byte_fast_q(scale_floor_norm(a_step)))  # (1, 1, dk)
+            v_b = torch.einsum("bpkv,bpk->bpv", f_ctx.to(dtype=dt), q_b)
+            r_bf = fast_read_norm(self.byte_fast_out(v_b)) * self.byte_fast_gain.to(dtype=dt)
+        return self._decode_bytes(a_step, z_ctx, r_bf, offset_t)
 
     @torch.no_grad()
     def generate_utf8(
@@ -1334,7 +1823,9 @@ class TaijiNativeCognitiveBackbone(nn.Module):
             raw = [BOS_BYTE]
         raw = raw[-self.cfg.max_seq_bytes :]
 
-        run_state, z_ctx, patch_buf, tail_buf = self._prefill_streaming_rollout(raw, state)
+        run_state, z_ctx, f_ctx, patch_buf, patch_bytes, tail_buf = self._prefill_streaming_rollout(
+            raw, state
+        )
         p_sz = self.cfg.patch_size
         generated: list[int] = []
         remaining, lead = 0, 0
@@ -1342,7 +1833,7 @@ class TaijiNativeCognitiveBackbone(nn.Module):
             budget = max_new_bytes - step
             mask = utf8_mask(remaining, lead, budget, device=dev)
             offset_t = torch.tensor([(len(tail_buf) - 1) % p_sz], dtype=torch.long, device=dev)
-            logits_step, _ = self._decode_bytes(patch_buf[-1], z_ctx, offset_t)
+            logits_step, _ = self._decode_streaming_step(patch_buf[-1], z_ctx, f_ctx, offset_t)
             sym = _sample_legal_byte(
                 logits_step[0, 0, :],
                 mask,
@@ -1354,12 +1845,16 @@ class TaijiNativeCognitiveBackbone(nn.Module):
                 break
             generated.append(sym)
             remaining, lead = advance_utf8(remaining, lead, sym)
-            run_state, z_ctx = self._advance_streaming_byte(
-                sym, run_state, z_ctx, patch_buf, tail_buf
+            run_state, z_ctx, f_ctx = self._advance_streaming_byte(
+                sym, run_state, z_ctx, f_ctx, patch_buf, patch_bytes, tail_buf
             )
 
-        e_rem = self.encoder.compress_patches(torch.cat(patch_buf, dim=1))
-        _, final_state = self._advance_patches(e_rem, run_state, p_allowed=0.0)
+        pb_rem = torch.tensor([patch_bytes], dtype=torch.long, device=dev)
+        e_rem = self.encoder.compress_patches(torch.cat(patch_buf, dim=1), byte_ids=pb_rem)
+        eos_rem = torch.tensor([[EOS_BYTE in patch_bytes]], dtype=torch.bool, device=dev)
+        _, final_state, _ = self._advance_patches(
+            e_rem, run_state, patch_has_eos=eos_rem, p_allowed=0.0
+        )
         text = bytes(generated).decode("utf-8")
         return text, final_state
 
@@ -1406,7 +1901,9 @@ class TaijiNativeCognitiveBackbone(nn.Module):
                 if 0 <= r_i < n_records:
                     record_valid[r_i] = False
 
-        run_state, z_ctx, patch_buf, tail_buf = self._prefill_streaming_rollout(raw, state)
+        run_state, z_ctx, f_ctx, patch_buf, patch_bytes, tail_buf = self._prefill_streaming_rollout(
+            raw, state
+        )
         p_sz = self.cfg.patch_size
         generated: list[int] = []
         remaining, lead = 0, 0
@@ -1414,7 +1911,9 @@ class TaijiNativeCognitiveBackbone(nn.Module):
             budget = max_new_bytes - step
             mask = utf8_mask(remaining, lead, budget, device=dev)
             offset_t = torch.tensor([(len(tail_buf) - 1) % p_sz], dtype=torch.long, device=dev)
-            logits_step, h_out_step = self._decode_bytes(patch_buf[-1], z_ctx, offset_t)
+            logits_step, h_out_step = self._decode_streaming_step(
+                patch_buf[-1], z_ctx, f_ctx, offset_t
+            )
             gen_logits = logits_step[0, 0, :].float() / max(1e-4, temperature)
             em = self.copy_head.step_emission(
                 h_out_step[0, 0, :],
@@ -1436,12 +1935,16 @@ class TaijiNativeCognitiveBackbone(nn.Module):
             cursor = self.copy_head.step_accept(cursor, em, sym, record_bytes, record_valid)
             generated.append(sym)
             remaining, lead = advance_utf8(remaining, lead, sym)
-            run_state, z_ctx = self._advance_streaming_byte(
-                sym, run_state, z_ctx, patch_buf, tail_buf
+            run_state, z_ctx, f_ctx = self._advance_streaming_byte(
+                sym, run_state, z_ctx, f_ctx, patch_buf, patch_bytes, tail_buf
             )
 
-        e_rem = self.encoder.compress_patches(torch.cat(patch_buf, dim=1))
-        _, final_state = self._advance_patches(e_rem, run_state, p_allowed=0.0)
+        pb_rem = torch.tensor([patch_bytes], dtype=torch.long, device=dev)
+        e_rem = self.encoder.compress_patches(torch.cat(patch_buf, dim=1), byte_ids=pb_rem)
+        eos_rem = torch.tensor([[EOS_BYTE in patch_bytes]], dtype=torch.bool, device=dev)
+        _, final_state, _ = self._advance_patches(
+            e_rem, run_state, patch_has_eos=eos_rem, p_allowed=0.0
+        )
         text = bytes(generated).decode("utf-8")
         meta = {
             "n_records": n_records,
@@ -1554,9 +2057,14 @@ class TaijiNativeCognitiveBackbone(nn.Module):
             d_model=self.cfg.d_model,
             byte_emb_dim=self.cfg.byte_emb_dim,
             patch_size=self.cfg.patch_size,
+            n_stages=self.cfg.n_stages,
             n_groups=len(self.groups),
             group_units=units,
             rec_rank=self.cfg.rec_rank,
+            unit_gate_rank=self.cfg.unit_gate_rank,
+            use_working_attn=self.cfg.use_working_attn,
+            working_attn_heads=self.cfg.working_attn_heads,
+            working_attn_window=self.cfg.working_attn_window,
             fast_key_dim=self.cfg.fast_key_dim,
             fast_val_dim=self.cfg.fast_val_dim,
             fast_radius=self.cfg.fast_radius,
@@ -1568,6 +2076,20 @@ class TaijiNativeCognitiveBackbone(nn.Module):
             max_seq_bytes=self.cfg.max_seq_bytes,
         )
 
+    @staticmethod
+    def _whiten_credit_deltas(grp: StatefulNeuralGroup, deltas_g: torch.Tensor) -> torch.Tensor:
+        """Suppress output directions already saturated by active `unit_p` (`(I + 2*Sigma_P)^-1/2`)."""
+        alive = (grp.unit_stage == STAGE_ID["immature"]) | (grp.unit_stage == STAGE_ID["mature"])
+        n_alive = int(alive.sum().item())
+        if n_alive == 0:
+            return deltas_g
+        p_act = grp.unit_p.detach().float()[:, alive]  # (D, U_alive)
+        cov = (p_act @ p_act.t()) / float(max(1, n_alive))
+        eye = torch.eye(grp.d_model, device=deltas_g.device, dtype=torch.float32)
+        evals, evecs = torch.linalg.eigh(eye + 2.0 * cov)
+        inv_sqrt = evecs @ torch.diag(evals.clamp(min=1e-6).rsqrt()) @ evecs.t()
+        return cast(torch.Tensor, deltas_g @ inv_sqrt.t())
+
     def collect_group_credit_matrices(
         self,
         byte_ids: torch.Tensor,
@@ -1577,13 +2099,13 @@ class TaijiNativeCognitiveBackbone(nn.Module):
         p_allowed: float = 0.0,
         noise: float = 0.0,
     ) -> list[dict[str, Any]]:
-        """Compute exact SVD credit matrices `C_g = sum delta x^T` per group without polluting `.grad`."""
+        """Compute whitened subspace-orthogonal SVD credit matrices `C_g` without polluting `.grad`."""
         groups_typed = [cast(StatefulNeuralGroup, g) for g in self.groups]
         if not groups_typed:
             return []
         d_dim = self.cfg.d_model
         was_training = self.training
-        credit_trace: dict[str, list[torch.Tensor]] = {"x_hist": [], "pre_hist": []}
+        credit_out: dict[str, Any] = {}
         try:
             self.eval()
             with torch.enable_grad():
@@ -1593,15 +2115,16 @@ class TaijiNativeCognitiveBackbone(nn.Module):
                     labels=labels,
                     p_allowed=p_allowed,
                     use_batched_fast_path=True,
-                    _credit_trace=credit_trace,
+                    _credit_out=credit_out,
                 )
-                pre_hist = credit_trace["pre_hist"]
-                x_hist = credit_trace["x_hist"]
-                if loss is None or not pre_hist:
+                pre_stages: list[list[torch.Tensor]] | None = credit_out.get("pre_stages")
+                inputs_raw: torch.Tensor | None = credit_out.get("inputs_all")
+                if loss is None or not pre_stages or inputs_raw is None:
                     return []
-                grads_pre = torch.autograd.grad(
+                flat_pre = [p_t for s_list in pre_stages for p_t in s_list]
+                flat_grads = torch.autograd.grad(
                     loss,
-                    pre_hist,
+                    flat_pre,
                     retain_graph=False,
                     allow_unused=True,
                 )
@@ -1609,20 +2132,32 @@ class TaijiNativeCognitiveBackbone(nn.Module):
             if was_training:
                 self.train()
 
-        clean_grads = [
-            g_t.detach().float() if g_t is not None else torch.zeros_like(p_t, dtype=torch.float32)
-            for g_t, p_t in zip(grads_pre, pre_hist, strict=True)
-        ]
-        deltas_all = torch.stack(clean_grads, dim=2)  # (G, B, P, D)
-        inputs_all = torch.stack([x_t.float() for x_t in x_hist], dim=2)  # (G, B, P, 4D)
+        stage_deltas: list[torch.Tensor] = []
+        cursor_idx = 0
+        for s_list in pre_stages:
+            s_len = len(s_list)
+            s_grads = [
+                (
+                    flat_grads[cursor_idx + k].detach().float()
+                    if flat_grads[cursor_idx + k] is not None
+                    else torch.zeros_like(s_list[k], dtype=torch.float32)
+                )
+                for k in range(s_len)
+            ]
+            cursor_idx += s_len
+            stage_deltas.append(torch.stack(s_grads, dim=2))
+        deltas_all = torch.cat(stage_deltas, dim=0)
+        inputs_all = inputs_raw.detach().float()
 
         results: list[dict[str, Any]] = []
         for g_idx, grp in enumerate(groups_typed):
-            deltas_g = deltas_all[g_idx].reshape(-1, d_dim).detach()
+            deltas_raw = deltas_all[g_idx].reshape(-1, d_dim).detach()
             inputs_g = inputs_all[g_idx].reshape(-1, 4 * d_dim).detach()
-            if not bool((deltas_g != 0).any()):
+            if not bool((deltas_raw != 0).any()):
+                deltas_g = deltas_raw
                 c_mat = torch.zeros((d_dim, 4 * d_dim), device=deltas_g.device, dtype=torch.float32)
             else:
+                deltas_g = self._whiten_credit_deltas(grp, deltas_raw)
                 gates = torch.ones(
                     (deltas_g.shape[0], 1), device=deltas_g.device, dtype=torch.float32
                 )
@@ -1725,7 +2260,11 @@ class TaijiNativeCognitiveBackbone(nn.Module):
         new_w_out[:, :old_n].copy_(grp.unit_w_out.detach())
         grp.unit_w_out = nn.Parameter(new_w_out)
 
-        new_c = torch.zeros(new_n, device=dev, dtype=dt)
+        new_gate_u = torch.zeros(new_n, grp.unit_gate_rank, device=dev, dtype=dt)
+        new_gate_u[:old_n, :].copy_(grp.unit_gate_u.detach())
+        grp.unit_gate_u = nn.Parameter(new_gate_u)
+
+        new_c = torch.full((new_n,), 1.2, device=dev, dtype=dt)
         new_c[:old_n].copy_(grp.unit_c_logit.detach())
         grp.unit_c_logit = nn.Parameter(new_c)
 
@@ -1779,6 +2318,7 @@ class TaijiNativeCognitiveBackbone(nn.Module):
 
         r_new = grp.unit_r.detach()[pi].clone()
         w_in_new = grp.unit_w_in.detach()[pi].clone()
+        gate_u_new = grp.unit_gate_u.detach()[pi].clone()
         c_new = grp.unit_c_logit.detach()[pi].clone()
         eta_new = grp.unit_eta_logit.detach()[pi].clone()
         b_new = grp.unit_b_raw.detach()[pi].clone()
@@ -1797,6 +2337,7 @@ class TaijiNativeCognitiveBackbone(nn.Module):
         grp.unit_p = nn.Parameter(p_new)
         grp.unit_w_in = nn.Parameter(w_in_new)
         grp.unit_w_out = nn.Parameter(w_out_new)
+        grp.unit_gate_u = nn.Parameter(gate_u_new)
         grp.unit_c_logit = nn.Parameter(c_new)
         grp.unit_eta_logit = nn.Parameter(eta_new)
         grp.unit_b_raw = nn.Parameter(b_new)
@@ -1840,6 +2381,7 @@ class TaijiNativeCognitiveBackbone(nn.Module):
                 tau_init=tau_init,
                 tau_min=self.cfg.tau_min,
                 tau_max=self.cfg.tau_max,
+                unit_gate_rank=self.cfg.unit_gate_rank,
                 use_fast_memory=False,
                 is_residual=True,
             ).to(device=dev, dtype=dt)
@@ -1924,6 +2466,7 @@ class TaijiNativeCognitiveBackbone(nn.Module):
             grp.unit_p.data[:, i].zero_()
             grp.unit_w_out.data[:, i].zero_()
             grp.unit_w_in.data[i, :].zero_()
+            grp.unit_gate_u.data[i, :].zero_()
             retired.append(i)
         return {"op": "retire", "group_idx": group_idx, "retired_indices": retired}
 
@@ -1951,6 +2494,7 @@ class TaijiNativeCognitiveBackbone(nn.Module):
         grp.unit_p = nn.Parameter(grp.unit_p.detach()[:, keep_mask].clone())
         grp.unit_w_in = nn.Parameter(grp.unit_w_in.detach()[keep_mask].clone())
         grp.unit_w_out = nn.Parameter(grp.unit_w_out.detach()[:, keep_mask].clone())
+        grp.unit_gate_u = nn.Parameter(grp.unit_gate_u.detach()[keep_mask].clone())
         grp.unit_c_logit = nn.Parameter(grp.unit_c_logit.detach()[keep_mask].clone())
         grp.unit_eta_logit = nn.Parameter(grp.unit_eta_logit.detach()[keep_mask].clone())
         grp.unit_b_raw = nn.Parameter(grp.unit_b_raw.detach()[keep_mask].clone())
@@ -2120,6 +2664,8 @@ class TaijiNativeCognitiveBackbone(nn.Module):
                     g.unit_w_in.grad[mature, :] = 0.0
                 if g.unit_w_out.grad is not None:
                     g.unit_w_out.grad[:, mature] = 0.0
+                if g.unit_gate_u.grad is not None:
+                    g.unit_gate_u.grad[mature, :] = 0.0
                 if g.unit_c_logit.grad is not None:
                     g.unit_c_logit.grad[mature] = 0.0
                 if g.unit_eta_logit.grad is not None:
@@ -2131,6 +2677,8 @@ class TaijiNativeCognitiveBackbone(nn.Module):
                     g.w_slow.weight.grad.zero_()
                 if g.ell_proj.weight.grad is not None:
                     g.ell_proj.weight.grad.zero_()
+                if g.unit_gate_in.weight.grad is not None:
+                    g.unit_gate_in.weight.grad.zero_()
                 masked_slow += 1
         return {"masked_units": masked_units, "masked_slow_groups": masked_slow}
 
@@ -2141,10 +2689,16 @@ class TaijiNativeCognitiveBackbone(nn.Module):
             "input_encoding": "raw_utf8_bytes_259",
             "params": self.count_parameters(),
             "d_model": self.cfg.d_model,
+            "patch_size": self.cfg.patch_size,
+            "n_stages": len(self._stage_ranges),
             "n_groups": len(self.groups),
             "n_residual_groups": len(self.residual_groups),
             "group_units": [cast(StatefulNeuralGroup, g).n_units for g in self.groups],
             "rec_rank": self.cfg.rec_rank,
+            "use_working_attn": self.working_attn is not None,
+            "working_attn_window": (
+                self.working_attn.window_size if self.working_attn is not None else 0
+            ),
             "group_taus": [
                 round(float(cast(StatefulNeuralGroup, g).current_tau().detach().item()), 3)
                 for g in self.groups

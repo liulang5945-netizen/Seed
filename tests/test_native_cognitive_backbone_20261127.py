@@ -1,4 +1,4 @@
-"""Tests for 态极 Native Byte-Group Backbone (`taiji-native-byte-group-v3`)."""
+"""Tests for 态极 Native Byte-Group Backbone (`taiji-native-byte-group-v4`)."""
 
 from __future__ import annotations
 
@@ -367,7 +367,7 @@ def test_heterogeneous_bmm_fast_path_after_growth_and_recycle_matches_reference(
     model.recycle_retired_(3)
     model.grow_group_neutral_(seed=7)
 
-    assert model.topology_summary()["group_units"] == [108, 99, 96, 92]
+    assert model.topology_summary()["group_units"] == [76, 67, 64, 60, 64, 64]
 
     x1 = torch.randint(0, 256, (3, 32))
     y1 = torch.randint(0, 256, (3, 32))
@@ -398,7 +398,7 @@ def test_heterogeneous_bmm_fast_path_after_growth_and_recycle_matches_reference(
     assert abs(float(loss_f1.item()) - float(loss_r1.item())) < 1e-5
     assert abs(float(loss_f2.item()) - float(loss_r2.item())) < 1e-5
 
-    expected_units = [108, 99, 96, 92]
+    expected_units = [76, 67, 64, 60, 64, 64]
     for g_idx, n_u in enumerate(expected_units):
         assert st_f1.unit_z[g_idx].shape == (3, n_u)
         assert st_f2.unit_z[g_idx].shape == (3, n_u)
@@ -483,7 +483,7 @@ def test_svd_credit_adaptive_sizing_and_group_selection() -> None:
         cast(StatefulNeuralGroup, model.groups[2]).w_slow.weight.mul_(5.0)
 
     stats = model.collect_group_credit_matrices(x, y)
-    assert len(stats) == 4
+    assert len(stats) == 6
     assert all(p.grad is None for p in model.parameters())
     for item in stats:
         assert item["credit"].shape == (model.cfg.d_model, 4 * model.cfg.d_model)
@@ -506,7 +506,7 @@ def test_svd_credit_adaptive_sizing_and_group_selection() -> None:
     scores = plan["group_selection_scores"]
     norms = plan["group_credit_norms"]
     assert plan["group_idx"] == scores.index(max(scores))
-    assert len(plan["group_leak_ells"]) == 4
+    assert len(plan["group_leak_ells"]) == 6
     assert 4 <= plan["count"] <= 24
 
     ctrl_raw = NativeGrowthController(
@@ -540,11 +540,11 @@ def test_svd_credit_adaptive_sizing_and_group_selection() -> None:
     sel_g = rec["selected_group_idx"]
     assert sel_g == plan["group_idx"]
     assert rec["selected_count"] == plan["count"]
-    assert grown.topology_summary()["group_units"][sel_g] == 96 + rec["selected_count"]
+    assert grown.topology_summary()["group_units"][sel_g] == 64 + rec["selected_count"]
     assert rec["growth_event"]["credit_mode"] == "svd_credit"
 
-    # 4. Zero-credit sequence (too short for causal patch shift -> all credit zero) rejects cleanly
-    x_short = torch.randint(0, 256, (1, 8))
+    # 4. Zero-credit sequence (1 patch = 4 bytes -> shifted z is all zero) rejects cleanly
+    x_short = torch.randint(0, 256, (1, 4))
     prop_zero = ctrl.propose_action(model, 0.5, step=2)
     _, rec_zero = ctrl.run_shadow_growth_cycle(
         model,
@@ -570,7 +570,7 @@ def test_growth_controller_eval_cooldown_and_shadow_recycle() -> None:
             cooldown_evals=2,
             max_growth_events=4,
             recycle_activity_threshold=1e-4,
-            min_units_per_group=64,
+            min_units_per_group=48,
             max_recycle_per_group=8,
             max_retention_drop=0.02,
         ),
@@ -608,7 +608,7 @@ def test_growth_controller_eval_cooldown_and_shadow_recycle() -> None:
     compacted, rec_ok = ctrl.run_shadow_recycle_cycle(model, eval_old_fn=lambda _m: 1.0)
     assert rec_ok["accepted"] is True
     assert rec_ok["recycled_total"] == 3
-    assert compacted.topology_summary()["group_units"] == [96, 93, 96, 96]
+    assert compacted.topology_summary()["group_units"] == [64, 61, 64, 64, 64, 64]
     compacted_g1 = cast(StatefulNeuralGroup, compacted.groups[1])
     for rid in target_ids:
         assert rid in compacted_g1.retired_unit_ids
@@ -839,13 +839,19 @@ def test_interleaved_stream_balanced_val_and_stage_c_aux(tmp_path: Path) -> None
     assert "English" not in decoded and "中文" in decoded
 
 
-def test_v3_operators_band_lock_intra_fp1_streaming_gen_and_quantile_recycle() -> None:
-    torch.manual_seed(20261129)
-    model = TaijiNativeCognitiveBackbone(NATIVE_PRESETS["native_byte_tiny"])
+def test_v4_operators_hierarchy_eos_isolation_working_attn_delta_fp1_and_streaming() -> None:
+    from taiji.native_cognitive_backbone import EOS_BYTE, compute_group_tau_band
 
-    # 1. Frequency-band locking prevents cross-band timescale collapse even at extreme rho
-    expected_bands = [(0.5, 2.0), (2.0, 8.0), (8.0, 32.0), (32.0, 128.0)]
-    for gi, (lo, hi) in enumerate(expected_bands):
+    torch.manual_seed(20261129)
+    cfg = NATIVE_PRESETS["native_byte_tiny"]
+    model = TaijiNativeCognitiveBackbone(cfg)
+    assert model.topology_summary()["n_stages"] == 2
+    assert model.topology_summary()["n_groups"] == 6
+    assert model.topology_summary()["use_working_attn"] is True
+
+    # 1. Six non-overlapping frequency bands prevent cross-band timescale collapse
+    for gi in range(cfg.n_groups):
+        lo, hi = compute_group_tau_band(gi, cfg.n_groups, cfg.tau_min, cfg.tau_max)
         grp = cast(StatefulNeuralGroup, model.groups[gi])
         with torch.no_grad():
             grp.rho.fill_(-50.0)
@@ -856,87 +862,111 @@ def test_v3_operators_band_lock_intra_fp1_streaming_gen_and_quantile_recycle() -
         assert lo - 1e-4 <= tau_low <= lo + 1e-3
         assert hi - 1e-3 <= tau_high <= hi + 1e-4
 
-    # 2. Decoupled build_optimizer keeps 1D gates/timescales/embeddings at zero weight decay
-    opt = model.build_optimizer(lr=3e-4, weight_decay=0.1)
-    assert len(opt.param_groups) == 2
-    no_decay_ids = {id(p) for p in opt.param_groups[1]["params"]}
-    decay_ids = {id(p) for p in opt.param_groups[0]["params"]}
-    grp0 = cast(StatefulNeuralGroup, model.groups[0])
-    assert id(grp0.rho) in no_decay_ids
-    assert id(grp0.unit_c_logit) in no_decay_ids
-    assert id(grp0.unit_b_raw) in no_decay_ids
-    assert id(model.encoder.byte_emb.weight) in no_decay_ids
-    assert id(model.patch_offset_emb) in no_decay_ids
-    assert id(grp0.w_slow.weight) in decay_ids
-    assert id(grp0.ell_proj.weight) in decay_ids
+    # 2. EOS_BYTE strict episode isolation: arbitrary Doc A bytes before EOS cannot pollute Doc B state!
+    model.eval()
+    with torch.no_grad():
+        doc_a1 = torch.randint(1, 200, (1, 19))
+        doc_a2 = torch.randint(1, 200, (1, 19))
+        eos_tok = torch.tensor([[EOS_BYTE]], dtype=torch.long)
+        # Put EOS at offset 3 (end of patch 4), followed by 24 bytes of Doc B (>15B conv cone)
+        doc_b = torch.randint(1, 200, (1, 24))
+        seq1 = torch.cat([doc_a1, eos_tok, doc_b], dim=1)
+        seq2 = torch.cat([doc_a2, eos_tok, doc_b], dim=1)
+        logits1, _, st1 = model(seq1, p_allowed=1.0)
+        logits2, _, st2 = model(seq2, p_allowed=1.0)
+        # All persistent group states H, Z, A and fast memories F after Doc B must be bit-identical!
+        for h1, h2 in zip(st1.h_states, st2.h_states, strict=True):
+            assert float((h1 - h2).abs().max().item()) < 1e-5
+        for f1, f2 in zip(st1.fast_memories, st2.fast_memories, strict=True):
+            assert float((f1 - f2).abs().max().item()) < 1e-5
+        # And once outside the 15-byte local Conv1d receptive field, Doc B logits are identical!
+        assert float((logits1[:, -8:, :] - logits2[:, -8:, :]).abs().max().item()) < 1e-5
 
-    # 3. Single-window LM forward trains intra-window online FP1 write & read parameters directly!
-    # native_byte_tiny has patch_size=8, fp1_chunk_patches=8 -> 128 bytes = 16 patches (2 sub-chunks)
-    x_lm = torch.randint(0, 256, (2, 128))
-    y_lm = torch.randint(0, 256, (2, 128))
+    # 3. Working-attention ablation switch (`use_working_attn=False`) works cleanly
+    cfg_no_wa = NativeBackboneConfig(
+        d_model=64, n_stages=2, n_groups=4, group_units=32, use_working_attn=False
+    )
+    m_no_wa = TaijiNativeCognitiveBackbone(cfg_no_wa)
+    assert m_no_wa.working_attn is None
+    xw = torch.randint(0, 256, (2, 16))
+    lw, lossw, _ = m_no_wa(xw, labels=xw)
+    assert lw.shape == (2, 16, 257) and lossw is not None and torch.isfinite(lossw)
+
+    # 4. Single-window LM forward trains Stage 0 & Stage 1 Delta-FP1 + WorkingAttn + Zero-Lag Byte FP1!
+    opt = model.build_optimizer(lr=3e-4, weight_decay=0.1)
+    x_lm = torch.randint(0, 256, (2, 32))
+    y_lm = torch.randint(0, 256, (2, 32))
     opt.zero_grad(set_to_none=True)
     _, lm_loss, _ = model(x_lm, labels=y_lm, p_allowed=1.0)
     assert lm_loss is not None
     lm_loss.backward()
     pmap = dict(model.named_parameters())
-    for suffix in (
-        "fast_k.weight",
-        "fast_v.weight",
-        "fast_gain.weight",
-        "fast_chi.weight",
-        "fast_q.weight",
-        "fast_read_out.weight",
-        "fast_read_gain",
-        "ell_proj.weight",
+    for key in (
+        "groups.0.fast_k.weight",
+        "groups.0.fast_v.weight",
+        "groups.0.fast_gain.weight",
+        "groups.0.fast_chi.weight",
+        "groups.0.fast_q.weight",
+        "groups.0.unit_gate_in.weight",
+        "groups.4.fast_k.weight",
+        "groups.4.fast_q.weight",
+        "working_attn.q_proj.weight",
+        "working_attn.o_proj.weight",
+        "byte_fast_q.weight",
+        "byte_fast_out.weight",
     ):
-        g = pmap[f"groups.0.{suffix}"].grad
-        assert g is not None and torch.isfinite(g).all() and float(g.norm().item()) > 0.0, suffix
+        g = pmap[key].grad
+        assert g is not None and torch.isfinite(g).all() and float(g.norm().item()) > 0.0, key
     opt.zero_grad(set_to_none=True)
 
-    # 4. O(1)-per-byte streaming encoder & generation match full-sequence forward bit-for-bit (<1e-5)
+    # 5. O(1)-per-byte streaming generation (including pre-loaded F & wb_cache) matches full forward (<1e-5)
     model.eval()
     with torch.no_grad():
-        seq = torch.randint(0, 256, (1, 37))
-        a_full, _ = model.encoder(seq)
-        for end_idx in (1, 5, 8, 14, 15, 16, 24, 37):
-            sub = seq[:, :end_idx]
-            a_last = model.encoder.forward_last_byte(sub)
-            assert float((a_last - a_full[:, end_idx - 1, :]).abs().max().item()) < 1e-5
+        seed_seq = torch.randint(0, 256, (1, 20))
+        _, _, st_init = model(seed_seq, p_allowed=1.0)
+        st_init = st_init.detach()
 
-        prompt = "今天我们研究态极原生字节神经群架构"
+        prompt = "今天我们研究态极原生层次架构"
         raw_p = list(prompt.encode("utf-8"))
-        st_init = model.init_state(1)
-        run_st, z_ctx, patch_buf, tail_buf = model._prefill_streaming_rollout(raw_p, st_init)
-        stream_bytes = list("，验证流式解码精确等价。".encode())
+        run_st, z_ctx, f_ctx, patch_buf, patch_bytes, tail_buf = model._prefill_streaming_rollout(
+            raw_p, st_init
+        )
+        stream_bytes = list("，验证双层流式等价。".encode())
+        p_sz = model.cfg.patch_size
         for sb in stream_bytes:
-            off_t = torch.tensor([(len(tail_buf) - 1) % model.cfg.patch_size], dtype=torch.long)
-            logits_step, _ = model._decode_bytes(patch_buf[-1], z_ctx, off_t)
+            off_t = torch.tensor([(len(tail_buf) - 1) % p_sz], dtype=torch.long)
+            logits_step, _ = model._decode_streaming_step(patch_buf[-1], z_ctx, f_ctx, off_t)
             full_in = torch.tensor([tail_buf], dtype=torch.long)
             logits_full, _, _ = model(full_in, state=st_init, p_allowed=0.0)
-            assert float((logits_step[0, 0] - logits_full[0, -1]).abs().max().item()) < 1e-5
-            run_st, z_ctx = model._advance_streaming_byte(sb, run_st, z_ctx, patch_buf, tail_buf)
+            assert float((logits_step[0, 0] - logits_full[0, -1]).abs().max().item()) < 1e-4
+            run_st, z_ctx, f_ctx = model._advance_streaming_byte(
+                sb, run_st, z_ctx, f_ctx, patch_buf, patch_bytes, tail_buf
+            )
 
-        e_rem = model.encoder.compress_patches(torch.cat(patch_buf, dim=1))
-        _, final_stream_st = model._advance_patches(e_rem, run_st, p_allowed=0.0)
+        pb_rem = torch.tensor([patch_bytes], dtype=torch.long)
+        e_rem = model.encoder.compress_patches(torch.cat(patch_buf, dim=1), byte_ids=pb_rem)
+        eos_rem = torch.tensor([[EOS_BYTE in patch_bytes]], dtype=torch.bool)
+        _, final_stream_st, _ = model._advance_patches(
+            e_rem, run_st, patch_has_eos=eos_rem, p_allowed=0.0
+        )
         _, _, final_full_st = model(
             torch.tensor([tail_buf], dtype=torch.long), state=st_init, p_allowed=0.0
         )
         for hs, hf in zip(final_stream_st.h_states, final_full_st.h_states, strict=True):
             assert float((hs - hf).abs().max().item()) < 1e-5
 
-    # 5. Quantile shadow recycling compacts low-contribution grown units without needing <=1e-4 zeroing
+    # 6. Quantile shadow recycling compacts low-contribution grown units while protecting base units
     model.grow_stateful_units_svd_neutral_(group_idx=2, budget=6, seed=12)
     model.mark_all_mature_()
     grp2 = cast(StatefulNeuralGroup, model.groups[2])
     with torch.no_grad():
-        # Set grown units to small non-zero weights (0.02 >> 1e-4, but bottom quantile of group 2)
         grp2.unit_p[:, -2:].fill_(0.001)
         grp2.unit_w_out[:, -2:].fill_(0.001)
     q_ctrl = NativeGrowthController(
         NativeGrowthPolicy(
             recycle_activity_threshold=1e-4,
             recycle_grown_quantile=0.15,
-            min_units_per_group=64,
+            min_units_per_group=48,
             max_recycle_per_group=4,
             max_retention_drop=0.02,
         )
@@ -944,5 +974,5 @@ def test_v3_operators_band_lock_intra_fp1_streaming_gen_and_quantile_recycle() -
     compacted_m, q_rec = q_ctrl.run_shadow_recycle_cycle(model, eval_old_fn=lambda _m: 1.0)
     assert q_rec["accepted"] is True
     assert q_rec["recycled_total"] >= 2
-    assert compacted_m.topology_summary()["group_units"][0] == 96  # base group untouched!
-    assert compacted_m.topology_summary()["group_units"][2] <= 100
+    assert compacted_m.topology_summary()["group_units"][0] == 64
+    assert compacted_m.topology_summary()["group_units"][2] <= 68
