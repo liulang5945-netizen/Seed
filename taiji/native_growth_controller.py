@@ -72,6 +72,7 @@ class NativeGrowthPolicy:
     cooldown_evals: int = 4
     max_growth_events: int = 16
     recycle_activity_threshold: float = 1e-4
+    recycle_grown_quantile: float = 0.15
     min_units_per_group: int = 64
     max_recycle_per_group: int = 16
     normalize_group_credit_by_ell: bool = True
@@ -489,12 +490,28 @@ class NativeGrowthController:
                 continue
             out_score = grp.unit_p.detach().float().norm(
                 dim=0
-            ) + grp.unit_w_rec.detach().float().norm(dim=0)
+            ) + grp.unit_w_out.detach().float().norm(dim=0)
             low_idx = [
                 j
                 for j in range(grp.n_units)
                 if bool(mature_mask[j].item()) and float(out_score[j].item()) <= thresh
             ]
+            if not low_idx and float(self.policy.recycle_grown_quantile) > 0.0:
+                grown_mature = [
+                    j
+                    for j in range(grp.n_units)
+                    if bool(mature_mask[j].item())
+                    and j < len(grp.unit_branches)
+                    and grp.unit_branches[j] != "base"
+                ]
+                if grown_mature:
+                    q_val = float(
+                        torch.quantile(
+                            out_score[mature_mask],
+                            min(0.5, max(0.01, float(self.policy.recycle_grown_quantile))),
+                        ).item()
+                    )
+                    low_idx = [j for j in grown_mature if float(out_score[j].item()) <= q_val]
             if low_idx:
                 low_idx.sort(key=lambda j: float(out_score[j].item()))
                 candidates_by_group[g_idx] = low_idx[:max_removable]

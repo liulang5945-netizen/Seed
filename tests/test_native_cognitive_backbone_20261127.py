@@ -1,4 +1,4 @@
-"""Tests for 态极 Native Byte-Group Backbone (`taiji-native-byte-group-v2`)."""
+"""Tests for 态极 Native Byte-Group Backbone (`taiji-native-byte-group-v3`)."""
 
 from __future__ import annotations
 
@@ -161,10 +161,11 @@ def test_selective_plasticity_masks_all_mature_unit_params_and_keeps_newborn_pla
 
     before_r = grp0.unit_r.detach().clone()
     before_p = grp0.unit_p.detach().clone()
-    before_w = grp0.unit_w_rec.detach().clone()
-    before_c = grp0.unit_c.detach().clone()
-    before_eta = grp0.unit_eta.detach().clone()
-    before_b = grp0.unit_b.detach().clone()
+    before_w_in = grp0.unit_w_in.detach().clone()
+    before_w_out = grp0.unit_w_out.detach().clone()
+    before_c = grp0.unit_c_logit.detach().clone()
+    before_eta = grp0.unit_eta_logit.detach().clone()
+    before_b = grp0.unit_b_raw.detach().clone()
 
     ctrl = NativeGrowthController(
         NativeGrowthPolicy(
@@ -190,23 +191,24 @@ def test_selective_plasticity_masks_all_mature_unit_params_and_keeps_newborn_pla
             assert loss is not None
             loss.backward()
             shadow.apply_selective_plasticity_grad_mask(freeze_mature_slow=True)
-            assert g0.unit_w_rec.grad is not None
-            grad_checks["mature_w_rec_grad"] = float(
-                g0.unit_w_rec.grad[:old_n, :].abs().max().item()
+            assert g0.unit_w_in.grad is not None and g0.unit_w_out.grad is not None
+            grad_checks["mature_w_in_grad"] = float(g0.unit_w_in.grad[:old_n, :].abs().max().item())
+            grad_checks["mature_w_out_grad"] = float(
+                g0.unit_w_out.grad[:, :old_n].abs().max().item()
             )
             grad_checks["mature_c_grad"] = (
-                float(g0.unit_c.grad[:old_n].abs().max().item())
-                if g0.unit_c.grad is not None
+                float(g0.unit_c_logit.grad[:old_n].abs().max().item())
+                if g0.unit_c_logit.grad is not None
                 else 0.0
             )
             grad_checks["mature_eta_grad"] = (
-                float(g0.unit_eta.grad[:old_n].abs().max().item())
-                if g0.unit_eta.grad is not None
+                float(g0.unit_eta_logit.grad[:old_n].abs().max().item())
+                if g0.unit_eta_logit.grad is not None
                 else 0.0
             )
             grad_checks["mature_b_grad"] = (
-                float(g0.unit_b.grad[:old_n].abs().max().item())
-                if g0.unit_b.grad is not None
+                float(g0.unit_b_raw.grad[:old_n].abs().max().item())
+                if g0.unit_b_raw.grad is not None
                 else 0.0
             )
             grad_checks["newborn_r_grad"] = (
@@ -224,7 +226,8 @@ def test_selective_plasticity_masks_all_mature_unit_params_and_keeps_newborn_pla
         seed=2,
     )
     assert rec["accepted"] is True
-    assert grad_checks["mature_w_rec_grad"] == 0.0
+    assert grad_checks["mature_w_in_grad"] == 0.0
+    assert grad_checks["mature_w_out_grad"] == 0.0
     assert grad_checks["mature_c_grad"] == 0.0
     assert grad_checks["mature_eta_grad"] == 0.0
     assert grad_checks["mature_b_grad"] == 0.0
@@ -233,10 +236,11 @@ def test_selective_plasticity_masks_all_mature_unit_params_and_keeps_newborn_pla
     g0_after = cast(StatefulNeuralGroup, grown.groups[0])
     assert torch.equal(g0_after.unit_r[:old_n], before_r)
     assert torch.equal(g0_after.unit_p[:, :old_n], before_p)
-    assert torch.equal(g0_after.unit_w_rec[:old_n, :old_n], before_w)
-    assert torch.equal(g0_after.unit_c[:old_n], before_c)
-    assert torch.equal(g0_after.unit_eta[:old_n], before_eta)
-    assert torch.equal(g0_after.unit_b[:old_n], before_b)
+    assert torch.equal(g0_after.unit_w_in[:old_n, :], before_w_in)
+    assert torch.equal(g0_after.unit_w_out[:, :old_n], before_w_out)
+    assert torch.equal(g0_after.unit_c_logit[:old_n], before_c)
+    assert torch.equal(g0_after.unit_eta_logit[:old_n], before_eta)
+    assert torch.equal(g0_after.unit_b_raw[:old_n], before_b)
     assert float((g0_after.unit_r[old_n:]).abs().max().item()) > 0.0
 
 
@@ -589,7 +593,7 @@ def test_growth_controller_eval_cooldown_and_shadow_recycle() -> None:
     target_ids = [grp1.unit_ids[0], grp1.unit_ids[1], grp1.unit_ids[2]]
     with torch.no_grad():
         grp1.unit_p[:, :3].zero_()
-        grp1.unit_w_rec[:, :3].zero_()
+        grp1.unit_w_out[:, :3].zero_()
 
     # Retention breach simulation -> rollback cleanly
     unchanged, rec_fail = ctrl.run_shadow_recycle_cycle(
@@ -615,20 +619,20 @@ def test_growth_controller_eval_cooldown_and_shadow_recycle() -> None:
     assert float((la - lb).abs().max().item()) < 1e-5
 
     # Exact surviving-slot AdamW moment migration when retiring & recycling middle unit
-    opt_m = torch.optim.AdamW(model.parameters(), lr=1e-3)
+    opt_m = model.build_optimizer(lr=1e-3, weight_decay=0.1)
     opt_m.zero_grad(set_to_none=True)
     _, l_m, _ = model(x, labels=x)
     assert l_m is not None
     l_m.backward()
     opt_m.step()
     g0 = cast(StatefulNeuralGroup, model.groups[0])
-    old_c_p = g0.unit_c
+    old_c_p = g0.unit_c_logit
     surviving_idx2_exp = opt_m.state[old_c_p]["exp_avg"][2].detach().clone()
     handles = model.snapshot_param_handles()
     model.retire_(0, [1])
     model.recycle_retired_(0)
     model.migrate_adamw_state_(opt_m, handles)
-    migrated_idx1_exp = opt_m.state[g0.unit_c]["exp_avg"][1].detach()
+    migrated_idx1_exp = opt_m.state[g0.unit_c_logit]["exp_avg"][1].detach()
     assert torch.equal(migrated_idx1_exp, surviving_idx2_exp)
 
 
@@ -784,3 +788,161 @@ def test_interleaved_stream_balanced_val_and_stage_c_aux(tmp_path: Path) -> None
 
     probe = _eval_fp1_recall_delta(model, seq_bytes=64)
     assert {"nll_write", "nll_freeze", "nll_gain"} == set(probe)
+
+    # Top-k / top-p legal byte sampler guarantees valid UTF-8 and excludes low-prob tail bytes
+    from taiji.native_cognitive_backbone import _sample_legal_byte
+    from taiji.u2_operators import utf8_mask
+
+    mask0 = utf8_mask(0, 0, 16)
+    logits_tail = torch.full((257,), -20.0)
+    logits_tail[ord("a")] = 5.0
+    logits_tail[ord("b")] = -5.0  # well outside tight top_p
+    for _ in range(10):
+        assert _sample_legal_byte(logits_tail, mask0, temperature=1.0, top_k=2, top_p=0.5) == ord(
+            "a"
+        )
+    txt_gen, _ = model.generate_utf8("测试", max_new_bytes=16, top_k=16, top_p=0.85)
+    assert isinstance(txt_gen, str)
+
+    # Directory/shard expansion, holdout exclusion, and CJK ratio filtering
+    from scripts.training.n38_2_02_pretrain_native_zh import _cjk_ratio, _expand_source_files
+
+    assert _cjk_ratio("Pure English text only") == 0.0
+    assert _cjk_ratio("纯中文测试句子") == 1.0
+    shard_dir = tmp_path / "shards"
+    shard_dir.mkdir()
+    (shard_dir / "part_01.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps({"text": "This English sentence must be filtered out by min_zh_ratio."}),
+                json.dumps(
+                    {"text": "中文分片一内容：今天研究态极纯字节生长网络。"}, ensure_ascii=False
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (shard_dir / "holdout_skip.jsonl").write_text(
+        json.dumps({"text": "不应读取的保持集文本内容。"}, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    expanded = _expand_source_files(shard_dir)
+    assert len(expanded) == 1 and expanded[0].name == "part_01.jsonl"
+    filtered_stream = _stream_byte_chunks(
+        16, 1, seed=3, source_specs=[(shard_dir, 1.0)], min_zh_ratio=0.35
+    )
+    fbx, _ = next(filtered_stream)
+    decoded = bytes(int(v) for v in fbx[0].tolist() if int(v) < 256).decode(
+        "utf-8", errors="ignore"
+    )
+    assert "English" not in decoded and "中文" in decoded
+
+
+def test_v3_operators_band_lock_intra_fp1_streaming_gen_and_quantile_recycle() -> None:
+    torch.manual_seed(20261129)
+    model = TaijiNativeCognitiveBackbone(NATIVE_PRESETS["native_byte_tiny"])
+
+    # 1. Frequency-band locking prevents cross-band timescale collapse even at extreme rho
+    expected_bands = [(0.5, 2.0), (2.0, 8.0), (8.0, 32.0), (32.0, 128.0)]
+    for gi, (lo, hi) in enumerate(expected_bands):
+        grp = cast(StatefulNeuralGroup, model.groups[gi])
+        with torch.no_grad():
+            grp.rho.fill_(-50.0)
+            tau_low = float(grp.current_tau().item())
+            grp.rho.fill_(50.0)
+            tau_high = float(grp.current_tau().item())
+            grp.rho.zero_()
+        assert lo - 1e-4 <= tau_low <= lo + 1e-3
+        assert hi - 1e-3 <= tau_high <= hi + 1e-4
+
+    # 2. Decoupled build_optimizer keeps 1D gates/timescales/embeddings at zero weight decay
+    opt = model.build_optimizer(lr=3e-4, weight_decay=0.1)
+    assert len(opt.param_groups) == 2
+    no_decay_ids = {id(p) for p in opt.param_groups[1]["params"]}
+    decay_ids = {id(p) for p in opt.param_groups[0]["params"]}
+    grp0 = cast(StatefulNeuralGroup, model.groups[0])
+    assert id(grp0.rho) in no_decay_ids
+    assert id(grp0.unit_c_logit) in no_decay_ids
+    assert id(grp0.unit_b_raw) in no_decay_ids
+    assert id(model.encoder.byte_emb.weight) in no_decay_ids
+    assert id(model.patch_offset_emb) in no_decay_ids
+    assert id(grp0.w_slow.weight) in decay_ids
+    assert id(grp0.ell_proj.weight) in decay_ids
+
+    # 3. Single-window LM forward trains intra-window online FP1 write & read parameters directly!
+    # native_byte_tiny has patch_size=8, fp1_chunk_patches=8 -> 128 bytes = 16 patches (2 sub-chunks)
+    x_lm = torch.randint(0, 256, (2, 128))
+    y_lm = torch.randint(0, 256, (2, 128))
+    opt.zero_grad(set_to_none=True)
+    _, lm_loss, _ = model(x_lm, labels=y_lm, p_allowed=1.0)
+    assert lm_loss is not None
+    lm_loss.backward()
+    pmap = dict(model.named_parameters())
+    for suffix in (
+        "fast_k.weight",
+        "fast_v.weight",
+        "fast_gain.weight",
+        "fast_chi.weight",
+        "fast_q.weight",
+        "fast_read_out.weight",
+        "fast_read_gain",
+        "ell_proj.weight",
+    ):
+        g = pmap[f"groups.0.{suffix}"].grad
+        assert g is not None and torch.isfinite(g).all() and float(g.norm().item()) > 0.0, suffix
+    opt.zero_grad(set_to_none=True)
+
+    # 4. O(1)-per-byte streaming encoder & generation match full-sequence forward bit-for-bit (<1e-5)
+    model.eval()
+    with torch.no_grad():
+        seq = torch.randint(0, 256, (1, 37))
+        a_full, _ = model.encoder(seq)
+        for end_idx in (1, 5, 8, 14, 15, 16, 24, 37):
+            sub = seq[:, :end_idx]
+            a_last = model.encoder.forward_last_byte(sub)
+            assert float((a_last - a_full[:, end_idx - 1, :]).abs().max().item()) < 1e-5
+
+        prompt = "今天我们研究态极原生字节神经群架构"
+        raw_p = list(prompt.encode("utf-8"))
+        st_init = model.init_state(1)
+        run_st, z_ctx, patch_buf, tail_buf = model._prefill_streaming_rollout(raw_p, st_init)
+        stream_bytes = list("，验证流式解码精确等价。".encode())
+        for sb in stream_bytes:
+            off_t = torch.tensor([(len(tail_buf) - 1) % model.cfg.patch_size], dtype=torch.long)
+            logits_step, _ = model._decode_bytes(patch_buf[-1], z_ctx, off_t)
+            full_in = torch.tensor([tail_buf], dtype=torch.long)
+            logits_full, _, _ = model(full_in, state=st_init, p_allowed=0.0)
+            assert float((logits_step[0, 0] - logits_full[0, -1]).abs().max().item()) < 1e-5
+            run_st, z_ctx = model._advance_streaming_byte(sb, run_st, z_ctx, patch_buf, tail_buf)
+
+        e_rem = model.encoder.compress_patches(torch.cat(patch_buf, dim=1))
+        _, final_stream_st = model._advance_patches(e_rem, run_st, p_allowed=0.0)
+        _, _, final_full_st = model(
+            torch.tensor([tail_buf], dtype=torch.long), state=st_init, p_allowed=0.0
+        )
+        for hs, hf in zip(final_stream_st.h_states, final_full_st.h_states, strict=True):
+            assert float((hs - hf).abs().max().item()) < 1e-5
+
+    # 5. Quantile shadow recycling compacts low-contribution grown units without needing <=1e-4 zeroing
+    model.grow_stateful_units_svd_neutral_(group_idx=2, budget=6, seed=12)
+    model.mark_all_mature_()
+    grp2 = cast(StatefulNeuralGroup, model.groups[2])
+    with torch.no_grad():
+        # Set grown units to small non-zero weights (0.02 >> 1e-4, but bottom quantile of group 2)
+        grp2.unit_p[:, -2:].fill_(0.001)
+        grp2.unit_w_out[:, -2:].fill_(0.001)
+    q_ctrl = NativeGrowthController(
+        NativeGrowthPolicy(
+            recycle_activity_threshold=1e-4,
+            recycle_grown_quantile=0.15,
+            min_units_per_group=64,
+            max_recycle_per_group=4,
+            max_retention_drop=0.02,
+        )
+    )
+    compacted_m, q_rec = q_ctrl.run_shadow_recycle_cycle(model, eval_old_fn=lambda _m: 1.0)
+    assert q_rec["accepted"] is True
+    assert q_rec["recycled_total"] >= 2
+    assert compacted_m.topology_summary()["group_units"][0] == 96  # base group untouched!
+    assert compacted_m.topology_summary()["group_units"][2] <= 100

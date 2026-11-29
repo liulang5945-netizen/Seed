@@ -160,27 +160,67 @@ def _text_digest16(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
-def _iter_source_texts(src: Path, *, val_split: bool, loop: bool) -> Iterator[str]:
+def _cjk_ratio(text: str) -> float:
+    non_ws = 0
+    cjk = 0
+    for ch in text:
+        if ch.isspace():
+            continue
+        non_ws += 1
+        if "\u4e00" <= ch <= "\u9fff":
+            cjk += 1
+    return float(cjk) / max(1, non_ws)
+
+
+def _expand_source_files(path: Path) -> list[Path]:
+    s = str(path)
+    if any(ch in s for ch in ("*", "?")):
+        matches = sorted(path.parent.glob(path.name))
+    elif path.is_dir():
+        matches = sorted(path.rglob("*.jsonl"))
+    elif path.is_file():
+        matches = [path]
+    else:
+        matches = []
+    return [
+        p
+        for p in matches
+        if p.is_file() and not any(bad in p.name.lower() for bad in ("holdout", "check", "final"))
+    ]
+
+
+def _iter_source_texts(
+    src: Path, *, val_split: bool, loop: bool, min_zh_ratio: float = 0.0
+) -> Iterator[str]:
+    files = _expand_source_files(src)
+    if not files:
+        return
     while True:
-        with src.open("r", encoding="utf-8", errors="replace") as fh:
-            for line in fh:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    obj = json.loads(line)
-                except Exception:
-                    continue
-                txt = _extract_text(obj).strip()
-                if len(txt) < 16:
-                    continue
-                bkt = _bucket_id(txt)
-                if val_split:
-                    if 980 <= bkt < 990:
+        yielded_any = False
+        for shard in files:
+            with shard.open("r", encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        obj = json.loads(line)
+                    except Exception:
+                        continue
+                    txt = _extract_text(obj).strip()
+                    if len(txt) < 16:
+                        continue
+                    if min_zh_ratio > 0.0 and _cjk_ratio(txt) < min_zh_ratio:
+                        continue
+                    bkt = _bucket_id(txt)
+                    if val_split:
+                        if 980 <= bkt < 990:
+                            yielded_any = True
+                            yield txt
+                    elif bkt < 980:
+                        yielded_any = True
                         yield txt
-                elif bkt < 980:
-                    yield txt
-        if not loop:
+        if not loop or not yielded_any:
             break
 
 
@@ -188,11 +228,17 @@ def _ensure_val_bytes(
     path: Path,
     max_bytes: int = 1_000_000,
     source_specs: Sequence[tuple[Path, float]] | None = None,
+    *,
+    min_zh_ratio: float = 0.0,
 ) -> np.ndarray:
     if path.exists():
         return np.fromfile(path, dtype=np.uint16)
     path.parent.mkdir(parents=True, exist_ok=True)
-    specs = [(p, float(w)) for p, w in (source_specs or TRAIN_SOURCE_SPECS) if p.exists() and w > 0]
+    specs = [
+        (p, float(w))
+        for p, w in (source_specs or TRAIN_SOURCE_SPECS)
+        if _expand_source_files(p) and w > 0
+    ]
     if not specs:
         return np.zeros((0,), dtype=np.uint16)
     total_w = sum(w for _, w in specs)
@@ -201,7 +247,7 @@ def _ensure_val_bytes(
     for src, w in specs:
         quota = max(1, int(round(max_bytes * (w / total_w))))
         src_buf: list[int] = []
-        for txt in _iter_source_texts(src, val_split=True, loop=False):
+        for txt in _iter_source_texts(src, val_split=True, loop=False, min_zh_ratio=min_zh_ratio):
             dig = _text_digest16(txt)
             if dig in seen:
                 continue
@@ -233,7 +279,9 @@ def _ensure_val_bytes(
 
     if len(buf) < max_bytes:
         for src, _ in specs:
-            for txt in _iter_source_texts(src, val_split=True, loop=False):
+            for txt in _iter_source_texts(
+                src, val_split=True, loop=False, min_zh_ratio=min_zh_ratio
+            ):
                 dig = _text_digest16(txt)
                 if dig in seen:
                     continue
@@ -258,16 +306,24 @@ def _stream_byte_chunks(
     *,
     seed: int = 0,
     source_specs: Sequence[tuple[Path, float]] | None = None,
+    min_zh_ratio: float = 0.0,
 ) -> Iterator[tuple[torch.Tensor, torch.Tensor]]:
     chunk_len = seq_bytes + 1
-    specs = [(p, float(w)) for p, w in (source_specs or TRAIN_SOURCE_SPECS) if p.exists() and w > 0]
+    specs = [
+        (p, float(w))
+        for p, w in (source_specs or TRAIN_SOURCE_SPECS)
+        if _expand_source_files(p) and w > 0
+    ]
     if not specs:
         raise FileNotFoundError("No existing TRAIN_SOURCE_SPECS files found")
     weights = np.array([w for _, w in specs], dtype=np.float64)
     probs = weights / weights.sum()
     rng = np.random.default_rng(seed)
 
-    iters = [_iter_source_texts(p, val_split=False, loop=True) for p, _ in specs]
+    iters = [
+        _iter_source_texts(p, val_split=False, loop=True, min_zh_ratio=min_zh_ratio)
+        for p, _ in specs
+    ]
     slot_bufs: list[list[int]] = [[] for _ in range(batch_size)]
     seen: set[str] = set()
 
@@ -463,9 +519,9 @@ def evaluate_val(
         yb = torch.from_numpy(np.stack(ys))
         if use_bf16:
             with torch.amp.autocast("cpu", dtype=torch.bfloat16):
-                _, loss, _ = model(xb, labels=yb, p_allowed=0.0)
+                _, loss, _ = model(xb, labels=yb, p_allowed=1.0)
         else:
-            _, loss, _ = model(xb, labels=yb, p_allowed=0.0)
+            _, loss, _ = model(xb, labels=yb, p_allowed=1.0)
         assert loss is not None
         losses.append(float(loss.item()))
     model.train()
@@ -502,9 +558,9 @@ def _eval_slice_neg_loss(
         yb = torch.from_numpy(np.stack(ys))
         if use_bf16:
             with torch.amp.autocast("cpu", dtype=torch.bfloat16):
-                _, loss, _ = model(xb, labels=yb, p_allowed=0.0)
+                _, loss, _ = model(xb, labels=yb, p_allowed=1.0)
         else:
-            _, loss, _ = model(xb, labels=yb, p_allowed=0.0)
+            _, loss, _ = model(xb, labels=yb, p_allowed=1.0)
         assert loss is not None
         total_loss += float(loss.item())
     if was_training:
@@ -631,7 +687,10 @@ def _lr_for_step(
 def run_training(args: argparse.Namespace) -> dict[str, Any]:
     torch.set_num_threads(args.threads)
     source_specs = _parse_source_specs(getattr(args, "source_spec", None))
-    val_arr = _ensure_val_bytes(Path(args.val_bytes_path), source_specs=source_specs)
+    min_zh_ratio = float(getattr(args, "min_zh_ratio", 0.0))
+    val_arr = _ensure_val_bytes(
+        Path(args.val_bytes_path), source_specs=source_specs, min_zh_ratio=min_zh_ratio
+    )
 
     cfg = NATIVE_PRESETS[args.preset]
     seq_bytes = 128 if args.smoke else cfg.max_seq_bytes
@@ -683,7 +742,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
     else:
         subject_state = model.init_state(batch_size)
 
-    opt = torch.optim.AdamW(model.parameters(), lr=args.max_lr, betas=(0.9, 0.95), weight_decay=0.1)
+    opt = model.build_optimizer(lr=args.max_lr, weight_decay=0.1, betas=(0.9, 0.95))
     if resume_state is not None and "opt" in resume_state:
         opt.load_state_dict(resume_state["opt"])
 
@@ -703,7 +762,11 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
     )
 
     stream = _stream_byte_chunks(
-        seq_bytes, batch_size, seed=args.stream_seed, source_specs=source_specs
+        seq_bytes,
+        batch_size,
+        seed=args.stream_seed,
+        source_specs=source_specs,
+        min_zh_ratio=min_zh_ratio,
     )
     aux_rng = np.random.default_rng(int(args.stream_seed) + 17)
     t_start = time.monotonic()
@@ -902,7 +965,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                 status_path,
                 {
                     "schema": "taiji-n38-native-training-status-v2",
-                    "architecture": "taiji-native-byte-group-v2",
+                    "architecture": "taiji-native-byte-group-v3",
                     "input_encoding": "raw_utf8_bytes_259",
                     "non_transformer": True,
                     "subject_state_persisted": True,
@@ -938,7 +1001,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
 
     final_payload = {
         "schema": "taiji-n38-native-training-status-v2",
-        "architecture": "taiji-native-byte-group-v2",
+        "architecture": "taiji-native-byte-group-v3",
         "input_encoding": "raw_utf8_bytes_259",
         "non_transformer": True,
         "subject_state_persisted": True,
@@ -965,6 +1028,8 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def main() -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description="N38.2.02 态极 Native Byte-Group CPU Pretraining")
     ap.add_argument("--preset", default="native_byte_mid", choices=sorted(NATIVE_PRESETS))
     ap.add_argument("--max-hours", type=float, default=24.0)
@@ -979,6 +1044,7 @@ def main() -> int:
     ap.add_argument("--aux-weight", type=float, default=0.25)
     ap.add_argument("--stream-seed", type=int, default=0)
     ap.add_argument("--source-spec", action="append", default=[])
+    ap.add_argument("--min-zh-ratio", type=float, default=0.0)
     ap.add_argument("--recycle-every", type=int, default=2000)
     ap.add_argument("--init-from", default="")
     ap.add_argument("--val-bytes-path", default=str(VAL_BYTES_PATH))

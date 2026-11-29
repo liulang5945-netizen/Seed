@@ -25,6 +25,12 @@ N38_STATUS_PATH = ROOT / "data" / "n38_open_zh" / "training_status.json"
 N38_METRICS_PATH = ROOT / "data" / "n38_open_zh" / "training_metrics.jsonl"
 N38_PREFLIGHT_PATH = ROOT / "reports" / "n38_0_01_stage0_preflight.json"
 NATIVE_STATUS_PATH = ROOT / "data" / "n38_native_zh" / "native_backbone_status.json"
+NATIVE_STATUS_CANDIDATES = (
+    ROOT / "data" / "n38_native_zh_v4" / "native_backbone_status.json",
+    ROOT / "data" / "n38_native_zh_v3" / "native_backbone_status.json",
+    ROOT / "data" / "n38_native_zh_v2" / "native_backbone_status.json",
+    NATIVE_STATUS_PATH,
+)
 NATIVE_PREFLIGHT_PATH = ROOT / "reports" / "n38_2_01_native_backbone_preflight.json"
 GROWTH_POLICY_PATH = ROOT / "data" / "taiji_ops" / "growth_policy.json"
 
@@ -97,6 +103,14 @@ def _write_growth_policy(policy: dict[str, Any]) -> None:
     os.replace(tmp, GROWTH_POLICY_PATH)
 
 
+def _read_latest_native_status() -> dict[str, Any] | None:
+    for cand in NATIVE_STATUS_CANDIDATES:
+        st = _read_json_safe(cand)
+        if st is not None:
+            return st
+    return None
+
+
 @router.get("/api/taiji/ops/overview")
 def taiji_ops_overview() -> dict[str, Any]:
     """Return consolidated N31–N37 closeout status, boundaries, and N38 training state."""
@@ -134,11 +148,11 @@ def taiji_native_backbone() -> dict[str, Any]:
     baseline.setdefault("role", "baseline_transformer")
     return {
         "schema": "taiji-native-backbone-ops-v1",
-        "architecture": "taiji-native-byte-group-v2",
+        "architecture": "taiji-native-byte-group-v3",
         "input_encoding": "raw_utf8_bytes_259",
         "non_transformer": True,
         "growth_trigger_scope": "engineering_prototype",
-        "status": _read_json_safe(NATIVE_STATUS_PATH)
+        "status": _read_latest_native_status()
         or {"status": "ready_in_trunk", "preset": "native_byte_mid"},
         "preflight": _read_json_safe(NATIVE_PREFLIGHT_PATH),
         "growth_policy": _read_growth_policy(),
@@ -185,7 +199,7 @@ def taiji_architecture_readiness() -> dict[str, Any]:
     """Return authoritative-architecture module readiness: implemented vs waiting on base weights."""
     return {
         "schema": "taiji-architecture-readiness-v1",
-        "native_pretraining": _read_json_safe(NATIVE_STATUS_PATH)
+        "native_pretraining": _read_latest_native_status()
         or {"status": "not_started", "preset": "native_byte_mid"},
         "baseline_transformer": _read_json_safe(N38_STATUS_PATH)
         or {"status": "not_started", "preset": "mid_18m"},
