@@ -10691,3 +10691,11 @@ eports/n33_1_01_sim.json；CPU 0.02/20。
 ### D-20261126-690 Level 2 全仓目录整理与 `15.95 GB` 未跟踪残留清理
 
 **1. 清理与归档**：删除根部 15 个台账外/空/缓存目录及 4 个杂散日志（含 `.seed_test_tmp` `14.82 GB`）与 `reports/` 下 `114,325` 个未跟踪旧残留（合计释放 **`15.95 GB`**）；将 `≤N30` 历史脚本与报告分别归档至 `scripts/archive/legacy_n1_n30/` 与 `reports/archive/legacy_n1_n30/`（扫描保护全部活跃 import），同步更新 [docs/README.md](../../docs/README.md) 与 [FOLDER_STRUCTURE_RULES.md](../../docs/FOLDER_STRUCTURE_RULES.md)，`test_folder_structure_guard.py` 恢复全绿。
+
+### D-20261201-691 训练语料全量清洗（`taiji-mojibake-clean-v1`）：中文无经典乱码、真实污染为 297 处 Latin mojibake＋1,037 万 U+FFFD
+
+**1. 任务**：owner 报告“下载语料乱码污染训练”，要求全部转化。产出记录卡 [CORPUS-CLEANING_20261201](CORPUS-CLEANING_20261201.md)。
+**2. 诊断**：全量字节扫描 215 个训练语料文件＋2 个 packed bin：中文经典 mojibake（`鏉ヨ`/`涓€`/`鐨`/`鎴` 等）计数 **0**，无 GBK 原始文件；`native_backbone_status.json` 的 `sample_generation` 真实文本为正常中文，训练日志中的“乱码”是控制台 UTF-8 按 GBK 显示的假象。真实污染：Latin-1/CP1252 mojibake **297 处**（`cafÃ©`→`café`、`Governmentâ€™s`→`Government’s`，集中在 SFT-Agent-2609/RL-2609）；U+FFFD 替换符 **10,372,323 个**（99.9% 在 SFT-Agent-2609/General_Agent）。
+**3. 工具**：[`taiji/mojibake_clean.py`](../../taiji/mojibake_clean.py)（保守修复＋规范化）＋ `scripts/data/{scan_mojibake,byte_scan_mojibake,clean_mojibake_corpus}.py`；8/8 单测通过。
+**4. 结果**：镜像 `data/clean_utf8/` 215 文件、**58.6 GB**、3,291,092 行、172,389,400 字符串；检测 14,323、修复 297、移除 U+FFFD 10,372,323、0 错误、原语料零改动。抽样验证：行数守恒、JSON 全可解析、U+FFFD/mojibake=0。
+**5. 产物**：`data/colab_l4_bundle/train_v5_clean.bin`（1,024 MB、536,869,860 tokens、385,171 docs、`bad_utf8_docs=0`）＋ `val_v5_clean.bin`（999,985 tokens）；训练可用 `--train-bin-path`/`--source-spec data/clean_utf8/...`。

@@ -1,0 +1,656 @@
+{
+  "schema": "taiji-mojibake-byte-scan-v1",
+  "files_with_hits": 60,
+  "files_scanned": 218,
+  "total": {
+    "Ã©": 271,
+    "浜": 1121,
+    "锛": 84,
+    "锟": 284,
+    "â€™": 260,
+    "æ–‡": 2,
+    "銆": 1,
+    "閿": 29,
+    "鍙": 180,
+    "鏄": 5,
+    "锟斤拷": 13,
+    "ä¸­": 3
+  },
+  "top": [
+    {
+      "path": "data\\ultradata\\SFT-Agent-2609\\data\\Search_Agent\\Search_Agent_part-1-of-2.jsonl",
+      "kb": 1501957,
+      "counts": {
+        "â€™": 66,
+        "Ã©": 17,
+        "浜": 707,
+        "æ–‡": 2,
+        "锟": 153,
+        "锛": 14,
+        "銆": 1,
+        "閿": 29,
+        "鍙": 180,
+        "鏄": 3,
+        "锟斤拷": 13
+      },
+      "examples": [
+        {
+          "marker": "â€™",
+          "ctx": " sports betting company Grupo Caliente and a former mayor of Tijuana ...Read more\\n\\n7. [Governmentâ€™s Arrest of ex-Tijuana Mayor Jorge Hank ...](https://digitalrepository.unm.edu/cgi/viewcontent.cgi?article=6500&context=sourcemex)\\nDate published: by C"
+        },
+        {
+          "marker": "Ã©",
+          "ctx": " Science.gov](https://www.science.gov/topicpages/m/municipio+tucupita+estado.html)\\n\\nEl Alcalde JosÃ© Carlos Aponte Dalmau del Municipio de Carolina es nombrado a formar parte del ComitÃ© Asesor de Gobiernos Locales de la EPA a nivel de ...\\n\\n3. [Tucupi"
+        },
+        {
+          "marker": "â€™",
+          "ctx": " May 6, 1964, New York, New York. BS, Atmospheric Science, UCLA, Los ...\\n\\n9. [International Womenâ€™s Day and Queen Elizabeth I](https://iwpr.org/international-womena%C2%80%C2%99s-day-and-queen-elizabeth-i/)\\nDate published: Mar 8, 2007\\nSource: Instit"
+        }
+      ]
+    },
+    {
+      "path": "data\\ultradata\\RL-2609\\data\\Long_Context\\Long_Context_part-2-of-2.jsonl",
+      "kb": 2442168,
+      "counts": {
+        "浜": 80,
+        "锛": 7,
+        "锟": 44,
+        "â€™": 2,
+        "Ã©": 2
+      },
+      "examples": [
+        {
+          "marker": "浜",
+          "ctx": "mathcal { O }$ 前に可視光を遮断る赤外透過夕装着，受光素子として二次元PSD(浜松ト二クス製S1880,受光面 $1 2 \\\\mathrm { m m } \\\\times 1 2 \\\\mathrm { m m } ,$ 1個用いた.のPSD $\\\\oslash$ 位置分解能注 $1 . 5 \\\\mu \\\\math"
+        },
+        {
+          "marker": "浜",
+          "ctx": "�声海内外的苏州“得月楼”创建于明世宗嘉靖年间，位于苏州虎丘半塘野芳浜口，为盛苹州太 ...\\n\\nTitle: 李锦记全力支持“2025世界中餐亚洲大赛” 汇聚顶尖厨艺 ... - 今日资讯网\\nSnippet: 参赛选手�"
+        },
+        {
+          "marker": "锛",
+          "ctx": "�儿头奔丧奔驶奔逝奔逃奔腾奔突奔袭奔泻奔涌奔逐奔走奔走呼号贲贲门栟犇锛锛子本本本邦菜 ...\\n\\nTitle: “牛仔”很忙——牛仔裤中的化学\\nSnippet: 聚氨酯纤维(Spandex)又称氨纶，俗称莱卡(Lycre)，轻"
+        }
+      ]
+    },
+    {
+      "path": "data\\ultradata\\SFT-Agent-2609\\data\\Tool_Use\\Tool_Use_part-8-of-9.jsonl",
+      "kb": 575541,
+      "counts": {
+        "Ã©": 4,
+        "â€™": 3,
+        "浜": 111,
+        "锟": 9
+      },
+      "examples": [
+        {
+          "marker": "Ã©",
+          "ctx": "ll_597a9a5718b34368b0455b76\", \"content\": \"[{\\\"author_id\\\": 2292, \\\"author_name\\\": \\\"C. de Souza, JosÃ© G.\\\", \\\"email\\\": null, \\\"affiliation_id\\\": 55, \\\"affiliation_name\\\": \\\"\\\", \\\"address\\\": \\\"Affiliation Unknown\\\"}, {\\\"author_id\\\": 3786, \\\"author_name\\\": \\\""
+        },
+        {
+          "marker": "â€™",
+          "ctx": "screendollars.com/celebrity/emma-tammi/\\\", \\\"body\\\": \\\"Emma Tammi, director of Five Nights at Freddyâ€™s and The Wind, is known ... born in Middletown, Connecticut and raised in New York City by her actor ...\\\"}, {\\\"title\\\": \\\"Emma Tammi\\\", \\\"href\\\": \\\"ht"
+        },
+        {
+          "marker": "浜",
+          "ctx": "ic: Ayumi Hamasaki (Biography)\\\\\\\". AllMusic. Retrieved January 28, 2017.\\\\n^ \\\\\\\"【オリコン】浜崎あゆみ、ソロ初の総売上5000万枚超え「ファンのみんなの記録」 [First solo artist with over 50 million in sales]\\\\\\\". Oricon. Augus"
+        }
+      ]
+    },
+    {
+      "path": "data\\ultradata\\SFT-Agent-2609\\data\\Code_Agent\\Code_Agent_part-4-of-7.jsonl",
+      "kb": 1390323,
+      "counts": {
+        "ä¸­": 2,
+        "â€™": 22,
+        "Ã©": 83
+      },
+      "examples": [
+        {
+          "marker": "ä¸­",
+          "ctx": "parametrize(\\n    \\\"given,idna,host,raw_host,scheme,port\\\",\\n    [\\n        (\\n            \\\"http://ä¸­å›½.icom.museum:80/\\\",\\n            \\\"http://xn--fiqs8s.icom.museum:80/\\\",\\n            \\\"ä¸­å›½.icom.museum\\\",\\n            b\\\"xn--fiqs8s.icom"
+        },
+        {
+          "marker": "â€™",
+          "ctx": "and then terminate the\\n        connection by sending a DISCONNECT_REQUEST frame to the other deviceâ€™s\\n        control endpoint.\\n        \\\"\\\"\\\"\\n        success = await self._tunnelling_request(telegram)\\n        if not success:\\n            logger.de"
+        },
+        {
+          "marker": "Ã©",
+          "ctx": "st_string_columns_equal():\\n    data = \\\"\\\"\\\"a|b|expected\\nHi|Hi|True\\nYo|Yo|True\\nHey|Hey |False\\nrÃ©sumÃ©|resume|False\\nrÃ©sumÃ©|rÃ©sumÃ©|True\\nðŸ’©|ðŸ’©|True\\nðŸ’©|ðŸ¤”|False\\n | |True\\n  | |False\\ndatacompy|DataComPy|False\\n"
+        }
+      ]
+    },
+    {
+      "path": "data\\ultradata\\SFT-Agent-2609\\data\\Tool_Use\\Tool_Use_part-7-of-9.jsonl",
+      "kb": 480797,
+      "counts": {
+        "Ã©": 30,
+        "â€™": 68
+      },
+      "examples": [
+        {
+          "marker": "Ã©",
+          "ctx": "ec_id\\\": \\\"1\\\", \\\"semester\\\": \\\"Fall\\\", \\\"year\\\": 2001, \\\"grade\\\": \\\"A-\\\", \\\"student_name\\\": \\\"ZaratÃ©\\\", \\\"student_dept\\\": \\\"Elec. Eng.\\\"}, {\\\"ID\\\": \\\"54620\\\", \\\"course_id\\\": \\\"545\\\", \\\"sec_id\\\": \\\"1\\\", \\\"semester\\\": \\\"Fall\\\", \\\"year\\\": 2001, \\\"grade\\\": \\\"A"
+        },
+        {
+          "marker": "â€™",
+          "ctx": "per_id\\\": \\\"N12-1063\\\", \\\"title\\\": \\\"Ranking-based readability assessment for early primary childrenâ€™s literature\\\", \\\"venue\\\": \\\"NAACL\\\", \\\"year\\\": 2012}, {\\\"paper_id\\\": \\\"N12-1064\\\", \\\"title\\\": \\\"How Text Segmentation Algorithms Gain from Topic Models"
+        },
+        {
+          "marker": "â€™",
+          "ctx": "ambiguation\\\", \\\"venue\\\": \\\"NAACL\\\", \\\"year\\\": 2013}, {\\\"paper_id\\\": \\\"N13-1080\\\", \\\"title\\\": \\\"Whatâ€™s in a Domain? Multi-Domain Learning for Multi-Attribute Data\\\", \\\"venue\\\": \\\"NAACL\\\", \\\"year\\\": 2013}, {\\\"paper_id\\\": \\\"N13-1081\\\", \\\"title\\\": \\\"An opi"
+        }
+      ]
+    },
+    {
+      "path": "data\\colab_l4_bundle\\train_v4_colab_clean.bin",
+      "kb": 524287,
+      "counts": {
+        "锛": 24,
+        "浜": 34,
+        "锟": 29
+      },
+      "examples": [
+        {
+          "marker": "锛",
+          "ctx": "达方式，为我们的语言增色不少。\u0000想象一下，一个木匠在工作场所，他手握锛子，专心致志地刨削着木材。木工锛的使用不仅要求力道均匀，还需要技巧和经验。这种工具的意义不仅在于其物理功�"
+        },
+        {
+          "marker": "浜",
+          "ctx": "以及生活的深沉。这些片刻如水中的漪涟，看似短暂却意义深远。\u0000首先，“浜”这个字的意思是水边、河岸，或是一种特定的水生环境。比方说，沙浜就是指沙质河岸或海滨的区域，这是人们常常�"
+        },
+        {
+          "marker": "锟",
+          "ctx": "�且近代的先例也不少。一九二四年，基督将军冯玉祥把当时的中国大总统曹锟逮捕幽禁，强迫他接受他的政治要求。冯玉祥在公众心目中的人望迅速上升，他今天是蒋介石的军事委员会的副委员长�"
+        }
+      ]
+    },
+    {
+      "path": "data\\ultradata\\SFT-Agent-2609\\data\\General_Agent\\General_Agent_part-19-of-32.jsonl",
+      "kb": 1073590,
+      "counts": {
+        "â€™": 64
+      },
+      "examples": [
+        {
+          "marker": "â€™",
+          "ctx": ").\\nThe hesitancy to use caplacizumab is related to its cost, Dr. Metjian said, echoing Dr. Catalandâ€™s concerns. Its high price has created barriers to its use, making it difficult for clinicians to access the drug for early treatment.\\nâ€œThe data "
+        },
+        {
+          "marker": "â€™",
+          "ctx": ").\\nThe hesitancy to use caplacizumab is related to its cost, Dr. Metjian said, echoing Dr. Catalandâ€™s concerns. Its high price has created barriers to its use, making it difficult for clinicians to access the drug for early treatment.\\nâ€œThe data "
+        }
+      ]
+    },
+    {
+      "path": "data\\ultradata\\SFT-Agent-2609\\data\\General_Agent\\General_Agent_part-25-of-32.jsonl",
+      "kb": 893670,
+      "counts": {
+        "浜": 64
+      },
+      "examples": [
+        {
+          "marker": "浜",
+          "ctx": "leaner,,Osaka,JP,Japan,80,84,94,True,False,False,True,True,True,True,True,True\\r\\nbiz_JP_KYO_133,横浜プレス工房,dry_cleaner,Dry Cleaner,,Kyoto,JP,Japan,85,91,84,True,False,False,True,True,True,True,True,True\\r\\nbiz_JP_TOK_134,寿司大 Tokyo,restaurant,"
+        },
+        {
+          "marker": "浜",
+          "ctx": "leaner,,Osaka,JP,Japan,80,84,94,True,False,False,True,True,True,True,True,True\\r\\nbiz_JP_KYO_133,横浜プレス工房,dry_cleaner,Dry Cleaner,,Kyoto,JP,Japan,85,91,84,True,False,False,True,True,True,True,True,True\\r\\nbiz_JP_TOK_134,寿司大 Tokyo,restaurant,"
+        },
+        {
+          "marker": "浜",
+          "ctx": "leaner,,Osaka,JP,Japan,80,84,94,True,False,False,True,True,True,True,True,True\\r\\nbiz_JP_KYO_133,横浜プレス工房,dry_cleaner,Dry Cleaner,,Kyoto,JP,Japan,85,91,84,True,False,False,True,True,True,True,True,True\\r\\nbiz_JP_TOK_134,寿司大 Tokyo,restaurant,"
+        }
+      ]
+    },
+    {
+      "path": "data\\simple_zh\\simple_zh_texts.jsonl",
+      "kb": 1362086,
+      "counts": {
+        "锛": 12,
+        "浜": 27,
+        "锟": 10
+      },
+      "examples": [
+        {
+          "marker": "锛",
+          "ctx": "��我们的语言增色不少。\"}\r {\"text\": \"想象一下，一个木匠在工作场所，他手握锛子，专心致志地刨削着木材。木工锛的使用不仅要求力道均匀，还需要技巧和经验。这种工具的意义不仅在于其物理功�"
+        },
+        {
+          "marker": "浜",
+          "ctx": "��深沉。这些片刻如水中的漪涟，看似短暂却意义深远。\"}\r {\"text\": \"首先，“浜”这个字的意思是水边、河岸，或是一种特定的水生环境。比方说，沙浜就是指沙质河岸或海滨的区域，这是人们常常�"
+        },
+        {
+          "marker": "锟",
+          "ctx": "��象征意义，成为人们理解自然、社会和自我内心的一把钥匙。\"}\r {\"text\": \"“锟铻”这个词可以解释为锋利的刀剑。在古代，战场上将士们佩戴着经过锟字级别锻造的刀剑，这样的兵器不仅意味着坚�"
+        }
+      ]
+    },
+    {
+      "path": "data\\ultradata\\SFT-Agent-2609\\data\\Code_Agent\\Code_Agent_part-1-of-7.jsonl",
+      "kb": 1920950,
+      "counts": {
+        "Ã©": 35,
+        "浜": 1,
+        "â€™": 2
+      },
+      "examples": [
+        {
+          "marker": "Ã©",
+          "ctx": "` with 'cp1252' + 'surrogateescape'\\n2. In cp1252, 0xc3 is 'Ã' and 0xa9 is '©', so the result is 'Ã©' - which is correct! The bytes happen to be valid cp1252.\\n3. But what if the character is something that can't be represented in cp1252, like '東京' (To"
+        },
+        {
+          "marker": "Ã©",
+          "ctx": "\\nUnpickled encoding: utf-8\\n\\n=== Test: Response with explicit encoding set ===\\nOriginal text: CafÃ©\\nOriginal encoding: latin-1\\nUnpickled text: CafÃ©\\nUnpickled encoding: latin-1\\n\\n=== Test: Response cookies ===\\nOriginal cookies: {'session': 'abc123'"
+        },
+        {
+          "marker": "浜",
+          "ctx": "445|    table.add_row([\\\"東京\\\", \\\"とうきょう\\\", \\\"Tokyo\\\"])\\n   446|    table.add_row([\\\"横浜\\\", \\\"よこはま\\\", \\\"Yokohama\\\"])\\n   447|    return table\\n   448|\\n   449|\\n   450|@pytest.fixture\\n   451|def emoji_pretty_table() -> PrettyTable:\\n   "
+        }
+      ]
+    },
+    {
+      "path": "data\\p3b_all_fresh.jsonl",
+      "kb": 51908,
+      "counts": {
+        "浜": 16,
+        "锛": 12,
+        "锟": 10
+      },
+      "examples": [
+        {
+          "marker": "浜",
+          "ctx": "的深沉。这些片刻如水中的漪涟，看似短暂却意义深远。\"} {\"text\": \"首先，“浜”这个字的意思是水边、河岸，或是一种特定的水生环境。比方说，沙浜就是指沙质河岸或海滨的区域，这是人们常常�"
+        },
+        {
+          "marker": "锛",
+          "ctx": "为我们的语言增色不少。\"} {\"text\": \"想象一下，一个木匠在工作场所，他手握锛子，专心致志地刨削着木材。木工锛的使用不仅要求力道均匀，还需要技巧和经验。这种工具的意义不仅在于其物理功�"
+        },
+        {
+          "marker": "锟",
+          "ctx": "的象征意义，成为人们理解自然、社会和自我内心的一把钥匙。\"} {\"text\": \"“锟铻”这个词可以解释为锋利的刀剑。在古代，战场上将士们佩戴着经过锟字级别锻造的刀剑，这样的兵器不仅意味着坚�"
+        }
+      ]
+    },
+    {
+      "path": "data\\ultradata\\SFT-Agent-2609\\data\\General_Agent\\General_Agent_part-24-of-32.jsonl",
+      "kb": 930714,
+      "counts": {
+        "Ã©": 24
+      },
+      "examples": [
+        {
+          "marker": "Ã©",
+          "ctx": "ategory:** text\\n- **Frequency:** common\\n- **Fix transform:** `t_fix_mojibake`\\n- **Examples:** cafÃ©, Résumé, naïve\\n\\n#### `iq_09` — Inconsistent country codes\\n\\n- **Category:** categorical\\n- **Frequency:** common\\n- **Fix transform:** `t_country"
+        },
+        {
+          "marker": "Ã©",
+          "ctx": "ategory:** text\\n- **Frequency:** common\\n- **Fix transform:** `t_fix_mojibake`\\n- **Examples:** cafÃ©, Résumé, naïve\\n\\n#### `iq_09` — Inconsistent country codes\\n\\n- **Category:** categorical\\n- **Frequency:** common\\n- **Fix transform:** `t_country"
+        },
+        {
+          "marker": "Ã©",
+          "ctx": "ategory:** text\\n- **Frequency:** common\\n- **Fix transform:** `t_fix_mojibake`\\n- **Examples:** cafÃ©, Résumé, naïve\\n\\n#### `iq_09` — Inconsistent country codes\\n\\n- **Category:** categorical\\n- **Frequency:** common\\n- **Fix transform:** `t_country"
+        }
+      ]
+    },
+    {
+      "path": "data\\ultradata\\SFT-Agent-2609\\data\\General_Agent\\General_Agent_part-23-of-32.jsonl",
+      "kb": 913811,
+      "counts": {
+        "Ã©": 12,
+        "浜": 10
+      },
+      "examples": [
+        {
+          "marker": "Ã©",
+          "ctx": "ategory:** text\\n- **Frequency:** common\\n- **Fix transform:** `t_fix_mojibake`\\n- **Examples:** cafÃ©, Résumé, naïve\\n\\n#### `iq_09` — Inconsistent country codes\\n\\n- **Category:** categorical\\n- **Frequency:** common\\n- **Fix transform:** `t_country"
+        },
+        {
+          "marker": "Ã©",
+          "ctx": "ategory:** text\\n- **Frequency:** common\\n- **Fix transform:** `t_fix_mojibake`\\n- **Examples:** cafÃ©, Résumé, naïve\\n\\n#### `iq_09` — Inconsistent country codes\\n\\n- **Category:** categorical\\n- **Frequency:** common\\n- **Fix transform:** `t_country"
+        },
+        {
+          "marker": "Ã©",
+          "ctx": "ategory:** text\\n- **Frequency:** common\\n- **Fix transform:** `t_fix_mojibake`\\n- **Examples:** cafÃ©, Résumé, naïve\\n\\n#### `iq_09` — Inconsistent country codes\\n\\n- **Category:** categorical\\n- **Frequency:** common\\n- **Fix transform:** `t_country"
+        }
+      ]
+    },
+    {
+      "path": "data\\ultradata\\SFT-Agent-2609\\data\\Code_Agent\\Code_Agent_part-5-of-7.jsonl",
+      "kb": 1189093,
+      "counts": {
+        "Ã©": 12,
+        "â€™": 6,
+        "浜": 2
+      },
+      "examples": [
+        {
+          "marker": "Ã©",
+          "ctx": "de(),\\n        \\\"\\\"\\\"[\\\"FinanciÃ«n\\\", \\\"La France\\\"]\\\"\\\"\\\".encode(),\\n        \\\"Qu'est ce que une Ã©toile?\\\".encode(),\\n        \\\"\\\"\\\"<?xml ?><c>FinanciÃ«n</c>\\\"\\\"\\\".encode(),\\n        \\\"ğŸ˜€\\\".encode(),\\n    ],\\n)\\ndef test_obviously_utf8_content(p"
+        },
+        {
+          "marker": "Ã©",
+          "ctx": "de(),\\n        \\\"\\\"\\\"[\\\"FinanciÃ«n\\\", \\\"La France\\\"]\\\"\\\"\\\".encode(),\\n        \\\"Qu'est ce que une Ã©toile?\\\".encode(),\\n        \\\"\\\"\\\"<?xml ?><c>FinanciÃ«n</c>\\\"\\\"\\\".encode(),\\n        \\\"ğŸ˜€\\\".encode(),\\n    ],\\n)\\ndef test_obviously_utf8_content(p"
+        },
+        {
+          "marker": "â€™",
+          "ctx": "ble from the platform. The\\n    `Spaces lookup endpoints`_ can help you ensure you respect the usersâ€™\\n    expectations and intent.\\n\\n    .. versionadded:: 4.1\\n\\n    .. versionchanged:: 4.4\\n        Added ``ended_at`` and ``topic_ids`` fields\\n\\n    ."
+        }
+      ]
+    },
+    {
+      "path": "data\\ultradata\\SFT-Agent-2609\\data\\General_Agent\\General_Agent_part-01-of-32.jsonl",
+      "kb": 1538197,
+      "counts": {
+        "Ã©": 9,
+        "浜": 9
+      },
+      "examples": [
+        {
+          "marker": "Ã©",
+          "ctx": "gory:** text\\\\n- **Frequency:** common\\\\n- **Fix transform:** `t_fix_mojibake`\\\\n- **Examples:** cafÃ©, Résumé, naïve\\\\n\\\\n#### `iq_09` — Inconsistent country codes\\\\n\\\\n- **Category:** categorical\\\\n- **Frequency:** common\\\\n- **Fix transform:** `t_c"
+        },
+        {
+          "marker": "浜",
+          "ctx": "to,2026-03-24,2026-03-31,Late March – Early April,sakura.weathermap.jp\\\\r\\\\nsakra_008,Yokohama,横浜,Kanagawa,Kanto,2026-03-24,2026-03-31,Late March – Early April,sakura.weathermap.jp\\\\r\\\\nsakra_009,Nagoya,名古屋,Aichi,Chubu,2026-03-22,2026-03-30,Late "
+        },
+        {
+          "marker": "浜",
+          "ctx": "aner,,Osaka,JP,Japan,80,84,94,True,False,False,True,True,True,True,True,True\\\\r\\\\nbiz_JP_KYO_133,横浜プレス工房,dry_cleaner,Dry Cleaner,,Kyoto,JP,Japan,85,91,84,True,False,False,True,True,True,True,True,True\\\\r\\\\nbiz_JP_TOK_134,寿司大 Tokyo,restauran"
+        }
+      ]
+    },
+    {
+      "path": "data\\simple_zh\\shared_core.jsonl",
+      "kb": 408375,
+      "counts": {
+        "锛": 12,
+        "浜": 5
+      },
+      "examples": [
+        {
+          "marker": "锛",
+          "ctx": "��老师，让老师来处理。\"}\r {\"text\": \"想象一下，一个木匠在工作场所，他手握锛子，专心致志地刨削着木材。木工锛的使用不仅要求力道均匀，还需要技巧和经验。这种工具的意义不仅在于其物理功�"
+        },
+        {
+          "marker": "浜",
+          "ctx": "角落。\\n\\n我常常在一处老旧的木台上工作，周围是一些堆积的渔网和木箱。浜边的小水洼中，光线变得暗淡，细菌似乎在快速繁殖。我发现那些渔网上的湿气和水渍，使它们很快就变得发霉，必须�"
+        },
+        {
+          "marker": "浜",
+          "ctx": "�但关键时刻总会有希望。”\\n\\n材料：\\n在一个阴沉的早晨，海浪轻轻拍打着浜岸，带来了海盐的气息。小镇的居民们习惯性地走向海边，观察波浪的涨落。有一天，一位渔夫发现海浪中漂浮着一只�"
+        }
+      ]
+    },
+    {
+      "path": "data\\ultradata\\SFT-Agent-2609\\data\\General_Agent\\General_Agent_part-04-of-32.jsonl",
+      "kb": 1235144,
+      "counts": {
+        "Ã©": 6,
+        "浜": 9,
+        "â€™": 1
+      },
+      "examples": [
+        {
+          "marker": "Ã©",
+          "ctx": "ategory:** text\\n- **Frequency:** common\\n- **Fix transform:** `t_fix_mojibake`\\n- **Examples:** cafÃ©, Résumé, naïve\\n\\n#### `iq_09` — Inconsistent country codes\\n\\n- **Category:** categorical\\n- **Frequency:** common\\n- **Fix transform:** `t_country"
+        },
+        {
+          "marker": "浜",
+          "ctx": "aws many spring-hungry tourists.,34.7585,138.985\\r\\nspot_024,Hitachi Seaside Park,国営ひたち海浜公園,Ibaraki,Kanto,flowers; koyo,Best of Japan,\\\"Nemophila in spring, kochia/fireweed in autumn. Year-round seasonal flower displays.\\\",36.3801,140.576\\r\\n"
+        },
+        {
+          "marker": "浜",
+          "ctx": "leaner,,Osaka,JP,Japan,80,84,94,True,False,False,True,True,True,True,True,True\\r\\nbiz_JP_KYO_133,横浜プレス工房,dry_cleaner,Dry Cleaner,,Kyoto,JP,Japan,85,91,84,True,False,False,True,True,True,True,True,True\\r\\nbiz_JP_TOK_134,寿司大 Tokyo,restaurant,"
+        }
+      ]
+    },
+    {
+      "path": "data\\ultradata\\SFT-Agent-2609\\data\\General_Agent\\General_Agent_part-05-of-32.jsonl",
+      "kb": 974630,
+      "counts": {
+        "â€™": 1,
+        "浜": 14
+      },
+      "examples": [
+        {
+          "marker": "â€™",
+          "ctx": "---\\\\nLa loi renforce la protection des consommateurs : les vendeurs sont soumis Ã une obligation dâ€™informations vis-Ã -vis des consommateurs (article 19). Il doit ...\\\\n<<<END_EXTERNAL_UNTRUSTED_CONTENT id=\\\\\\\"3e47eb6258a840ec\\\\\\\">>>\\\",\\n      \\\"site"
+        },
+        {
+          "marker": "浜",
+          "ctx": "anto,2026-03-24,2026-03-31,Late March – Early April,sakura.weathermap.jp\\r\\nsakra_008,Yokohama,横浜,Kanagawa,Kanto,2026-03-24,2026-03-31,Late March – Early April,sakura.weathermap.jp\\r\\nsakra_009,Nagoya,名古屋,Aichi,Chubu,2026-03-22,2026-03-30,Late Ma"
+        },
+        {
+          "marker": "浜",
+          "ctx": "leaner,,Osaka,JP,Japan,80,84,94,True,False,False,True,True,True,True,True,True\\r\\nbiz_JP_KYO_133,横浜プレス工房,dry_cleaner,Dry Cleaner,,Kyoto,JP,Japan,85,91,84,True,False,False,True,True,True,True,True,True\\r\\nbiz_JP_TOK_134,寿司大 Tokyo,restaurant,"
+        }
+      ]
+    },
+    {
+      "path": "data\\ultradata\\SFT-Agent-2609\\data\\General_Agent\\General_Agent_part-27-of-32.jsonl",
+      "kb": 1580166,
+      "counts": {
+        "Ã©": 14
+      },
+      "examples": [
+        {
+          "marker": "Ã©",
+          "ctx": "', 's'), ('South', 's'), ('Manufacturing', 's'), ('COD', 's')]\\n  Row 4: [('CUS-003', 's'), ('KingstÃ©on Enterprises', 's'), ('East', 's'), ('Manufacturing', 's'), ('Net 45', 's')]\\n  Row 5: [('CUS-004', 's'), ('Lincoln Corp', 's'), ('West', 's'), ('MANUF', "
+        }
+      ]
+    },
+    {
+      "path": "data\\ultradata\\SFT-Agent-2609\\data\\Tool_Use\\Tool_Use_part-6-of-9.jsonl",
+      "kb": 990574,
+      "counts": {
+        "Ã©": 4,
+        "â€™": 5
+      },
+      "examples": [
+        {
+          "marker": "Ã©",
+          "ctx": "{\\\"venue\\\": \\\"NLP4ITA\\\", \\\"count\\\": 6}, {\\\"venue\\\": \\\"JEP-TALN-RECITAL 2012, Workshop DEGELS 2012: DÃ©fi GEste Langue des Signes (DEGELS 2012: Gestures and Sign Language Challenge)\\\", \\\"count\\\": 6}, {\\\"venue\\\": \\\"Coling 2008: Proceedings of the workshop on C"
+        },
+        {
+          "marker": "â€™",
+          "ctx": "paper_id\\\": \\\"W08-0129\\\", \\\"title\\\": \\\"The Effect of Dialogue System Output Style Variation on Usersâ€™ Evaluation Judgments and Input Style\\\", \\\"venue\\\": \\\"SIGDIAL\\\", \\\"year\\\": 2008}, {\\\"paper_id\\\": \\\"W08-0328\\\", \\\"title\\\": \\\"Using Moses to Integrate Mul"
+        },
+        {
+          "marker": "Ã©",
+          "ctx": "_id\\\": \\\"1\\\", \\\"semester\\\": \\\"Spring\\\", \\\"year\\\": 2003, \\\"grade\\\": \\\"C-\\\", \\\"student_name\\\": \\\"ZaratÃ©\\\", \\\"student_dept\\\": \\\"Elec. Eng.\\\"}, {\\\"ID\\\": \\\"54620\\\", \\\"course_id\\\": \\\"599\\\", \\\"sec_id\\\": \\\"1\\\", \\\"semester\\\": \\\"Spring\\\", \\\"year\\\": 2003, \\\"grade\\\": \\"
+        }
+      ]
+    },
+    {
+      "path": "data\\ultradata\\SFT-Agent-2609\\data\\Tool_Use\\Tool_Use_part-9-of-9.jsonl",
+      "kb": 402914,
+      "counts": {
+        "浜": 3,
+        "â€™": 5,
+        "ä¸­": 1
+      },
+      "examples": [
+        {
+          "marker": "浜",
+          "ctx": "EAが「MOTHER」「STYLE」ツアーを5都市で再現、初日は2万人収容のKアリーナ横浜\\\\\\\". Music Natalie (in Japanese). May 29, 2023. Retrieved May 29, 2023.  \\\\n^ \\\\\\\"結成35周年のLUNA SEA、過去最大規模の全国ツアー開催\\\\\\\""
+        },
+        {
+          "marker": "浜",
+          "ctx": "Dragon Princess\\\\n(必殺女拳士) Isshin Higaki    Yokohama Underworld: Machine Gun Dragons\\\\n(横浜暗黒街 マシンガンの竜) Keiichi Komatsu    Karate Warriors\\\\n(子連れ殺人拳) Shūhei Sakata    The Rugby Star\\\\n(ラグビー野郎) Rikio Ōta"
+        },
+        {
+          "marker": "â€™",
+          "ctx": "\": \\\"https://engineering.vanderbilt.edu/bio/brett-goldstein\\\", \\\"body\\\": \\\"Goldstein earned a masterâ€™s degree in Computer Science from the University of Chicago and a masterâ€™s degree in Criminal Justice from Suffolk University.\\\"}, {\\\"title\\\": \\\""
+        }
+      ]
+    },
+    {
+      "path": "data\\ultradata\\SFT-Agent-2609\\data\\General_Agent\\General_Agent_part-31-of-32.jsonl",
+      "kb": 1807701,
+      "counts": {
+        "â€™": 6,
+        "浜": 2
+      },
+      "examples": [
+        {
+          "marker": "â€™",
+          "ctx": "/icon-https.svg)\\n\\n**Secure .gov websites use HTTPS**\\n\\n A **lock** (  ) or **https://** means youâ€™ve safely connected to the .gov website. Share sensitive information only on official, secure websites.\\n\\n[United States Department of Transportation]("
+        },
+        {
+          "marker": "â€™",
+          "ctx": "in(p.text for p in d.paragraphs)\\nfor pat in [\\\"D9\\\",\\\"Ã\\\",\\\"Â\\\",\\\"â€\\\",\\\"\\\\\\\\u\\\",\\\"fÃ¶r\\\",\\\"â€™\\\",\\\"fÃ\\\"]:\\n    print(\\\"artifact\\\", repr(pat), \\\":\\\", full.count(pat))\\nPY\\necho \\\"---pdftotext spot check (first headings)---\\\"\\npdftotext -layout /w"
+        },
+        {
+          "marker": "浜",
+          "ctx": " SHUZENJI 伊豆修善寺 伊豆修善寺 伊豆修善寺 이즈 슈젠지 NANKI-SHIRAHAMA 南紀白浜 南纪白滨 南紀白濱 난키-시라하마 LAKE BIWA 琵琶湖 琵琶湖 琵琶湖 비와호 MITYAKO OKINAWA 宮古沖縄 宫古 冲绳县 宮古 沖繩�"
+        }
+      ]
+    },
+    {
+      "path": "data\\ultradata\\SFT-Agent-2609\\data\\Code_Agent\\Code_Agent_part-2-of-7.jsonl",
+      "kb": 2228655,
+      "counts": {
+        "Ã©": 7
+      },
+      "examples": [
+        {
+          "marker": "Ã©",
+          "ctx": "reason: '200 Café'\\nWSGI: '200 Café'\\nLatin1 bytes: b'200 Caf\\\\xe9'\\n\\nHeaders: [('X-Custom', 'CafÃ©'), ('Content-Type', 'text/html; charset=UTF-8')] \\n\\n[STDERR]\"}, {\"role\": \"assistant\", \"content\": \"\", \"reasoning_content\": \"Interesting. The header `Café`"
+        },
+        {
+          "marker": "Ã©",
+          "ctx": "port FormsDict\\n\\n# Test latin1 characters\\n# 'é' in utf-8 is b'\\\\xc3\\\\xa9'\\n# Decoded as latin1: 'Ã©'\\nd = FormsDict()\\nd['name'] = 'é'.encode('utf-8').decode('latin1')  # mojibake\\nprint('Mojibake value:', repr(d['name']))\\nprint('d.name:', repr(d.name))"
+        }
+      ]
+    },
+    {
+      "path": "data\\ultradata\\RL-2609\\data\\Long_Context\\Long_Context_part-1-of-2.jsonl",
+      "kb": 1103685,
+      "counts": {
+        "浜": 2,
+        "Ã©": 3,
+        "â€™": 2
+      },
+      "examples": [
+        {
+          "marker": "浜",
+          "ctx": "\"Kimi to Iu Hana\\\" (2004 @ Government Managed Seaside Park)(君という花 (2004 国営ひたち海浜公園))\\n\\nBULLET::::4. \\\"Rewrite\\\" (2005 @ SHIBUYA-AX) (リライト)\\n\\nBULLET::::5. \\\"Loop & Loop\\\" (2005 @ Yokohama Arena) (ループ&ループ (2005 �"
+        },
+        {
+          "marker": "Ã©",
+          "ctx": " F. Ballard Collection of Oriental Rugs\\n\\nBULLET::::- (March 24–June 19, 2016) Currents 112: AndrÃ©a Stanislav: Convergence Infinité\\n\\nBULLET::::- (March 11–August 14, 2016) Real and Imagined Landscapes in Chinese Art\\n\\nBULLET::::- (January 29–July"
+        },
+        {
+          "marker": "â€™",
+          "ctx": "lla: Evolution (Megaplex)\\n\\nBULLET::::- (January 24–June 15, 2014) Life Cycles: Isabella Kirklandâ€™s Taxa\\n\\nBULLET::::- (January 21–June 22, 2014) Mother Earth, Father Sky: Textiles from the Navajo World\\n\\nSection::::Exhibitions.:2013.\\n\\nBULLET::"
+        }
+      ]
+    },
+    {
+      "path": "data\\ultradata\\SFT-Agent-2609\\data\\Code_Agent\\Code_Agent_part-6-of-7.jsonl",
+      "kb": 2799395,
+      "counts": {
+        "Ã©": 6
+      },
+      "examples": [
+        {
+          "marker": "Ã©",
+          "ctx": "n_US', 'UTF-8')\\nfsencoding: utf-8\\n\\nIf we decode UTF-8 bytes with cp1252:\\n  Result: '/path/to/cafÃ©.mp3'\\n</output>\\n<stderr>\\n<string>:10: DeprecationWarning: 'locale.getdefaultlocale' is deprecated and slated for removal in Python 3.15. Use setlocale(),"
+        },
+        {
+          "marker": "Ã©",
+          "ctx": "string: '{\\\"name\\\": \\\"José\\\"}'\\nBase64: eyJuYW1lIjogIkpvc8OpIn0=\\nCurrent decode: '{\\\"name\\\": \\\"JosÃ©\\\"}'\\nFixed decode: '{\\\"name\\\": \\\"José\\\"}'\\nCurrent loads: {'name': 'JosÃ©'}\\nFixed loads: {'name': 'José'}\\n</output>\\n<stderr>\\n\\n</stderr>\"}, {\"role\""
+        },
+        {
+          "marker": "Ã©",
+          "ctx": "codec can't decode byte 0xc3 in position 3: ordinal not in range(128)\\nLatin-1 decode of UTF-8: 'CafÃ©'\\n</output>\\n<stderr>\\n\\n</stderr>\"}, {\"role\": \"assistant\", \"content\": \"\", \"reasoning_content\": \"So if we use the wrong encoding, we get garbled text. That"
+        }
+      ]
+    },
+    {
+      "path": "data\\ultradata\\SFT-2605\\data\\no_think\\Chinese-general\\Chinese-general_no_think_part-01-of-50.jsonl",
+      "kb": 16208,
+      "counts": {
+        "锟": 4
+      },
+      "examples": [
+        {
+          "marker": "锟",
+          "ctx": "�且近代的先例也不少。一九二四年，基督将军冯玉祥把当时的中国大总统曹锟逮捕幽禁，强迫他接受他的政治要求。冯玉祥在公众心目中的人望迅速上升，他今天是蒋介石的军事委员会的副委员长�"
+        },
+        {
+          "marker": "锟",
+          "ctx": "曼散射实验证实。\\n黄昆著作：\\n《晶格动力学理论》，玻恩、黄昆著，葛惟锟、______译，北京大学出版社，1989年，ISBN 7-301-00836-8。\\n《半导体物理进展与教学》，黄昆著。\\n《半导体物理学》，黄�"
+        }
+      ]
+    },
+    {
+      "path": "data\\ultradata\\SFT-Agent-2609\\data\\General_Agent\\General_Agent_part-09-of-32.jsonl",
+      "kb": 1001950,
+      "counts": {
+        "â€™": 2,
+        "Ã©": 1
+      },
+      "examples": [
+        {
+          "marker": "â€™",
+          "ctx": "ps://racketboy.com/retro/beatem-ups-101-all-you-need-to-know-about-brawlers</url>\\n<description>Beatâ€™em ups, which are also known as Brawlers (and belt scroll games in Japan), generally focus on one player taking on a large number of enemies in some for"
+        },
+        {
+          "marker": "Ã©",
+          "ctx": " 2 / Occupants: 2 ; Other fatalities: 0 ; Aircraft damage: Destroyed ; Location: near Montpellier, HÃ©rault 34 - France.Read more</description>\\n</result>\\n<result>\\n<title>The History of Aviation Safety</title>\\n<url>https://www.hrd-aerosystems.com/blog/his"
+        },
+        {
+          "marker": "â€™",
+          "ctx": "ps://racketboy.com/retro/beatem-ups-101-all-you-need-to-know-about-brawlers</url>\\n<description>Beatâ€™em ups, which are also known as Brawlers (and belt scroll games in Japan), generally focus on one player taking on a large number of enemies in some for"
+        }
+      ]
+    },
+    {
+      "path": "data\\simple_zh\\dialogue_extended_clean.jsonl",
+      "kb": 105788,
+      "counts": {
+        "浜": 3
+      },
+      "examples": [
+        {
+          "marker": "浜",
+          "ctx": "��本质和价值。\"}\r {\"text\": \"问：请根据以下文本提取信息：上海市宝山区张华浜路1180号，电话：021-56898568。\\n上海宝山区张华浜路1180号021-56898568\\n答：地址：上海市宝山区张华浜路1180号\\n电话：021-568"
+        }
+      ]
+    },
+    {
+      "path": "data\\ultradata\\derived\\ultradata_sft_nothink_simplezh.jsonl",
+      "kb": 31098,
+      "counts": {
+        "锟": 3
+      },
+      "examples": [
+        {
+          "marker": "锟",
+          "ctx": "�且近代的先例也不少。一九二四年，基督将军冯玉祥把当时的中国大总统曹锟逮捕幽禁，强迫他接受他的政治要求。冯玉祥在公众心目中的人望迅速上升，他今天是蒋介石的军事委员会的副委员长�"
+        }
+      ]
+    },
+    {
+      "path": "data\\ultradata\\SFT-2605\\data\\no_think\\Chinese-general\\Chinese-general_no_think_part-23-of-50.jsonl",
+      "kb": 16300,
+      "counts": {
+        "浜": 1,
+        "锟": 2
+      },
+      "examples": [
+        {
+          "marker": "浜",
+          "ctx": "�良渚遗址之后发现的又一处规模较大、较重要的古文化遗址，年代上自马家浜文化，下至春秋战国，2013年被国务院公布为全国重点文物保护单位。\\nA. 瓶窑镇张堰遗址\\nB. 良渚街道石马㘰遗址\\nC. 径"
+        },
+        {
+          "marker": "锟",
+          "ctx": "�享。爱迪生用电灯增加世界的光明，袁隆平用杂交水稻促进世界的温饱，高锟用光纤加强世界的交流……一直以来，全球的科学家都有一个共同的梦想：让全人类共享科技进步的成果。用创新成果�"
+        }
+      ]
+    }
+  ],
+  "cpu": 0.1
+}
