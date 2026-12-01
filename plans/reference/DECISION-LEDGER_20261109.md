@@ -10720,3 +10720,9 @@ eports/n33_1_01_sim.json；CPU 0.02/20。
 **2. 方法**：[`scripts/training/curate_agent_corpus.py`](../../scripts/training/curate_agent_corpus.py)——解析 `SFT-Agent-2609` 四域（General/Code/Tool_Use/Search，50 文件）；渲染 system/user/assistant/tool 全链路，提取 `tool_calls`/`function_call` 参数并与 `role=tool` 结果拼装为可读轨迹；base64/HTML/控制符清理；字段上限（system 1200、user 3000、assistant 4000、args 800、result 1500）；按消息边界 ≤8,000 字符分块（续块标记，零截断）；精确哈希去重；hash%1000 98/2 划分。
 **3. 结果**：483,661 段会话 → 2,188,832 片段 → 去重 582,121 → **保留 1,606,711 条**（train 1,574,342 / val 32,369）；**10,658,750,411 字符**；保留工具调用 **7,925,591 次**；平均 6,633 字符；磁盘 11.67 GB/0.24 GB（gzip 2.36/0.06 GB）。分域（去重前）：General 1,335,092、Code 648,201、Tool_Use 136,003、Search 69,536；工具 Top：run_shell 496,674、read_file 324,353、bash 267,635、shell 240,677。
 **4. 产物**：`data/taiji_curated_v1/agent/{train,val}.jsonl(.gz)`；`reports/taiji_agent_curate_manifest_20261201.json`、`reports/taiji_agent_tools_catalog_20261201.json`、`reports/taiji_agent_curated_stats_20261201.md`。
+
+### D-20261201-695 清理数据清洗/策展产生的中间文件（释放约 90 GB）
+
+**1. 范围**：删除 `data/taiji_curated_v1/_shards/`（12.95 GB）、`data/taiji_curated_v1/agent/_shards/`（14.96 GB）、旧 `train_v5_clean.bin`＋`val_v5_clean.bin`（约 1.0 GB）、`data/clean_utf8/` 清洗镜像（58.59 GB）、Agent 语料 gzip 归档（2.42 GB），以及残留 `*.tmp`/`_tmp_*`。
+**2. 结果**：E 盘可用 **281.2 GB → 371.0 GB**（净释放约 89.8 GB）。保留正式产物：`data/taiji_curated_v1/{zh,en,mixed,agent}/{train,val}.jsonl`（16.9 GB）、`data/colab_l4_bundle/train_v6_curated.bin`＋`val_v6_curated.bin`（1.02 GB）、原始语料（63.5 GB）、reports/scripts/文档与台账。
+**3. 可复现**：清洗镜像可用 `scripts/training/corpus_clean_mojibake.py` 重建；策展分片可用 `curate_corpus.py --stage shard`、`curate_agent_corpus.py --stage shard` 重建；v5 bin 可用 packer 命令重建。记录卡 [CORPUS-CLEANING](CORPUS-CLEANING_20261201.md) 已加注清理说明。

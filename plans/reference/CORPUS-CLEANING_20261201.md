@@ -48,6 +48,8 @@
 训练可直接用：
 `python scripts/training/n38_2_02_pretrain_native_zh.py --preset native_byte_mid --train-bin-path data/colab_l4_bundle/train_v5_clean.bin --val-bytes-path data/colab_l4_bundle/val_v5_clean.bin --resume`（其余超参与 v4 相同即可）。
 
+> **空间清理（D-20261201-695）**：`data/clean_utf8/` 镜像（约 58.6 GB）已按 owner 指示删除以释放磁盘；原始语料 `data/ultradata`、`data/simple_zh`、`p3b` 均保留，运行 `python scripts/training/corpus_clean_mojibake.py --roots data/ultradata data/simple_zh` 可随时重建同一镜像；策展产物 `data/taiji_curated_v1/` 与 `train_v6_curated.bin` 不受影响。
+
 ## 6. 注意事项
 
 1. **旧语料保留**：`data/ultradata`、`data/simple_zh`、`p3b` 原样未动，可随时回滚；训练要使用干净数据时请显式指向 `data/clean_utf8/...` 或上面的 v5 bin。
