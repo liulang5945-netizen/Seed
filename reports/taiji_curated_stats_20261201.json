@@ -1,0 +1,328 @@
+{
+  "schema": "taiji-curated-stats-v1",
+  "created_utc": "2026-12-01T12:15:01.260594+00:00",
+  "total": {
+    "records": 2003587,
+    "chars": 2048189429,
+    "prose": 910767,
+    "chat": 1092820
+  },
+  "buckets": {
+    "zh": {
+      "records": 1220523,
+      "chars": 709911981,
+      "prose": 876424,
+      "chat": 344099,
+      "avg_chars": 581.6,
+      "max_chars": 385429,
+      "families": [
+        {
+          "name": "simple_zh · 诗文/散文",
+          "records": 486341,
+          "chars": 285980926
+        },
+        {
+          "name": "SFT-2605 · 中文通用问答",
+          "records": 333487,
+          "chars": 197888863
+        },
+        {
+          "name": "simple_zh · 综合（知识/故事/对话）",
+          "records": 212005,
+          "chars": 127750132
+        },
+        {
+          "name": "simple_zh · 指令问答对话",
+          "records": 108167,
+          "chars": 36340287
+        },
+        {
+          "name": "p3b · 对话（fresh）",
+          "records": 36725,
+          "chars": 12851943
+        },
+        {
+          "name": "p3b · 综合对话",
+          "records": 28935,
+          "chars": 16713085
+        },
+        {
+          "name": "SFT-2605 · 指令遵循（多语）",
+          "records": 7595,
+          "chars": 26817638
+        },
+        {
+          "name": "derived · 中文精简 SFT",
+          "records": 4251,
+          "chars": 2535889
+        },
+        {
+          "name": "SFT-Agent · data",
+          "records": 3002,
+          "chars": 3020166
+        },
+        {
+          "name": "SFT-2605 · 百科知识",
+          "records": 15,
+          "chars": 13052
+        }
+      ],
+      "categories": [
+        {
+          "name": "剧本/角色对话",
+          "records": 364270,
+          "chars": 240865923
+        },
+        {
+          "name": "散文/故事/其他",
+          "records": 337816,
+          "chars": 153867556
+        },
+        {
+          "name": "选择题/评测题",
+          "records": 176094,
+          "chars": 112815021
+        },
+        {
+          "name": "问答/百科",
+          "records": 154863,
+          "chars": 100570680
+        },
+        {
+          "name": "数学/计算",
+          "records": 90576,
+          "chars": 49495460
+        },
+        {
+          "name": "对话/闲聊",
+          "records": 70339,
+          "chars": 39726647
+        },
+        {
+          "name": "古典诗文/词赋",
+          "records": 16975,
+          "chars": 3418833
+        },
+        {
+          "name": "指令/任务",
+          "records": 7722,
+          "chars": 6724229
+        },
+        {
+          "name": "代码/技术",
+          "records": 1868,
+          "chars": 2427632
+        }
+      ]
+    },
+    "en": {
+      "records": 626723,
+      "chars": 1217094384,
+      "prose": 15679,
+      "chat": 611044,
+      "avg_chars": 1942.0,
+      "max_chars": 5137960,
+      "families": [
+        {
+          "name": "SFT-2605 · 百科知识",
+          "records": 476738,
+          "chars": 918309220
+        },
+        {
+          "name": "SFT-2605 · 指令遵循（多语）",
+          "records": 114886,
+          "chars": 247680839
+        },
+        {
+          "name": "SFT-Agent · data",
+          "records": 16418,
+          "chars": 25194993
+        },
+        {
+          "name": "derived · 中文精简 SFT",
+          "records": 13663,
+          "chars": 21295353
+        },
+        {
+          "name": "SFT-2605 · 中文通用问答",
+          "records": 3002,
+          "chars": 3777405
+        },
+        {
+          "name": "derived · 中文留出 SFT",
+          "records": 1995,
+          "chars": 816827
+        },
+        {
+          "name": "p3b · 综合对话",
+          "records": 8,
+          "chars": 5266
+        },
+        {
+          "name": "simple_zh · 指令问答对话",
+          "records": 8,
+          "chars": 7617
+        },
+        {
+          "name": "simple_zh · 诗文/散文",
+          "records": 3,
+          "chars": 5892
+        },
+        {
+          "name": "simple_zh · 综合（知识/故事/对话）",
+          "records": 2,
+          "chars": 972
+        }
+      ],
+      "categories": [
+        {
+          "name": "对话/闲聊",
+          "records": 337620,
+          "chars": 688839105
+        },
+        {
+          "name": "选择题/评测题",
+          "records": 233193,
+          "chars": 416958521
+        },
+        {
+          "name": "代码/技术",
+          "records": 43202,
+          "chars": 95172934
+        },
+        {
+          "name": "散文/故事/其他",
+          "records": 11048,
+          "chars": 13916603
+        },
+        {
+          "name": "数学/计算",
+          "records": 1425,
+          "chars": 1416524
+        },
+        {
+          "name": "问答/百科",
+          "records": 163,
+          "chars": 467492
+        },
+        {
+          "name": "指令/任务",
+          "records": 67,
+          "chars": 313110
+        },
+        {
+          "name": "剧本/角色对话",
+          "records": 5,
+          "chars": 10095
+        }
+      ]
+    },
+    "mixed": {
+      "records": 156341,
+      "chars": 121183064,
+      "prose": 18664,
+      "chat": 137677,
+      "avg_chars": 775.1,
+      "max_chars": 173177,
+      "families": [
+        {
+          "name": "SFT-2605 · 中文通用问答",
+          "records": 134040,
+          "chars": 109751745
+        },
+        {
+          "name": "simple_zh · 指令问答对话",
+          "records": 14901,
+          "chars": 1849166
+        },
+        {
+          "name": "SFT-2605 · 指令遵循（多语）",
+          "records": 2773,
+          "chars": 6754086
+        },
+        {
+          "name": "derived · 中文精简 SFT",
+          "records": 1750,
+          "chars": 1432939
+        },
+        {
+          "name": "SFT-Agent · data",
+          "records": 768,
+          "chars": 735767
+        },
+        {
+          "name": "p3b · 对话（fresh）",
+          "records": 760,
+          "chars": 196819
+        },
+        {
+          "name": "simple_zh · 诗文/散文",
+          "records": 695,
+          "chars": 173552
+        },
+        {
+          "name": "simple_zh · 综合（知识/故事/对话）",
+          "records": 291,
+          "chars": 70522
+        },
+        {
+          "name": "p3b · 综合对话",
+          "records": 267,
+          "chars": 58671
+        },
+        {
+          "name": "SFT-2605 · 百科知识",
+          "records": 96,
+          "chars": 159797
+        }
+      ],
+      "categories": [
+        {
+          "name": "数学/计算",
+          "records": 80707,
+          "chars": 69898964
+        },
+        {
+          "name": "选择题/评测题",
+          "records": 30317,
+          "chars": 22913538
+        },
+        {
+          "name": "对话/闲聊",
+          "records": 21668,
+          "chars": 15959697
+        },
+        {
+          "name": "散文/故事/其他",
+          "records": 12249,
+          "chars": 1271757
+        },
+        {
+          "name": "问答/百科",
+          "records": 6170,
+          "chars": 5275921
+        },
+        {
+          "name": "剧本/角色对话",
+          "records": 2948,
+          "chars": 705271
+        },
+        {
+          "name": "代码/技术",
+          "records": 1452,
+          "chars": 4196968
+        },
+        {
+          "name": "指令/任务",
+          "records": 800,
+          "chars": 958094
+        },
+        {
+          "name": "古典诗文/词赋",
+          "records": 30,
+          "chars": 2854
+        }
+      ]
+    }
+  }
+}

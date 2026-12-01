@@ -10707,3 +10707,9 @@ eports/n33_1_01_sim.json；CPU 0.02/20。
 **3. 工具/规则**：[`scripts/training/audit_corpus_quality.py`](../../scripts/training/audit_corpus_quality.py)、[`scripts/training/curate_corpus.py`](../../scripts/training/curate_corpus.py)——截断 JSON 前缀恢复；角色映射/内容分段合并/空消息丢弃/相邻重复合并/无助手回复丢弃；质量门（长度/FFFD/控制符/重复运行/HTML）；zh/en/mixed 分桶；全局精确＋前缀近重复去重；hash%1000 划分；补 `id/source/lang/kind`。
 **4. 结果**：输入 3,156,369 条 → 保留 **2,003,587**（zh 1,220,523：train 1,195,927／val 24,596；en 626,723；mixed 156,341）；去重丢弃 1,152,782（en 近重复 807,499）。所有 split `id` 唯一、无空记录、无 U+FFFD。
 **5. 产物**：`data/taiji_curated_v1/{zh,en,mixed}/{train,val}.jsonl`；`data/colab_l4_bundle/train_v6_curated.bin`（1,024 MB、536,869,513 tokens、372,505 docs、`bad_utf8_docs=0`）＋ `val_v6_curated.bin`（418,352 tokens）。另修复 packer「连续 2048 条模板过滤即放弃来源」导致提前截断的 bug（改 50,000）。
+
+### D-20261201-693 策展语料构成统计与分类（`reports/taiji_curated_stats_20261201.md`）
+
+**1. 内容**：新增 `scripts/training/report_curated_stats.py` 对 `taiji_curated_v1` 做来源/形态/主题三视角统计。
+**2. 读数**：总计 **2,003,587 条、2,048,189,429 字符**；zh 1,220,523 条（709,911,981 字符，prose 876,424／chat 344,099），en 626,723 条（1,217,094,384 字符），mixed 156,341 条（121,183,064 字符）。主题启发式（zh）：剧本/角色对话 364,270、散文/故事 337,816、选择题 176,094、问答/百科 154,863、数学 90,576、对话/闲聊 70,339、古典诗文 16,975、指令任务 7,722、代码 1,868。
+**3. 用途**：回答 owner 的语料余量与分类问题；训练 bin `train_v6_curated.bin` 为 zh 子采样（372,505 docs／536.87M byte tokens）。
