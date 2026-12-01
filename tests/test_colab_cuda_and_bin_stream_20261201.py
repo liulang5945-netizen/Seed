@@ -16,7 +16,7 @@ from scripts.training.n38_2_02_pretrain_native_zh import (
     run_training,
 )
 from scripts.training.pack_native_zh_bin import pack_native_zh_bin
-from taiji.native_cognitive_backbone import NATIVE_PRESETS, TaijiNativeCognitiveBackbone
+from taiji.native_cognitive_backbone import EOS_BYTE, NATIVE_PRESETS, TaijiNativeCognitiveBackbone
 
 
 def test_bf16_autocast_preserves_fp32_state_and_slow_tau_updates() -> None:
@@ -28,6 +28,8 @@ def test_bf16_autocast_preserves_fp32_state_and_slow_tau_updates() -> None:
     st0 = model.init_state(2)
     h_slow_init = st0.h_states[-1].clone()
     x = torch.randint(0, 256, (2, 32), dtype=torch.long)
+    x[0, 11] = EOS_BYTE
+    x[1, 20] = EOS_BYTE
     y = torch.randint(0, 256, (2, 32), dtype=torch.long)
 
     opt.zero_grad(set_to_none=True)

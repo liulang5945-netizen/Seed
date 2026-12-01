@@ -486,12 +486,12 @@ class BytePatchEncoder(nn.Module):
         w = conv.weight  # (C_out, C_in, 3)
         out = F.conv1d(h, w[:, :, 2:3], conv.bias)
         if seq_len > dilation:
-            m1 = (doc_id[:, dilation:] == doc_id[:, :-dilation]).to(dtype=h.dtype).unsqueeze(1)
+            m1 = (doc_id[:, dilation:] == doc_id[:, :-dilation]).to(dtype=out.dtype).unsqueeze(1)
             y1 = F.conv1d(h[:, :, :-dilation], w[:, :, 1:2], None) * m1
             out = out + F.pad(y1, (dilation, 0))
         if seq_len > 2 * dilation:
             d2 = 2 * dilation
-            m0 = (doc_id[:, d2:] == doc_id[:, :-d2]).to(dtype=h.dtype).unsqueeze(1)
+            m0 = (doc_id[:, d2:] == doc_id[:, :-d2]).to(dtype=out.dtype).unsqueeze(1)
             y0 = F.conv1d(h[:, :, :-d2], w[:, :, 0:1], None) * m0
             out = out + F.pad(y0, (d2, 0))
         return out
@@ -519,7 +519,11 @@ class BytePatchEncoder(nn.Module):
     def forward(self, byte_ids: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Return strictly causal per-byte features `(B, T, D)` and patch embeddings `(B, P, D)`."""
         x = self._embed_symbols(byte_ids).transpose(1, 2)  # (B, E, T)
-        has_eos = bool((byte_ids == EOS_BYTE).any())
+        has_eos = (
+            byte_ids.device.type == "cuda"
+            or torch.compiler.is_compiling()
+            or bool((byte_ids == EOS_BYTE).any())
+        )
         doc_id = (byte_ids == EOS_BYTE).to(dtype=torch.long).cumsum(dim=1) if has_eos else None
         h1 = F.silu(self._causal_conv_k3(self.conv1, x, 1, doc_id))
         h2 = h1 + F.silu(
@@ -1019,6 +1023,21 @@ class _StageGroupsTickFn(torch.autograd.Function):
         dt = E_all_p.dtype
         state_dt = torch.float32
         dev = H_init.device
+        weight_in_dtype = MQKV_T.dtype
+        if weight_in_dtype != dt:
+            MQKV_T = MQKV_T.to(dtype=dt)
+            XDYN_ALL_T = XDYN_ALL_T.to(dtype=dt)
+            UGU_T = UGU_T.to(dtype=dt)
+            W_out_T = W_out_T.to(dtype=dt)
+            W_in_T = W_in_T.to(dtype=dt)
+            PU_T = PU_T.to(dtype=dt)
+            P_T = P_T.to(dtype=dt)
+            if FQ_h_T is not None:
+                FQ_h_T = FQ_h_T.to(dtype=dt)
+            if FRO_T is not None:
+                FRO_T = FRO_T.to(dtype=dt)
+            if FR_GAIN is not None:
+                FR_GAIN = FR_GAIN.to(dtype=dt)
         gb = n_g * bsz
         hollow_b = torch.eye(n_g, dtype=torch.bool, device=dev).unsqueeze(0) if n_g > 1 else None
 
@@ -1339,6 +1358,8 @@ class _StageGroupsTickFn(torch.autograd.Function):
         ctx.do_write = bool(do_write)
         ctx.record_prev_f = bool(record_prev_f)
         ctx.all_alive = bool(all_alive)
+        ctx.compute_dtype = dt
+        ctx.weight_in_dtype = weight_in_dtype
         ctx.state_in_dtype = H_init.dtype
         ctx.c_bias_dtype = C_BIAS.dtype
         ctx.ell_bias_dtype = ELL_BIAS.dtype
@@ -1484,7 +1505,8 @@ class _StageGroupsTickFn(torch.autograd.Function):
         u_dim = Z_in_all.shape[-1]
         rr_dim = W_out_T.shape[-1]
         total_proj = XDYN_ALL_T.shape[-1]
-        dt = MQKV_T.dtype
+        dt: torch.dtype = ctx.compute_dtype
+        weight_in_dtype: torch.dtype = ctx.weight_in_dtype
         state_in_dtype: torch.dtype = ctx.state_in_dtype
         c_bias_dtype: torch.dtype = ctx.c_bias_dtype
         ell_bias_dtype: torch.dtype = ctx.ell_bias_dtype
@@ -1849,6 +1871,21 @@ class _StageGroupsTickFn(torch.autograd.Function):
             dFA_B_f = None
             dFG_B_f = None
             dFC_B_f = None
+
+        if weight_in_dtype != dt:
+            dMQKV_T = dMQKV_T.to(dtype=weight_in_dtype)
+            dXDYN_ALL_T = dXDYN_ALL_T.to(dtype=weight_in_dtype)
+            dUGU_T = dUGU_T.to(dtype=weight_in_dtype)
+            dW_out_T = dW_out_T.to(dtype=weight_in_dtype)
+            dW_in_T = dW_in_T.to(dtype=weight_in_dtype)
+            dPU_T = dPU_T.to(dtype=weight_in_dtype)
+            dP_T = dP_T.to(dtype=weight_in_dtype)
+            if dFQ_h_T is not None:
+                dFQ_h_T = dFQ_h_T.to(dtype=weight_in_dtype)
+            if dFRO_T is not None:
+                dFRO_T = dFRO_T.to(dtype=weight_in_dtype)
+            if dFR_GAIN is not None:
+                dFR_GAIN = dFR_GAIN.to(dtype=weight_in_dtype)
 
         return (
             dH.to(dtype=state_in_dtype),
@@ -2339,8 +2376,12 @@ class TaijiNativeCognitiveBackbone(nn.Module):
     ]:
         """Run one horizontal stage of `G_s` heterogeneous groups across `u_stage: (B, P, D)`."""
         bsz, n_patches, d_dim = u_stage.shape
-        dt = u_stage.dtype
         dev = u_stage.device
+        dt = (
+            torch.get_autocast_dtype(dev.type)
+            if torch.is_autocast_enabled(dev.type)
+            else u_stage.dtype
+        )
         n_g = len(groups_slice)
         scale = 1.0 / math.sqrt(d_dim)
 
@@ -2460,7 +2501,7 @@ class TaijiNativeCognitiveBackbone(nn.Module):
                     )
                     fwrite_splits = (dk_dim, dv_dim, dk_dim, 1, 1)
 
-            u_flat = u_stage.reshape(1, bsz * n_patches, d_dim).expand(n_g, -1, -1)
+            u_flat = u_stage.to(dtype=dt).reshape(1, bsz * n_patches, d_dim).expand(n_g, -1, -1)
             E_all_p = (
                 torch.bmm(u_flat, UE_ALL_T)
                 .view(n_g, bsz, n_patches, -1)
@@ -2471,7 +2512,10 @@ class TaijiNativeCognitiveBackbone(nn.Module):
             if use_fast:
                 assert FQ_u_T is not None
                 u_norm_flat = (
-                    scale_floor_norm(u_stage).reshape(1, bsz * n_patches, d_dim).expand(n_g, -1, -1)
+                    scale_floor_norm(u_stage)
+                    .to(dtype=dt)
+                    .reshape(1, bsz * n_patches, d_dim)
+                    .expand(n_g, -1, -1)
                 )
                 E_fq_p = (
                     torch.bmm(u_norm_flat, FQ_u_T)
