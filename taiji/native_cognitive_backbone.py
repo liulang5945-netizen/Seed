@@ -962,12 +962,26 @@ class _StageGroupsTickFn(torch.autograd.Function):
         return r * (dy - dot * y)
 
     @staticmethod
+    def _mm(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
+        """bmm that promotes mixed-precision operands instead of raising.
+
+        Saved activations follow the forward dtype while parameter gradients
+        follow the weight dtype, so bf16 runs meet fp32 on the backward path.
+        Promote to the wider dtype; callers cast back when storing.
+        """
+        if left.dtype != right.dtype:
+            dtype = torch.promote_types(left.dtype, right.dtype)
+            left = left.to(dtype=dtype)
+            right = right.to(dtype=dtype)
+        return torch.bmm(left, right)
+
+    @staticmethod
     def _batched_dw(a_pgb: torch.Tensor, dy_pgb: torch.Tensor) -> torch.Tensor:
         n_p, n_g, bsz, k_dim = a_pgb.shape
         n_dim = dy_pgb.shape[-1]
         a_flat = a_pgb.permute(1, 3, 0, 2).reshape(n_g, k_dim, n_p * bsz)
         dy_flat = dy_pgb.permute(1, 0, 2, 3).reshape(n_g, n_p * bsz, n_dim)
-        return torch.bmm(a_flat, dy_flat)
+        return _StageGroupsTickFn._mm(a_flat, dy_flat)
 
     @staticmethod
     def forward(  # type: ignore[override]
@@ -1764,22 +1778,22 @@ class _StageGroupsTickFn(torch.autograd.Function):
                 dFR_GAIN_acc += (dR_f.float() * r_norm.float()).sum(dim=(1, 2), keepdim=True)
                 dr_norm = dR_f * FR_GAIN
                 dr_raw = _StageGroupsTickFn._scale_floor_norm_vjp(dr_norm, r_norm, r_rn_all[p_idx])
-                dr_raw_all[p_idx] = dr_raw
-                dv_f = torch.bmm(dr_raw, FRO_T_t)
+                dr_raw_all[p_idx] = dr_raw.to(dtype=dr_raw_all.dtype)
+                dv_f = _StageGroupsTickFn._mm(dr_raw, FRO_T_t)
                 q_f = q_f_all[p_idx]
                 F0_dt = F_in_all[p_idx].to(dtype=dt)
-                dq_f = torch.bmm(
+                dq_f = _StageGroupsTickFn._mm(
                     dv_f.reshape(gb, 1, dv_dim), F0_dt.reshape(gb, dk_dim, dv_dim).transpose(1, 2)
                 ).view(n_g, bsz, dk_dim)
                 dF0_read_f = (
-                    torch.bmm(q_f.reshape(gb, dk_dim, 1), dv_f.reshape(gb, 1, dv_dim))
+                    _StageGroupsTickFn._mm(q_f.reshape(gb, dk_dim, 1), dv_f.reshape(gb, 1, dv_dim))
                     .view(n_g, bsz, dk_dim, dv_dim)
                     .float()
                 )
                 dF_f = dF_f + dF0_read_f
                 dq_raw = _StageGroupsTickFn._smooth_unit_ball_vjp(dq_f, q_f, r_qf_all[p_idx])
-                dE_fq_p[p_idx] = dq_raw
-                dn_H_f = dn_H.float() + torch.bmm(dq_raw, FQ_h_T_t).float()
+                dE_fq_p[p_idx] = dq_raw.to(dtype=dE_fq_p.dtype)
+                dn_H_f = dn_H.float() + _StageGroupsTickFn._mm(dq_raw, FQ_h_T_t).float()
             else:
                 dn_H_f = dn_H.float()
 
@@ -1794,17 +1808,17 @@ class _StageGroupsTickFn(torch.autograd.Function):
             V_b = V_b_all[p_idx]
             attn_b = attn_all[p_idx]
             dM_b = dM.transpose(0, 1)
-            dattn_b = torch.bmm(dM_b, V_b.transpose(1, 2))
-            dV_b = torch.bmm(attn_b.transpose(1, 2), dM_b)
+            dattn_b = _StageGroupsTickFn._mm(dM_b, V_b.transpose(1, 2))
+            dV_b = _StageGroupsTickFn._mm(attn_b.transpose(1, 2), dM_b)
             dot_a = (dattn_b * attn_b).sum(dim=-1, keepdim=True)
             dscores_b = attn_b * (dattn_b - dot_a) * scale
-            dQ_b = torch.bmm(dscores_b, K_b)
-            dK_b = torch.bmm(dscores_b.transpose(1, 2), Q_b)
+            dQ_b = _StageGroupsTickFn._mm(dscores_b, K_b)
+            dK_b = _StageGroupsTickFn._mm(dscores_b.transpose(1, 2), Q_b)
             dQKV = torch.cat(
                 [dQ_b.transpose(0, 1), dK_b.transpose(0, 1), dV_b.transpose(0, 1)], dim=-1
             )
-            dQKV_all[p_idx] = dQKV
-            dH0 = dH0 + torch.bmm(dQKV, MQKV_T_t).float()
+            dQKV_all[p_idx] = dQKV.to(dtype=dQKV_all.dtype)
+            dH0 = dH0 + _StageGroupsTickFn._mm(dQKV, MQKV_T_t).float()
 
             # 9. Reverse EOS reset mask
             if keep_list is not None:
