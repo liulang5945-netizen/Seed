@@ -1,0 +1,31 @@
+{
+  "schema": "taiji-curated-flat-v1",
+  "created_utc": "2026-12-01T11:09:36.416340+00:00",
+  "files": {
+    "zh/train": {
+      "prose": 858694,
+      "chat": 337233
+    },
+    "zh/val": {
+      "prose": 17730,
+      "chat": 6866
+    },
+    "en/train": {
+      "prose": 15381,
+      "chat": 598920
+    },
+    "en/val": {
+      "prose": 298,
+      "chat": 12124
+    },
+    "mixed/train": {
+      "prose": 18307,
+      "chat": 134906
+    },
+    "mixed/val": {
+      "prose": 357,
+      "chat": 2771
+    }
+  },
+  "cpu": 49.2
+}

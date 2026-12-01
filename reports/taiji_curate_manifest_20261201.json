@@ -1,0 +1,30 @@
+{
+  "schema": "taiji-curated-v1",
+  "created_utc": "2026-12-01T11:07:27.344744+00:00",
+  "root": "data\\taiji_curated_v1",
+  "langs": {
+    "zh": {
+      "in": 1555231,
+      "keep_train": 1195927,
+      "drop_near_dup": 29920,
+      "keep_val": 24596,
+      "drop_exact_dup": 304788
+    },
+    "en": {
+      "in": 1434285,
+      "keep_train": 614301,
+      "drop_exact_dup": 63,
+      "drop_near_dup": 807499,
+      "keep_val": 12422
+    },
+    "mixed": {
+      "in": 166853,
+      "keep_train": 153213,
+      "keep_val": 3128,
+      "drop_exact_dup": 1881,
+      "drop_near_dup": 8631
+    }
+  },
+  "split_rule": "hash % 1000 < 980 train, else val",
+  "cpu": 99.5
+}

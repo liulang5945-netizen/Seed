@@ -10699,3 +10699,11 @@ eports/n33_1_01_sim.json；CPU 0.02/20。
 **3. 工具**：[`taiji/mojibake_clean.py`](../../taiji/mojibake_clean.py)（保守修复＋规范化）＋ `scripts/data/{scan_mojibake,byte_scan_mojibake,clean_mojibake_corpus}.py`；8/8 单测通过。
 **4. 结果**：镜像 `data/clean_utf8/` 215 文件、**58.6 GB**、3,291,092 行、172,389,400 字符串；检测 14,323、修复 297、移除 U+FFFD 10,372,323、0 错误、原语料零改动。抽样验证：行数守恒、JSON 全可解析、U+FFFD/mojibake=0。
 **5. 产物**：`data/colab_l4_bundle/train_v5_clean.bin`（1,024 MB、536,869,860 tokens、385,171 docs、`bad_utf8_docs=0`）＋ `val_v5_clean.bin`（999,985 tokens）；训练可用 `--train-bin-path`/`--source-spec data/clean_utf8/...`。
+
+### D-20261201-692 语料策展 `taiji-curated-v1`：结构化修复＋全局去重＋确定性划分，产出 2,003,587 条与 512 MB 干净 bin
+
+**1. 任务**：owner 要求把全部语料“修订整理成有条理、适用于 Taiji 训练的语料，遇到不完整有问题的地方直接修改和补充”。记录卡 [CORPUS-CURATION_20261201](CORPUS-CURATION_20261201.md)。
+**2. 审计**：清洗镜像（215 文件）修正后审计：JSON 失败/非法 UTF-8/U+FFFD 均为 0；真实问题是 **SFT-Agent-2609 重复率 43.4%、空内容 24.8%、HTML 25,894、连续重复 231,597**；SFT-2605 zh 仅 24%（多语言混合）。
+**3. 工具/规则**：[`scripts/training/audit_corpus_quality.py`](../../scripts/training/audit_corpus_quality.py)、[`scripts/training/curate_corpus.py`](../../scripts/training/curate_corpus.py)——截断 JSON 前缀恢复；角色映射/内容分段合并/空消息丢弃/相邻重复合并/无助手回复丢弃；质量门（长度/FFFD/控制符/重复运行/HTML）；zh/en/mixed 分桶；全局精确＋前缀近重复去重；hash%1000 划分；补 `id/source/lang/kind`。
+**4. 结果**：输入 3,156,369 条 → 保留 **2,003,587**（zh 1,220,523：train 1,195,927／val 24,596；en 626,723；mixed 156,341）；去重丢弃 1,152,782（en 近重复 807,499）。所有 split `id` 唯一、无空记录、无 U+FFFD。
+**5. 产物**：`data/taiji_curated_v1/{zh,en,mixed}/{train,val}.jsonl`；`data/colab_l4_bundle/train_v6_curated.bin`（1,024 MB、536,869,513 tokens、372,505 docs、`bad_utf8_docs=0`）＋ `val_v6_curated.bin`（418,352 tokens）。另修复 packer「连续 2048 条模板过滤即放弃来源」导致提前截断的 bug（改 50,000）。

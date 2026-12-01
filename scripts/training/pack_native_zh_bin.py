@@ -238,7 +238,7 @@ def pack_native_zh_bin(
                 fallback_clean: str | None = None
                 dup_budget = 128
                 try:
-                    for _ in range(2048):
+                    for _ in range(50_000):
                         raw_cand = next(iters[src_idx])
                         cand: str | None = raw_cand
                         if clean_pretrain:

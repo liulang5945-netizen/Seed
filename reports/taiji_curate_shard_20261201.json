@@ -1,0 +1,3366 @@
+{
+  "schema": "taiji-curate-shard-v1",
+  "created_utc": "2026-12-01T11:05:30.523732+00:00",
+  "files": {
+    "data/ultradata/derived/ultradata_hetero_holdout_simplezh.jsonl": {
+      "src": "data/ultradata/derived/ultradata_hetero_holdout_simplezh.jsonl",
+      "stats": {
+        "lines": 4000,
+        "ok": 4000,
+        "keep_en": 3996,
+        "drop_repeat_run": 2,
+        "drop_html": 1,
+        "keep_mixed": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__derived__ultradata_hetero_holdout_simplezh.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__derived__ultradata_hetero_holdout_simplezh.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__derived__ultradata_hetero_holdout_simplezh.jsonl.jsonl"
+      }
+    },
+    "data/p3b_all_fresh.jsonl": {
+      "src": "data/p3b_all_fresh.jsonl",
+      "stats": {
+        "lines": 29876,
+        "ok": 29876,
+        "keep_zh": 29598,
+        "keep_mixed": 267,
+        "keep_en": 8,
+        "drop_too_short": 2,
+        "drop_repeat_run": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__p3b_all_fresh.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__p3b_all_fresh.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__p3b_all_fresh.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/RL-2609/data/Knowledge/Knowledge_part-1-of-2.jsonl": {
+      "src": "data/ultradata/RL-2609/data/Knowledge/Knowledge_part-1-of-2.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "drop_no_payload": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__RL-2609__data__Knowledge__Knowledge_part-1-of-2.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__RL-2609__data__Knowledge__Knowledge_part-1-of-2.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__RL-2609__data__Knowledge__Knowledge_part-1-of-2.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/RL-2609/data/Knowledge/Knowledge_part-2-of-2.jsonl": {
+      "src": "data/ultradata/RL-2609/data/Knowledge/Knowledge_part-2-of-2.jsonl",
+      "stats": {
+        "lines": 1872,
+        "ok": 1872,
+        "drop_no_payload": 1872,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__RL-2609__data__Knowledge__Knowledge_part-2-of-2.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__RL-2609__data__Knowledge__Knowledge_part-2-of-2.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__RL-2609__data__Knowledge__Knowledge_part-2-of-2.jsonl.jsonl"
+      }
+    },
+    "data/p3b_dialogue_fresh.jsonl": {
+      "src": "data/p3b_dialogue_fresh.jsonl",
+      "stats": {
+        "lines": 44527,
+        "ok": 44527,
+        "keep_zh": 43661,
+        "keep_mixed": 865,
+        "drop_too_short": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__p3b_dialogue_fresh.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__p3b_dialogue_fresh.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__p3b_dialogue_fresh.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/derived/ultradata_sft_nothink_simplezh.jsonl": {
+      "src": "data/ultradata/derived/ultradata_sft_nothink_simplezh.jsonl",
+      "stats": {
+        "lines": 20000,
+        "ok": 20000,
+        "keep_zh": 4251,
+        "keep_mixed": 1751,
+        "keep_en": 13996,
+        "drop_repeat_run": 2,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__derived__ultradata_sft_nothink_simplezh.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__derived__ultradata_sft_nothink_simplezh.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__derived__ultradata_sft_nothink_simplezh.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/RL-2609/data/Math/Math_part-1-of-4.jsonl": {
+      "src": "data/ultradata/RL-2609/data/Math/Math_part-1-of-4.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "drop_no_payload": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__RL-2609__data__Math__Math_part-1-of-4.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__RL-2609__data__Math__Math_part-1-of-4.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__RL-2609__data__Math__Math_part-1-of-4.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/RL-2609/data/Math/Math_part-2-of-4.jsonl": {
+      "src": "data/ultradata/RL-2609/data/Math/Math_part-2-of-4.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "drop_no_payload": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__RL-2609__data__Math__Math_part-2-of-4.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__RL-2609__data__Math__Math_part-2-of-4.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__RL-2609__data__Math__Math_part-2-of-4.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/RL-2609/data/Math/Math_part-3-of-4.jsonl": {
+      "src": "data/ultradata/RL-2609/data/Math/Math_part-3-of-4.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "drop_no_payload": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__RL-2609__data__Math__Math_part-3-of-4.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__RL-2609__data__Math__Math_part-3-of-4.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__RL-2609__data__Math__Math_part-3-of-4.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/RL-2609/data/Math/Math_part-4-of-4.jsonl": {
+      "src": "data/ultradata/RL-2609/data/Math/Math_part-4-of-4.jsonl",
+      "stats": {
+        "lines": 2412,
+        "ok": 2412,
+        "drop_no_payload": 2412,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__RL-2609__data__Math__Math_part-4-of-4.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__RL-2609__data__Math__Math_part-4-of-4.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__RL-2609__data__Math__Math_part-4-of-4.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/RL-2609/data/Long_Context/Long_Context_part-1-of-2.jsonl": {
+      "src": "data/ultradata/RL-2609/data/Long_Context/Long_Context_part-1-of-2.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "drop_no_payload": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__RL-2609__data__Long_Context__Long_Context_part-1-of-2.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__RL-2609__data__Long_Context__Long_Context_part-1-of-2.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__RL-2609__data__Long_Context__Long_Context_part-1-of-2.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-01-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-01-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6676,
+        "keep_mixed": 2695,
+        "drop_no_payload": 572,
+        "keep_en": 57,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-01-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-01-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-01-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-02-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-02-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6740,
+        "keep_mixed": 2626,
+        "drop_no_payload": 579,
+        "keep_en": 55,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-02-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-02-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-02-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-03-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-03-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6744,
+        "keep_mixed": 2700,
+        "drop_no_payload": 503,
+        "keep_en": 53,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-03-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-03-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-03-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-04-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-04-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_mixed": 2710,
+        "keep_zh": 6673,
+        "drop_no_payload": 559,
+        "keep_en": 58,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-04-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-04-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-04-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-05-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-05-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_mixed": 2575,
+        "keep_zh": 6809,
+        "drop_no_payload": 558,
+        "keep_en": 58,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-05-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-05-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-05-of-50.jsonl.jsonl"
+      }
+    },
+    "data/simple_zh/dialogue_extended_clean.jsonl": {
+      "src": "data/simple_zh/dialogue_extended_clean.jsonl",
+      "stats": {
+        "lines": 123090,
+        "ok": 123090,
+        "keep_zh": 108167,
+        "keep_mixed": 14905,
+        "keep_en": 8,
+        "drop_too_short": 6,
+        "drop_html": 1,
+        "drop_repeat_run": 3,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__simple_zh__dialogue_extended_clean.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__simple_zh__dialogue_extended_clean.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__simple_zh__dialogue_extended_clean.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-06-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-06-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6683,
+        "keep_mixed": 2697,
+        "drop_no_payload": 568,
+        "keep_en": 52,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-06-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-06-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-06-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/RL-2609/data/Long_Context/Long_Context_part-2-of-2.jsonl": {
+      "src": "data/ultradata/RL-2609/data/Long_Context/Long_Context_part-2-of-2.jsonl",
+      "stats": {
+        "lines": 8045,
+        "ok": 8045,
+        "drop_no_payload": 8045,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__RL-2609__data__Long_Context__Long_Context_part-2-of-2.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__RL-2609__data__Long_Context__Long_Context_part-2-of-2.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__RL-2609__data__Long_Context__Long_Context_part-2-of-2.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-07-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-07-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6716,
+        "drop_no_payload": 555,
+        "keep_mixed": 2663,
+        "keep_en": 66,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-07-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-07-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-07-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-08-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-08-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6642,
+        "keep_mixed": 2748,
+        "drop_no_payload": 554,
+        "keep_en": 56,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-08-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-08-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-08-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-09-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-09-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6688,
+        "keep_mixed": 2714,
+        "drop_no_payload": 538,
+        "keep_en": 60,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-09-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-09-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-09-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-10-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-10-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_mixed": 2681,
+        "keep_zh": 6636,
+        "drop_no_payload": 607,
+        "keep_en": 76,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-10-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-10-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-10-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-11-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-11-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6714,
+        "keep_mixed": 2662,
+        "drop_no_payload": 556,
+        "keep_en": 68,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-11-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-11-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-11-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-12-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-12-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6680,
+        "keep_mixed": 2695,
+        "drop_no_payload": 569,
+        "keep_en": 56,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-12-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-12-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-12-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-13-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-13-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6664,
+        "keep_mixed": 2723,
+        "keep_en": 74,
+        "drop_no_payload": 539,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-13-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-13-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-13-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-14-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-14-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6650,
+        "keep_en": 59,
+        "keep_mixed": 2747,
+        "drop_no_payload": 544,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-14-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-14-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-14-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-15-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-15-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6673,
+        "keep_mixed": 2750,
+        "keep_en": 63,
+        "drop_no_payload": 514,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-15-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-15-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-15-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-16-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-16-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "drop_no_payload": 582,
+        "keep_zh": 6743,
+        "keep_mixed": 2603,
+        "keep_en": 72,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-16-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-16-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-16-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-17-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-17-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6635,
+        "keep_mixed": 2780,
+        "drop_no_payload": 526,
+        "keep_en": 59,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-17-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-17-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-17-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-18-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-18-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6714,
+        "keep_en": 69,
+        "drop_no_payload": 533,
+        "keep_mixed": 2684,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-18-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-18-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-18-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-19-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-19-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6753,
+        "keep_mixed": 2638,
+        "drop_no_payload": 548,
+        "keep_en": 61,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-19-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-19-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-19-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-20-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-20-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6649,
+        "keep_mixed": 2750,
+        "drop_no_payload": 548,
+        "keep_en": 53,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-20-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-20-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-20-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-21-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-21-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6659,
+        "keep_mixed": 2714,
+        "drop_no_payload": 563,
+        "keep_en": 64,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-21-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-21-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-21-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-22-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-22-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6722,
+        "keep_mixed": 2667,
+        "drop_no_payload": 557,
+        "keep_en": 54,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-22-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-22-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-22-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-23-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-23-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6719,
+        "keep_mixed": 2659,
+        "drop_no_payload": 548,
+        "keep_en": 74,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-23-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-23-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-23-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-24-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-24-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_mixed": 2723,
+        "keep_en": 58,
+        "keep_zh": 6677,
+        "drop_no_payload": 542,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-24-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-24-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-24-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-25-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-25-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6707,
+        "keep_mixed": 2682,
+        "drop_no_payload": 553,
+        "keep_en": 58,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-25-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-25-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-25-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-26-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-26-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6660,
+        "keep_mixed": 2680,
+        "drop_no_payload": 598,
+        "keep_en": 62,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-26-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-26-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-26-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-27-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-27-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6647,
+        "keep_mixed": 2728,
+        "drop_no_payload": 570,
+        "keep_en": 55,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-27-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-27-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-27-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-28-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-28-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_mixed": 2677,
+        "keep_zh": 6679,
+        "drop_no_payload": 574,
+        "keep_en": 70,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-28-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-28-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-28-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-29-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-29-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6762,
+        "drop_no_payload": 559,
+        "keep_mixed": 2632,
+        "keep_en": 47,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-29-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-29-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-29-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-30-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-30-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6730,
+        "keep_mixed": 2662,
+        "drop_no_payload": 543,
+        "keep_en": 65,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-30-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-30-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-30-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-31-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-31-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6681,
+        "drop_no_payload": 560,
+        "keep_en": 57,
+        "keep_mixed": 2702,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-31-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-31-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-31-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-32-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-32-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6714,
+        "keep_mixed": 2681,
+        "keep_en": 52,
+        "drop_no_payload": 553,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-32-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-32-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-32-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-33-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-33-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_mixed": 2734,
+        "keep_zh": 6645,
+        "drop_no_payload": 566,
+        "keep_en": 55,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-33-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-33-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-33-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-34-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-34-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6690,
+        "keep_mixed": 2677,
+        "drop_no_payload": 576,
+        "keep_en": 57,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-34-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-34-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-34-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-35-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-35-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6700,
+        "keep_mixed": 2688,
+        "drop_no_payload": 552,
+        "keep_en": 60,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-35-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-35-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-35-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-36-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-36-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_mixed": 2600,
+        "keep_zh": 6799,
+        "drop_no_payload": 542,
+        "keep_en": 59,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-36-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-36-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-36-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-37-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-37-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6707,
+        "keep_mixed": 2672,
+        "drop_no_payload": 565,
+        "keep_en": 56,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-37-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-37-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-37-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-38-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-38-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "drop_no_payload": 520,
+        "keep_mixed": 2653,
+        "keep_zh": 6776,
+        "keep_en": 51,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-38-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-38-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-38-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-39-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-39-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6667,
+        "keep_mixed": 2709,
+        "drop_no_payload": 565,
+        "keep_en": 59,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-39-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-39-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-39-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-40-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-40-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_mixed": 2664,
+        "keep_zh": 6690,
+        "drop_no_payload": 594,
+        "keep_en": 52,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-40-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-40-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-40-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-41-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-41-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_mixed": 2704,
+        "keep_zh": 6688,
+        "drop_no_payload": 542,
+        "keep_en": 66,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-41-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-41-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-41-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-42-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-42-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6670,
+        "keep_mixed": 2705,
+        "drop_no_payload": 565,
+        "keep_en": 60,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-42-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-42-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-42-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-43-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-43-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 52,
+        "drop_no_payload": 528,
+        "keep_zh": 6782,
+        "keep_mixed": 2638,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-43-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-43-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-43-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-44-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-44-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6664,
+        "keep_en": 63,
+        "keep_mixed": 2691,
+        "drop_no_payload": 582,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-44-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-44-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-44-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-45-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-45-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_mixed": 2642,
+        "keep_zh": 6719,
+        "drop_no_payload": 570,
+        "keep_en": 69,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-45-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-45-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-45-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-46-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-46-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_mixed": 2728,
+        "keep_zh": 6650,
+        "drop_no_payload": 568,
+        "keep_en": 54,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-46-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-46-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-46-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-47-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-47-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6696,
+        "drop_no_payload": 554,
+        "keep_mixed": 2681,
+        "keep_en": 69,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-47-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-47-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-47-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-48-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-48-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6649,
+        "keep_mixed": 2692,
+        "drop_no_payload": 595,
+        "keep_en": 64,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-48-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-48-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-48-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-49-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-49-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6700,
+        "drop_no_payload": 561,
+        "keep_mixed": 2674,
+        "keep_en": 65,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-49-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-49-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-49-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-50-of-50.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-50-of-50.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_zh": 6689,
+        "keep_mixed": 2717,
+        "drop_no_payload": 530,
+        "keep_en": 64,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-50-of-50.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-50-of-50.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Chinese-general__Chinese-general_no_think_part-50-of-50.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-02-of-20.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-02-of-20.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9889,
+        "drop_no_payload": 48,
+        "keep_mixed": 41,
+        "keep_zh": 22,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-02-of-20.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-02-of-20.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-02-of-20.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-03-of-20.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-03-of-20.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9877,
+        "drop_no_payload": 44,
+        "keep_zh": 30,
+        "keep_mixed": 49,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-03-of-20.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-03-of-20.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-03-of-20.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-01-of-20.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-01-of-20.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_mixed": 36,
+        "keep_en": 9880,
+        "drop_no_payload": 61,
+        "keep_zh": 23,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-01-of-20.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-01-of-20.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-01-of-20.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-04-of-20.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-04-of-20.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9882,
+        "keep_zh": 22,
+        "drop_no_payload": 49,
+        "keep_mixed": 47,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-04-of-20.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-04-of-20.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-04-of-20.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-05-of-20.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-05-of-20.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9847,
+        "drop_no_payload": 56,
+        "keep_mixed": 66,
+        "keep_zh": 31,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-05-of-20.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-05-of-20.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-05-of-20.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-06-of-20.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-06-of-20.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 8572,
+        "keep_zh": 708,
+        "keep_mixed": 712,
+        "drop_no_payload": 8,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-06-of-20.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-06-of-20.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-06-of-20.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-07-of-20.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-07-of-20.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_mixed": 744,
+        "keep_en": 8584,
+        "keep_zh": 665,
+        "drop_no_payload": 7,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-07-of-20.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-07-of-20.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-07-of-20.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-08-of-20.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-08-of-20.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 8552,
+        "keep_zh": 712,
+        "keep_mixed": 722,
+        "drop_no_payload": 14,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-08-of-20.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-08-of-20.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-08-of-20.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-09-of-20.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-09-of-20.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 8564,
+        "keep_mixed": 715,
+        "keep_zh": 705,
+        "drop_no_payload": 16,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-09-of-20.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-09-of-20.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-09-of-20.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-10-of-20.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-10-of-20.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 8520,
+        "keep_mixed": 738,
+        "keep_zh": 726,
+        "drop_no_payload": 16,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-10-of-20.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-10-of-20.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-10-of-20.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-11-of-20.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-11-of-20.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 8526,
+        "keep_mixed": 738,
+        "keep_zh": 721,
+        "drop_no_payload": 15,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-11-of-20.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-11-of-20.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-11-of-20.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-13-of-20.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-13-of-20.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 8577,
+        "keep_zh": 729,
+        "keep_mixed": 683,
+        "drop_no_payload": 11,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-13-of-20.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-13-of-20.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-13-of-20.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-12-of-20.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-12-of-20.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 8548,
+        "keep_zh": 685,
+        "keep_mixed": 759,
+        "drop_no_payload": 8,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-12-of-20.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-12-of-20.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-12-of-20.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-14-of-20.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-14-of-20.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 8578,
+        "keep_zh": 718,
+        "keep_mixed": 694,
+        "drop_no_payload": 10,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-14-of-20.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-14-of-20.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-14-of-20.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-15-of-20.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-15-of-20.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 8554,
+        "keep_zh": 739,
+        "keep_mixed": 699,
+        "drop_no_payload": 8,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-15-of-20.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-15-of-20.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-15-of-20.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-16-of-20.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-16-of-20.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 8476,
+        "keep_mixed": 743,
+        "keep_zh": 765,
+        "drop_no_payload": 16,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-16-of-20.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-16-of-20.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-16-of-20.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-18-of-20.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-18-of-20.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 8589,
+        "keep_mixed": 690,
+        "keep_zh": 708,
+        "drop_no_payload": 13,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-18-of-20.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-18-of-20.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-18-of-20.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-17-of-20.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-17-of-20.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 8608,
+        "keep_mixed": 683,
+        "keep_zh": 702,
+        "drop_no_payload": 7,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-17-of-20.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-17-of-20.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-17-of-20.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-20-of-20.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-20-of-20.jsonl",
+      "stats": {
+        "lines": 9991,
+        "ok": 9991,
+        "keep_en": 8528,
+        "drop_no_payload": 13,
+        "keep_zh": 725,
+        "keep_mixed": 725,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-20-of-20.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-20-of-20.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-20-of-20.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-01-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-01-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9999,
+        "keep_mixed": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-01-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-01-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-01-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-03-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-03-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9998,
+        "keep_mixed": 2,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-03-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-03-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-03-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-19-of-20.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-19-of-20.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 8610,
+        "keep_mixed": 691,
+        "keep_zh": 693,
+        "drop_no_payload": 6,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-19-of-20.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-19-of-20.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__IF__IF_no_think_part-19-of-20.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-04-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-04-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9999,
+        "keep_mixed": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-04-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-04-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-04-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-02-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-02-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9997,
+        "keep_mixed": 3,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-02-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-02-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-02-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-05-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-05-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9996,
+        "keep_mixed": 3,
+        "keep_zh": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-05-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-05-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-05-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-07-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-07-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9998,
+        "keep_mixed": 2,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-07-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-07-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-07-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-09-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-09-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9998,
+        "keep_mixed": 2,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-09-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-09-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-09-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-06-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-06-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9998,
+        "keep_mixed": 2,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-06-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-06-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-06-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-08-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-08-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9999,
+        "keep_mixed": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-08-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-08-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-08-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-10-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-10-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9997,
+        "keep_zh": 1,
+        "keep_mixed": 2,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-10-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-10-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-10-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-11-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-11-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9995,
+        "keep_mixed": 3,
+        "keep_zh": 2,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-11-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-11-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-11-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-12-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-12-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9998,
+        "keep_mixed": 2,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-12-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-12-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-12-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-13-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-13-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9999,
+        "keep_zh": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-13-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-13-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-13-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-14-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-14-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9999,
+        "keep_mixed": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-14-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-14-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-14-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-15-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-15-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9999,
+        "keep_mixed": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-15-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-15-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-15-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-16-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-16-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9995,
+        "keep_mixed": 4,
+        "keep_zh": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-16-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-16-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-16-of-80.jsonl.jsonl"
+      }
+    },
+    "data/simple_zh/shared_core.jsonl": {
+      "src": "data/simple_zh/shared_core.jsonl",
+      "stats": {
+        "lines": 236219,
+        "ok": 236219,
+        "keep_zh": 235583,
+        "keep_mixed": 590,
+        "keep_en": 4,
+        "drop_too_short": 29,
+        "drop_repeat_run": 13,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__simple_zh__shared_core.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__simple_zh__shared_core.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__simple_zh__shared_core.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-17-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-17-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9997,
+        "keep_mixed": 2,
+        "keep_zh": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-17-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-17-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-17-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-18-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-18-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9997,
+        "keep_mixed": 3,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-18-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-18-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-18-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-19-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-19-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9999,
+        "keep_mixed": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-19-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-19-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-19-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-20-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-20-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9996,
+        "keep_mixed": 4,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-20-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-20-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-20-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-21-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-21-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9998,
+        "keep_mixed": 2,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-21-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-21-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-21-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-22-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-22-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9996,
+        "keep_mixed": 4,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-22-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-22-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-22-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-23-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-23-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9998,
+        "keep_mixed": 2,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-23-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-23-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-23-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-24-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-24-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-24-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-24-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-24-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-25-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-25-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9999,
+        "keep_mixed": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-25-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-25-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-25-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-26-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-26-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9996,
+        "keep_mixed": 4,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-26-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-26-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-26-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-27-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-27-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9996,
+        "keep_mixed": 4,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-27-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-27-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-27-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-28-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-28-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9998,
+        "keep_mixed": 1,
+        "keep_zh": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-28-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-28-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-28-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-29-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-29-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-29-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-29-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-29-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-30-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-30-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9996,
+        "keep_mixed": 3,
+        "keep_zh": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-30-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-30-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-30-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-31-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-31-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9998,
+        "keep_mixed": 2,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-31-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-31-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-31-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-32-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-32-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9998,
+        "keep_mixed": 1,
+        "keep_zh": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-32-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-32-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-32-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-33-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-33-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9998,
+        "keep_zh": 1,
+        "keep_mixed": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-33-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-33-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-33-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-34-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-34-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9998,
+        "keep_zh": 1,
+        "keep_mixed": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-34-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-34-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-34-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-35-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-35-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9995,
+        "keep_mixed": 5,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-35-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-35-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-35-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-36-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-36-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9996,
+        "keep_mixed": 2,
+        "keep_zh": 2,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-36-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-36-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-36-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-37-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-37-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9997,
+        "keep_mixed": 3,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-37-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-37-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-37-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-38-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-38-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9998,
+        "keep_mixed": 2,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-38-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-38-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-38-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-39-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-39-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9998,
+        "keep_mixed": 2,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-39-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-39-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-39-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-40-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-40-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9997,
+        "keep_mixed": 2,
+        "keep_zh": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-40-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-40-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-40-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-41-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-41-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9999,
+        "keep_mixed": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-41-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-41-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-41-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-42-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-42-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9999,
+        "keep_mixed": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-42-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-42-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-42-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-43-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-43-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9995,
+        "keep_mixed": 5,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-43-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-43-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-43-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-44-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-44-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9999,
+        "keep_mixed": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-44-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-44-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-44-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-45-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-45-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9999,
+        "keep_mixed": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-45-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-45-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-45-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-46-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-46-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9997,
+        "keep_mixed": 3,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-46-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-46-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-46-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-48-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-48-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9999,
+        "keep_mixed": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-48-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-48-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-48-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-47-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-47-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9999,
+        "keep_mixed": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-47-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-47-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-47-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-49-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-49-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9999,
+        "keep_zh": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-49-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-49-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-49-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-50-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-50-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9996,
+        "keep_mixed": 3,
+        "keep_zh": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-50-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-50-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-50-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-51-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-51-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-51-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-51-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-51-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-52-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-52-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9999,
+        "keep_mixed": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-52-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-52-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-52-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-53-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-53-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-53-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-53-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-53-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-54-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-54-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9997,
+        "keep_mixed": 3,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-54-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-54-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-54-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-55-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-55-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9998,
+        "keep_mixed": 2,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-55-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-55-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-55-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-56-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-56-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9999,
+        "keep_mixed": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-56-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-56-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-56-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-57-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-57-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9997,
+        "keep_mixed": 2,
+        "keep_zh": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-57-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-57-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-57-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-58-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-58-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-58-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-58-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-58-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-59-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-59-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9998,
+        "keep_mixed": 2,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-59-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-59-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-59-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-60-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-60-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9998,
+        "keep_mixed": 2,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-60-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-60-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-60-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-61-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-61-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9997,
+        "keep_mixed": 2,
+        "keep_zh": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-61-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-61-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-61-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-62-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-62-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9998,
+        "keep_mixed": 2,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-62-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-62-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-62-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-63-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-63-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-63-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-63-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-63-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-64-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-64-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9997,
+        "keep_mixed": 3,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-64-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-64-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-64-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-65-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-65-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9998,
+        "keep_mixed": 2,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-65-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-65-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-65-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-66-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-66-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9997,
+        "keep_mixed": 3,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-66-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-66-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-66-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-67-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-67-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9997,
+        "keep_mixed": 3,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-67-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-67-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-67-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-68-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-68-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9998,
+        "keep_mixed": 2,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-68-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-68-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-68-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-69-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-69-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9999,
+        "keep_mixed": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-69-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-69-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-69-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-70-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-70-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9996,
+        "keep_mixed": 3,
+        "keep_zh": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-70-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-70-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-70-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-71-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-71-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-71-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-71-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-71-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-72-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-72-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9999,
+        "keep_mixed": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-72-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-72-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-72-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-73-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-73-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9997,
+        "keep_zh": 1,
+        "keep_mixed": 2,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-73-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-73-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-73-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-74-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-74-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9998,
+        "keep_mixed": 2,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-74-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-74-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-74-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-75-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-75-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9998,
+        "keep_mixed": 2,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-75-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-75-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-75-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-76-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-76-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-76-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-76-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-76-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-77-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-77-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9997,
+        "keep_mixed": 3,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-77-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-77-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-77-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-78-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-78-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-78-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-78-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-78-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-79-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-79-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9997,
+        "keep_zh": 1,
+        "keep_mixed": 2,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-79-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-79-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-79-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-80-of-80.jsonl": {
+      "src": "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-80-of-80.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9998,
+        "keep_mixed": 2,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-80-of-80.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-80-of-80.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-2605__data__no_think__Knowledge__Knowledge_no_think_part-80-of-80.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/Code_Agent/Code_Agent_part-5-of-7.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/Code_Agent/Code_Agent_part-5-of-7.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9664,
+        "drop_no_payload": 336,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__Code_Agent__Code_Agent_part-5-of-7.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__Code_Agent__Code_Agent_part-5-of-7.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__Code_Agent__Code_Agent_part-5-of-7.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/Code_Agent/Code_Agent_part-4-of-7.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/Code_Agent/Code_Agent_part-4-of-7.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9996,
+        "drop_no_payload": 4,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__Code_Agent__Code_Agent_part-4-of-7.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__Code_Agent__Code_Agent_part-4-of-7.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__Code_Agent__Code_Agent_part-4-of-7.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/Code_Agent/Code_Agent_part-1-of-7.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/Code_Agent/Code_Agent_part-1-of-7.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__Code_Agent__Code_Agent_part-1-of-7.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__Code_Agent__Code_Agent_part-1-of-7.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__Code_Agent__Code_Agent_part-1-of-7.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/Code_Agent/Code_Agent_part-2-of-7.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/Code_Agent/Code_Agent_part-2-of-7.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__Code_Agent__Code_Agent_part-2-of-7.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__Code_Agent__Code_Agent_part-2-of-7.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__Code_Agent__Code_Agent_part-2-of-7.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/Code_Agent/Code_Agent_part-3-of-7.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/Code_Agent/Code_Agent_part-3-of-7.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__Code_Agent__Code_Agent_part-3-of-7.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__Code_Agent__Code_Agent_part-3-of-7.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__Code_Agent__Code_Agent_part-3-of-7.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/Code_Agent/Code_Agent_part-6-of-7.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/Code_Agent/Code_Agent_part-6-of-7.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "drop_no_payload": 6969,
+        "keep_en": 3031,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__Code_Agent__Code_Agent_part-6-of-7.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__Code_Agent__Code_Agent_part-6-of-7.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__Code_Agent__Code_Agent_part-6-of-7.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/Code_Agent/Code_Agent_part-7-of-7.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/Code_Agent/Code_Agent_part-7-of-7.jsonl",
+      "stats": {
+        "lines": 9895,
+        "ok": 9895,
+        "keep_en": 9895,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__Code_Agent__Code_Agent_part-7-of-7.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__Code_Agent__Code_Agent_part-7-of-7.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__Code_Agent__Code_Agent_part-7-of-7.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-05-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-05-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9998,
+        "keep_mixed": 2,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-05-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-05-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-05-of-32.jsonl.jsonl"
+      }
+    },
+    "data/simple_zh/simple_zh_texts.jsonl": {
+      "src": "data/simple_zh/simple_zh_texts.jsonl",
+      "stats": {
+        "lines": 787399,
+        "ok": 787399,
+        "keep_zh": 785206,
+        "keep_mixed": 2015,
+        "keep_en": 13,
+        "drop_too_short": 109,
+        "drop_repeat_run": 56,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__simple_zh__simple_zh_texts.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__simple_zh__simple_zh_texts.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__simple_zh__simple_zh_texts.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-06-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-06-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 1747,
+        "drop_no_payload": 8253,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-06-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-06-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-06-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-04-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-04-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-04-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-04-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-04-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-01-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-01-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9985,
+        "keep_mixed": 15,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-01-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-01-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-01-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-03-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-03-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-03-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-03-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-03-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-02-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-02-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9867,
+        "keep_mixed": 133,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-02-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-02-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-02-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-07-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-07-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "drop_no_payload": 6871,
+        "keep_en": 3129,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-07-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-07-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-07-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-08-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-08-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-08-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-08-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-08-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-09-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-09-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-09-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-09-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-09-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-10-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-10-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9998,
+        "drop_no_payload": 2,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-10-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-10-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-10-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-11-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-11-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-11-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-11-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-11-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-12-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-12-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 6170,
+        "drop_no_payload": 3830,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-12-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-12-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-12-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-16-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-16-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-16-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-16-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-16-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-17-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-17-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-17-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-17-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-17-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-15-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-15-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-15-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-15-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-15-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-18-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-18-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9974,
+        "keep_mixed": 26,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-18-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-18-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-18-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-14-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-14-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-14-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-14-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-14-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-13-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-13-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-13-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-13-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-13-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-19-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-19-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-19-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-19-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-19-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-20-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-20-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-20-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-20-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-20-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-21-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-21-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9998,
+        "keep_mixed": 2,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-21-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-21-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-21-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-22-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-22-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-22-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-22-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-22-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-23-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-23-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9994,
+        "keep_mixed": 6,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-23-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-23-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-23-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-24-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-24-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-24-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-24-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-24-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-25-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-25-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9992,
+        "keep_mixed": 8,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-25-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-25-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-25-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-26-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-26-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-26-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-26-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-26-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-28-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-28-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-28-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-28-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-28-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-32-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-32-of-32.jsonl",
+      "stats": {
+        "lines": 1006,
+        "ok": 1006,
+        "keep_en": 1006,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-32-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-32-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-32-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/Search_Agent/Search_Agent_part-2-of-2.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/Search_Agent/Search_Agent_part-2-of-2.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "drop_no_payload": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__Search_Agent__Search_Agent_part-2-of-2.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__Search_Agent__Search_Agent_part-2-of-2.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__Search_Agent__Search_Agent_part-2-of-2.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-27-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-27-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-27-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-27-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-27-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/Search_Agent/Search_Agent_part-1-of-2.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/Search_Agent/Search_Agent_part-1-of-2.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "drop_no_payload": 2316,
+        "keep_en": 3779,
+        "keep_zh": 3094,
+        "keep_mixed": 811,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__Search_Agent__Search_Agent_part-1-of-2.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__Search_Agent__Search_Agent_part-1-of-2.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__Search_Agent__Search_Agent_part-1-of-2.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-29-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-29-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-29-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-29-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-29-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/Tool_Use/Tool_Use_part-1-of-9.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/Tool_Use/Tool_Use_part-1-of-9.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__Tool_Use__Tool_Use_part-1-of-9.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__Tool_Use__Tool_Use_part-1-of-9.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__Tool_Use__Tool_Use_part-1-of-9.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/Tool_Use/Tool_Use_part-5-of-9.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/Tool_Use/Tool_Use_part-5-of-9.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 5814,
+        "drop_no_payload": 4186,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__Tool_Use__Tool_Use_part-5-of-9.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__Tool_Use__Tool_Use_part-5-of-9.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__Tool_Use__Tool_Use_part-5-of-9.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/Tool_Use/Tool_Use_part-4-of-9.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/Tool_Use/Tool_Use_part-4-of-9.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 8871,
+        "drop_no_payload": 1127,
+        "keep_mixed": 2,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__Tool_Use__Tool_Use_part-4-of-9.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__Tool_Use__Tool_Use_part-4-of-9.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__Tool_Use__Tool_Use_part-4-of-9.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/Tool_Use/Tool_Use_part-3-of-9.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/Tool_Use/Tool_Use_part-3-of-9.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__Tool_Use__Tool_Use_part-3-of-9.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__Tool_Use__Tool_Use_part-3-of-9.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__Tool_Use__Tool_Use_part-3-of-9.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/Tool_Use/Tool_Use_part-2-of-9.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/Tool_Use/Tool_Use_part-2-of-9.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__Tool_Use__Tool_Use_part-2-of-9.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__Tool_Use__Tool_Use_part-2-of-9.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__Tool_Use__Tool_Use_part-2-of-9.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-30-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-30-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 10000,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-30-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-30-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-30-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/Tool_Use/Tool_Use_part-9-of-9.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/Tool_Use/Tool_Use_part-9-of-9.jsonl",
+      "stats": {
+        "lines": 2760,
+        "ok": 2760,
+        "keep_en": 2756,
+        "keep_mixed": 4,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__Tool_Use__Tool_Use_part-9-of-9.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__Tool_Use__Tool_Use_part-9-of-9.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__Tool_Use__Tool_Use_part-9-of-9.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/Tool_Use/Tool_Use_part-8-of-9.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/Tool_Use/Tool_Use_part-8-of-9.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9999,
+        "keep_mixed": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__Tool_Use__Tool_Use_part-8-of-9.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__Tool_Use__Tool_Use_part-8-of-9.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__Tool_Use__Tool_Use_part-8-of-9.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-31-of-32.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/General_Agent/General_Agent_part-31-of-32.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9993,
+        "keep_mixed": 7,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-31-of-32.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-31-of-32.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__General_Agent__General_Agent_part-31-of-32.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/Tool_Use/Tool_Use_part-7-of-9.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/Tool_Use/Tool_Use_part-7-of-9.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9999,
+        "drop_no_payload": 1,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__Tool_Use__Tool_Use_part-7-of-9.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__Tool_Use__Tool_Use_part-7-of-9.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__Tool_Use__Tool_Use_part-7-of-9.jsonl.jsonl"
+      }
+    },
+    "data/ultradata/SFT-Agent-2609/data/Tool_Use/Tool_Use_part-6-of-9.jsonl": {
+      "src": "data/ultradata/SFT-Agent-2609/data/Tool_Use/Tool_Use_part-6-of-9.jsonl",
+      "stats": {
+        "lines": 10000,
+        "ok": 10000,
+        "keep_en": 9997,
+        "keep_mixed": 3,
+        "status": "ok"
+      },
+      "outputs": {
+        "zh": "data\\taiji_curated_v1\\_shards\\zh\\data__ultradata__SFT-Agent-2609__data__Tool_Use__Tool_Use_part-6-of-9.jsonl.jsonl",
+        "en": "data\\taiji_curated_v1\\_shards\\en\\data__ultradata__SFT-Agent-2609__data__Tool_Use__Tool_Use_part-6-of-9.jsonl.jsonl",
+        "mixed": "data\\taiji_curated_v1\\_shards\\mixed\\data__ultradata__SFT-Agent-2609__data__Tool_Use__Tool_Use_part-6-of-9.jsonl.jsonl"
+      }
+    }
+  },
+  "cpu": 0.1
+}
