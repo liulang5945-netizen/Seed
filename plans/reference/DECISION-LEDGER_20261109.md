@@ -10713,3 +10713,10 @@ eports/n33_1_01_sim.json；CPU 0.02/20。
 **1. 内容**：新增 `scripts/training/report_curated_stats.py` 对 `taiji_curated_v1` 做来源/形态/主题三视角统计。
 **2. 读数**：总计 **2,003,587 条、2,048,189,429 字符**；zh 1,220,523 条（709,911,981 字符，prose 876,424／chat 344,099），en 626,723 条（1,217,094,384 字符），mixed 156,341 条（121,183,064 字符）。主题启发式（zh）：剧本/角色对话 364,270、散文/故事 337,816、选择题 176,094、问答/百科 154,863、数学 90,576、对话/闲聊 70,339、古典诗文 16,975、指令任务 7,722、代码 1,868。
 **3. 用途**：回答 owner 的语料余量与分类问题；训练 bin `train_v6_curated.bin` 为 zh 子采样（372,505 docs／536.87M byte tokens）。
+
+### D-20261201-694 Agent/工具调用语料策展 `taiji-agent-curated-v1`：保留完整工具链，1,606,711 条/106.6 亿字符/792.6 万次工具调用
+
+**1. 任务**：owner 指出文本预训练之后 Agent/工具数据同样必要，要求保留清洗后的高质量内容。记录卡 [CORPUS-AGENT-CURATION](CORPUS-AGENT-CURATION_20261201.md)。
+**2. 方法**：[`scripts/training/curate_agent_corpus.py`](../../scripts/training/curate_agent_corpus.py)——解析 `SFT-Agent-2609` 四域（General/Code/Tool_Use/Search，50 文件）；渲染 system/user/assistant/tool 全链路，提取 `tool_calls`/`function_call` 参数并与 `role=tool` 结果拼装为可读轨迹；base64/HTML/控制符清理；字段上限（system 1200、user 3000、assistant 4000、args 800、result 1500）；按消息边界 ≤8,000 字符分块（续块标记，零截断）；精确哈希去重；hash%1000 98/2 划分。
+**3. 结果**：483,661 段会话 → 2,188,832 片段 → 去重 582,121 → **保留 1,606,711 条**（train 1,574,342 / val 32,369）；**10,658,750,411 字符**；保留工具调用 **7,925,591 次**；平均 6,633 字符；磁盘 11.67 GB/0.24 GB（gzip 2.36/0.06 GB）。分域（去重前）：General 1,335,092、Code 648,201、Tool_Use 136,003、Search 69,536；工具 Top：run_shell 496,674、read_file 324,353、bash 267,635、shell 240,677。
+**4. 产物**：`data/taiji_curated_v1/agent/{train,val}.jsonl(.gz)`；`reports/taiji_agent_curate_manifest_20261201.json`、`reports/taiji_agent_tools_catalog_20261201.json`、`reports/taiji_agent_curated_stats_20261201.md`。

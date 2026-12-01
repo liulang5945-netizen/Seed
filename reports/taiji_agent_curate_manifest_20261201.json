@@ -1,0 +1,145 @@
+{
+  "schema": "taiji-agent-curated-v1",
+  "created_utc": "2026-12-01T13:03:20.485428+00:00",
+  "root": "data\\taiji_curated_v1\\agent",
+  "totals": {
+    "in": 2188832,
+    "keep_train": 1574342,
+    "chars": 10658750411,
+    "tool_calls": 7925591,
+    "keep_val": 32369,
+    "drop_exact_dup": 582121
+  },
+  "tool_counts": [
+    [
+      "run_shell",
+      496674
+    ],
+    [
+      "read_file",
+      324353
+    ],
+    [
+      "bash",
+      267635
+    ],
+    [
+      "shell",
+      240677
+    ],
+    [
+      "finish",
+      124332
+    ],
+    [
+      "read",
+      123846
+    ],
+    [
+      "rg",
+      123467
+    ],
+    [
+      "write",
+      102008
+    ],
+    [
+      "web_search",
+      99259
+    ],
+    [
+      "exec",
+      89595
+    ],
+    [
+      "run_terminal_cmd",
+      81620
+    ],
+    [
+      "apply_patch",
+      56936
+    ],
+    [
+      "edit",
+      52548
+    ],
+    [
+      "web_extractor",
+      45057
+    ],
+    [
+      "grep",
+      26401
+    ],
+    [
+      "cloud_assist",
+      25757
+    ],
+    [
+      "get_user_details",
+      20795
+    ],
+    [
+      "edit_file",
+      18001
+    ],
+    [
+      "get_order_details",
+      17699
+    ],
+    [
+      "find_user_id_by_email",
+      17152
+    ],
+    [
+      "list_dir",
+      16729
+    ],
+    [
+      "fetch_web_page",
+      15407
+    ],
+    [
+      "grep_search",
+      15067
+    ],
+    [
+      "codebase_search",
+      11542
+    ],
+    [
+      "get_reservation_details",
+      11408
+    ],
+    [
+      "web_fetch",
+      9064
+    ],
+    [
+      "search_engine_query",
+      8873
+    ],
+    [
+      "memory_search",
+      8298
+    ],
+    [
+      "get_product_details",
+      8199
+    ],
+    [
+      "file_search",
+      7980
+    ]
+  ],
+  "split_rule": "hash % 1000 < 980 train, else val",
+  "caps": {
+    "system": 1200,
+    "user": 3000,
+    "assistant": 4000,
+    "tool_args": 800,
+    "tool_result": 1500,
+    "chunk": 8000
+  },
+  "cpu": 159.8
+}
