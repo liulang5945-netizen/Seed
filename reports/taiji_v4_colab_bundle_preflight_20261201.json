@@ -1,0 +1,58 @@
+{
+  "schema": "taiji-v4-colab-bundle-preflight-v1",
+  "bundle": "data\\colab_l4_bundle",
+  "sizes": {
+    "train_v4_colab_clean.bin": {
+      "exists": true,
+      "bytes": 536870308
+    },
+    "val_v4_colab_clean.bin": {
+      "exists": true,
+      "bytes": 1999932
+    },
+    "init_v4_s2_latest.pt": {
+      "exists": true,
+      "bytes": 279865431
+    },
+    "growth_policy.json": {
+      "exists": true,
+      "bytes": 666
+    },
+    "train_v4_colab_clean.bin.meta.json": {
+      "exists": true,
+      "bytes": 1273
+    }
+  },
+  "missing": [],
+  "packing": {
+    "ok": true,
+    "schema": "taiji-n38-native-packed-bin-v1",
+    "tokens": 268435154,
+    "val_tokens": 999966,
+    "train_uint16_aligned": true,
+    "val_uint16_aligned": true,
+    "bad_utf8_docs": 0,
+    "sources": 5
+  },
+  "policy": {
+    "ok": true,
+    "unknown_keys": [],
+    "missing_keys": [],
+    "defaults_after_load": false,
+    "max_params": 40000000,
+    "max_group_units": 2048
+  },
+  "checkpoint": {
+    "ok": true,
+    "strict_load": true,
+    "error": "",
+    "preset": "native_byte_mid",
+    "cfg_matches_preset": false,
+    "n_residual": 0,
+    "lineage": 2,
+    "opt_step": 14500,
+    "bytes_seen": 237568000,
+    "params": 22693675
+  },
+  "verdict": "ready"
+}
