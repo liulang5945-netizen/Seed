@@ -609,7 +609,12 @@ class _CudaGraphMicrostepRunner:
     def invalidate(self, *, new_model: TaijiNativeCognitiveBackbone | None = None) -> None:
         if new_model is not None:
             self.model = new_model
-        had_graph = self.graph is not None
+        had_state = (
+            self.graph is not None
+            or bool(self.xb_bufs)
+            or self.st_in is not None
+            or self.st_out is not None
+        )
         self.graph = None
         self.xb_bufs.clear()
         self.yb_bufs.clear()
@@ -618,7 +623,8 @@ class _CudaGraphMicrostepRunner:
         self.loss_out = None
         self.opt.zero_grad(set_to_none=True)
         self.refresh_param_lists()
-        if had_graph and self.device.type == "cuda":
+        if had_state and self.device.type == "cuda":
+            torch.cuda.synchronize(self.device)
             gc.collect()
             torch.cuda.empty_cache()
 
@@ -649,6 +655,19 @@ class _CudaGraphMicrostepRunner:
         y_windows: Sequence[torch.Tensor],
         state: NativeSubjectState,
     ) -> None:
+        # Release cached default-stream blocks from step 1 / eval before warmup allocates on side_stream
+        torch.cuda.synchronize(self.device)
+        gc.collect()
+        torch.cuda.empty_cache()
+
+        # Step 1 ran eager on stream 0, binding AccumulateGrad nodes to stream 0; redirect cleanly
+        override_fn = getattr(torch.autograd.graph, "set_override_stale_capture_stream", None)
+        if callable(override_fn):
+            override_fn(True)
+        warn_fn = getattr(torch.autograd.graph, "set_warn_on_accumulate_grad_stream_mismatch", None)
+        if callable(warn_fn):
+            warn_fn(False)
+
         self.refresh_param_lists()
         self.xb_bufs = [x.to(device=self.device, non_blocking=True).clone() for x in x_windows]
         self.yb_bufs = [y.to(device=self.device, non_blocking=True).clone() for y in y_windows]
@@ -660,7 +679,7 @@ class _CudaGraphMicrostepRunner:
         last_loss: torch.Tensor | None = None
         last_st: NativeSubjectState | None = None
         with torch.cuda.stream(side_stream):
-            for _ in range(3):
+            for _ in range(2):
                 self._zero_main_grads_inplace()
                 last_loss, last_st = self._forward_backward_body()
         torch.cuda.current_stream(self.device).wait_stream(side_stream)
@@ -673,11 +692,13 @@ class _CudaGraphMicrostepRunner:
         torch.cuda.empty_cache()
 
         self._zero_main_grads_inplace()
+        side_stream.wait_stream(torch.cuda.current_stream(self.device))
         g = torch.cuda.CUDAGraph()
-        with torch.cuda.graph(g):
+        with torch.cuda.graph(g, stream=side_stream):
             cap_loss, cap_st = self._forward_backward_body()
             self.st_out.copy_from_(cap_st)
             self.loss_out.copy_(cap_loss)
+        torch.cuda.current_stream(self.device).wait_stream(side_stream)
         self.graph = g
         self._zero_main_grads_inplace()
         print(
