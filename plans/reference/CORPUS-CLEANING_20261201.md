@@ -1,3 +1,5 @@
+> **空间清理（D-20261201-696）**：`data/ultradata` 原始开源语料（56.74 GB）已按 owner 指示删除（来源可再获取，且策展产物已落盘）；保留 `data/simple_zh`（1.79 GB）与 `p3b`（0.62 GB）作小体量兜底。若需重跑清洗/策展，先从来源重新下载 `ultradata` 再执行脚本。
+
 # 训练语料清洗与乱码转化报告（`taiji-mojibake-clean-v1`）
 
 > [记录·数据治理] — 2026-12-01（D-20261201-691）。对 `data/ultradata`（56.7 GB）＋`data/simple_zh`（1.8 GB）＋`p3b` 三个训练语料来源做全量清洗，产出**独立镜像** `data/clean_utf8/`（原语料未改动）与可直接训练的打包 bin。工具：`taiji/mojibake_clean.py`、`scripts/data/{scan_mojibake,byte_scan_mojibake,clean_mojibake_corpus}.py`（8/8 单测通过）。

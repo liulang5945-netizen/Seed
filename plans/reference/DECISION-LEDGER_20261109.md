@@ -10726,3 +10726,9 @@ eports/n33_1_01_sim.json；CPU 0.02/20。
 **1. 范围**：删除 `data/taiji_curated_v1/_shards/`（12.95 GB）、`data/taiji_curated_v1/agent/_shards/`（14.96 GB）、旧 `train_v5_clean.bin`＋`val_v5_clean.bin`（约 1.0 GB）、`data/clean_utf8/` 清洗镜像（58.59 GB）、Agent 语料 gzip 归档（2.42 GB），以及残留 `*.tmp`/`_tmp_*`。
 **2. 结果**：E 盘可用 **281.2 GB → 371.0 GB**（净释放约 89.8 GB）。保留正式产物：`data/taiji_curated_v1/{zh,en,mixed,agent}/{train,val}.jsonl`（16.9 GB）、`data/colab_l4_bundle/train_v6_curated.bin`＋`val_v6_curated.bin`（1.02 GB）、原始语料（63.5 GB）、reports/scripts/文档与台账。
 **3. 可复现**：清洗镜像可用 `scripts/training/corpus_clean_mojibake.py` 重建；策展分片可用 `curate_corpus.py --stage shard`、`curate_agent_corpus.py --stage shard` 重建；v5 bin 可用 packer 命令重建。记录卡 [CORPUS-CLEANING](CORPUS-CLEANING_20261201.md) 已加注清理说明。
+
+### D-20261201-696 删除开源原始语料 `data/ultradata`（56.74 GB，来源可再获取）
+
+**1. 范围**：删除 `data/ultradata`（UltraData 开源下载，56.74 GB；已策展出 zh/en/mixed/agent 全部产物）。保留 `data/simple_zh`（1.79 GB）与 `p3b`（0.62 GB）——体量小且可能为项目自建/合成，未确认可再获取，暂不删。
+**2. 结果**：E 盘可用 **371.0 GB → 427.7 GB**（本步释放 56.7 GB；三轮清理累计约 146.7 GB）。当前依赖：训练改用 `--train-bin-path data/colab_l4_bundle/train_v6_curated.bin`；重跑清洗/策展需先从来源重新下载 ultradata。
+**3. 记录**：[CORPUS-CLEANING](CORPUS-CLEANING_20261201.md)、[CORPUS-CURATION](CORPUS-CURATION_20261201.md)、[CORPUS-AGENT-CURATION](CORPUS-AGENT-CURATION_20261201.md) 均已加注。

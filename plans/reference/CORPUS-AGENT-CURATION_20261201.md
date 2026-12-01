@@ -1,3 +1,5 @@
+> **空间清理（D-20261201-696）**：`data/ultradata`（含 `SFT-Agent-2609` 源文件，56.74 GB）已删除；Agent 策展产物 `data/taiji_curated_v1/agent/` 已落盘，不依赖原始文件。
+
 # Agent / 工具调用语料策展报告（`taiji-agent-curated-v1`）
 
 > [记录·数据治理] — 2026-12-01（D-20261201-694）。针对“文本预训练之后必需的 Agent/工具调用数据”，把 `SFT-Agent-2609`（General / Code / Tool_Use / Search 四域，50 文件）的完整对话结构清洗、渲染、去重，产出 **1,606,711 条**结构化代理轨迹（10.66 B 字符 / 11.9 GB，gzip 2.4 GB），保留 **792.6 万次工具调用**，**零截断**。
