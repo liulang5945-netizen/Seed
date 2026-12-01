@@ -11,6 +11,7 @@ import numpy as np
 import torch
 
 from scripts.training.n38_2_02_pretrain_native_zh import (
+    _CudaGraphMicrostepRunner,
     _PrefetchStream,
     _stream_bin_chunks,
     run_training,
@@ -255,3 +256,88 @@ def test_pack_clean_pretrain_filters_markdown_templates_and_mcqs(tmp_path: Path)
         assert "**重要提示**" not in txt
         assert "推理1：" not in txt
         assert "太阳辐射与重力" not in txt
+
+
+def test_cuda_graph_runner_state_copy_and_persistent_grad_parity() -> None:
+    torch.manual_seed(303)
+    cfg = NATIVE_PRESETS["native_byte_tiny"]
+    m_ref = TaijiNativeCognitiveBackbone(cfg)
+    m_cg = TaijiNativeCognitiveBackbone(cfg)
+    m_cg.load_state_dict(m_ref.state_dict())
+    m_ref.train()
+    m_cg.train()
+
+    opt_ref = m_ref.build_optimizer(lr=1e-3, weight_decay=0.1)
+    opt_cg = m_cg.build_optimizer(lr=1e-3, weight_decay=0.1)
+    runner = _CudaGraphMicrostepRunner(
+        m_cg,
+        opt_cg,
+        torch.device("cpu"),
+        tbptt_windows=2,
+        grad_accum=1,
+        use_bf16=False,
+        enabled=True,
+    )
+    # Disabled automatically on CPU, but helper invariants can be verified directly
+    assert not runner.can_run
+
+    st_ref = m_ref.init_state(2)
+    st_cg = st_ref.clone()
+    assert not runner.is_steady_state(st_cg)
+
+    # One full window fills WorkingBufferCache to steady-state length (window_size - 1 = 63)
+    g = torch.Generator().manual_seed(404)
+    x0 = torch.randint(0, 256, (2, cfg.max_seq_bytes), dtype=torch.long, generator=g)
+    y0 = torch.randint(0, 256, (2, cfg.max_seq_bytes), dtype=torch.long, generator=g)
+    with torch.no_grad():
+        _, _, st_ref = m_ref(x0, state=st_ref, labels=y0)
+    st_ref = st_ref.detach()
+    st_cg = st_ref.clone()
+    assert runner.is_steady_state(st_cg)
+
+    # Verify in-place state copy preserves exact values without aliasing
+    st_buf = st_cg.clone()
+    for t in st_buf.h_states:
+        t.zero_()
+    st_buf.copy_from_(st_cg)
+    for a, b in zip(st_buf.h_states, st_cg.h_states, strict=True):
+        assert torch.equal(a, b) and a.data_ptr() != b.data_ptr()
+
+    # Persistent grads exclude copy_head and empty macro_delta, keeping pointers stable across steps
+    runner.prepare_persistent_grads()
+    for name, param in m_cg.named_parameters():
+        if name.startswith("copy_head.") or param.numel() == 0:
+            assert param.grad is None
+        else:
+            assert param.grad is not None
+    grad_ptrs = [p.grad.data_ptr() for p in runner.main_params if p.grad is not None]
+
+    x1 = torch.randint(0, 256, (2, 32), dtype=torch.long, generator=g)
+    y1 = torch.randint(0, 256, (2, 32), dtype=torch.long, generator=g)
+    x2 = torch.randint(0, 256, (2, 32), dtype=torch.long, generator=g)
+    y2 = torch.randint(0, 256, (2, 32), dtype=torch.long, generator=g)
+
+    # Reference step using set_to_none=True
+    opt_ref.zero_grad(set_to_none=True)
+    _, l1_r, s1_r = m_ref(x1, state=st_ref, labels=y1)
+    _, l2_r, s2_r = m_ref(x2, state=s1_r, labels=y2)
+    assert l1_r is not None and l2_r is not None
+    torch.stack([l1_r, l2_r]).mean().backward()
+    torch.nn.utils.clip_grad_norm_(m_ref.parameters(), 1.0)
+    opt_ref.step()
+
+    # Persistent-grad step mirroring CUDA Graph capture/replay lifecycle
+    runner._zero_main_grads_inplace()
+    _, l1_c, s1_c = m_cg(x1, state=st_buf, labels=y1)
+    _, l2_c, s2_c = m_cg(x2, state=s1_c, labels=y2)
+    assert l1_c is not None and l2_c is not None
+    torch.stack([l1_c, l2_c]).mean().backward()
+    assert [p.grad.data_ptr() for p in runner.main_params if p.grad is not None] == grad_ptrs
+    for p in runner.aux_only_params:
+        assert p.grad is None
+    torch.nn.utils.clip_grad_norm_(m_cg.parameters(), 1.0)
+    opt_cg.step()
+
+    for (n, p_r), (_, p_c) in zip(m_ref.named_parameters(), m_cg.named_parameters(), strict=True):
+        diff = float((p_r.detach() - p_c.detach()).abs().max().item()) if p_r.numel() > 0 else 0.0
+        assert diff <= 1e-6, f"Param mismatch for {n}: {diff}"

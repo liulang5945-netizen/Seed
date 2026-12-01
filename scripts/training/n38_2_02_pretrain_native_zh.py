@@ -12,6 +12,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import gc
 import hashlib
 import json
 import math
@@ -456,9 +457,14 @@ class _PrefetchStream:
     """Overlap batch construction/memmap slicing with compute using a bounded daemon queue."""
 
     def __init__(
-        self, stream: Iterator[tuple[torch.Tensor, torch.Tensor]], maxsize: int = 8
+        self,
+        stream: Iterator[tuple[torch.Tensor, torch.Tensor]],
+        maxsize: int = 8,
+        *,
+        pin_memory: bool = False,
     ) -> None:
         self._stream = stream
+        self._pin_memory = bool(pin_memory)
         self._q: queue.Queue[Any] = queue.Queue(maxsize=max(1, int(maxsize)))
         self._stop = threading.Event()
         self._sentinel = object()
@@ -469,7 +475,11 @@ class _PrefetchStream:
     def _worker(self) -> None:
         try:
             while not self._stop.is_set():
-                item = next(self._stream)
+                xb, yb = next(self._stream)
+                if self._pin_memory:
+                    xb = xb.pin_memory()
+                    yb = yb.pin_memory()
+                item = (xb, yb)
                 while not self._stop.is_set():
                     try:
                         self._q.put(item, timeout=0.05)
@@ -508,6 +518,205 @@ class _PrefetchStream:
                 break
         if self._thread.is_alive():
             self._thread.join(timeout=2.0)
+
+
+class _CudaGraphMicrostepRunner:
+    """Capture & replay a full TBPTT microstep (fwd + bwd) as one static CUDA Graph.
+
+    Eliminates per-tick Python dispatch overhead (`2 stages x 128 patches x fwd/bwd`)
+    with bit-faithful FP32 state/KKT updates, while leaving `copy_head.*` gradients at
+    `None` on non-aux steps so AdamW weight decay semantics remain identical to eager.
+    """
+
+    def __init__(
+        self,
+        model: TaijiNativeCognitiveBackbone,
+        opt: torch.optim.Optimizer,
+        device: torch.device,
+        *,
+        tbptt_windows: int,
+        grad_accum: int,
+        use_bf16: bool,
+        enabled: bool,
+    ) -> None:
+        self.model = model
+        self.opt = opt
+        self.device = device
+        self.tbptt_windows = max(1, int(tbptt_windows))
+        self.grad_accum = max(1, int(grad_accum))
+        self.use_bf16 = bool(use_bf16)
+        self.enabled = bool(enabled and device.type == "cuda")
+        self.failed = False
+
+        self.graph: Any = None
+        self.xb_bufs: list[torch.Tensor] = []
+        self.yb_bufs: list[torch.Tensor] = []
+        self.st_in: NativeSubjectState | None = None
+        self.st_out: NativeSubjectState | None = None
+        self.loss_out: torch.Tensor | None = None
+        self.main_params: list[torch.nn.Parameter] = []
+        self.aux_only_params: list[torch.nn.Parameter] = []
+        self.refresh_param_lists()
+
+    @property
+    def can_run(self) -> bool:
+        return self.enabled and not self.failed
+
+    @property
+    def is_captured(self) -> bool:
+        return self.graph is not None
+
+    def refresh_param_lists(self) -> None:
+        self.main_params = []
+        self.aux_only_params = []
+        for name, param in self.model.named_parameters():
+            if not param.requires_grad:
+                continue
+            if name.startswith("copy_head.") or param.numel() == 0:
+                self.aux_only_params.append(param)
+            else:
+                self.main_params.append(param)
+
+    def is_steady_state(self, state: NativeSubjectState | None) -> bool:
+        if state is None:
+            return False
+        if self.model.working_attn is not None:
+            keep_prev = max(0, self.model.working_attn.window_size - 1)
+            if state.wb_cache is None or int(state.wb_cache.k_raw.shape[1]) != keep_prev:
+                return False
+        return True
+
+    def prepare_persistent_grads(self) -> None:
+        for p in self.main_params:
+            if p.grad is None:
+                p.grad = torch.zeros_like(p)
+        for p in self.aux_only_params:
+            p.grad = None
+
+    def _zero_main_grads_inplace(self) -> None:
+        grads = [p.grad for p in self.main_params if p.grad is not None]
+        if grads:
+            torch._foreach_zero_(grads)
+        for p in self.aux_only_params:
+            p.grad = None
+
+    def zero_grad(self) -> None:
+        if self.graph is not None:
+            self._zero_main_grads_inplace()
+        else:
+            self.opt.zero_grad(set_to_none=True)
+
+    def invalidate(self, *, new_model: TaijiNativeCognitiveBackbone | None = None) -> None:
+        if new_model is not None:
+            self.model = new_model
+        had_graph = self.graph is not None
+        self.graph = None
+        self.xb_bufs.clear()
+        self.yb_bufs.clear()
+        self.st_in = None
+        self.st_out = None
+        self.loss_out = None
+        self.opt.zero_grad(set_to_none=True)
+        self.refresh_param_lists()
+        if had_graph and self.device.type == "cuda":
+            gc.collect()
+            torch.cuda.empty_cache()
+
+    def _forward_backward_body(self) -> tuple[torch.Tensor, NativeSubjectState]:
+        assert self.st_in is not None
+        unroll_losses: list[torch.Tensor] = []
+        cur_st: NativeSubjectState | None = self.st_in
+        for w in range(self.tbptt_windows):
+            if self.use_bf16:
+                with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+                    _, w_loss, cur_st = self.model(
+                        self.xb_bufs[w], state=cur_st, labels=self.yb_bufs[w]
+                    )
+            else:
+                _, w_loss, cur_st = self.model(
+                    self.xb_bufs[w], state=cur_st, labels=self.yb_bufs[w]
+                )
+            assert w_loss is not None
+            unroll_losses.append(w_loss)
+        loss_chain = torch.stack(unroll_losses).mean()
+        (loss_chain / self.grad_accum).backward()
+        assert cur_st is not None
+        return loss_chain.detach(), cur_st.detach()
+
+    def _capture(
+        self,
+        x_windows: Sequence[torch.Tensor],
+        y_windows: Sequence[torch.Tensor],
+        state: NativeSubjectState,
+    ) -> None:
+        self.refresh_param_lists()
+        self.xb_bufs = [x.to(device=self.device, non_blocking=True).clone() for x in x_windows]
+        self.yb_bufs = [y.to(device=self.device, non_blocking=True).clone() for y in y_windows]
+        self.st_in = state.clone()
+        self.prepare_persistent_grads()
+
+        side_stream = torch.cuda.Stream(device=self.device)
+        side_stream.wait_stream(torch.cuda.current_stream(self.device))
+        last_loss: torch.Tensor | None = None
+        last_st: NativeSubjectState | None = None
+        with torch.cuda.stream(side_stream):
+            for _ in range(3):
+                self._zero_main_grads_inplace()
+                last_loss, last_st = self._forward_backward_body()
+        torch.cuda.current_stream(self.device).wait_stream(side_stream)
+        assert last_loss is not None and last_st is not None
+        self.st_out = last_st.clone()
+        self.loss_out = torch.zeros_like(last_loss)
+        del last_loss, last_st
+        torch.cuda.synchronize(self.device)
+        gc.collect()
+        torch.cuda.empty_cache()
+
+        self._zero_main_grads_inplace()
+        g = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(g):
+            cap_loss, cap_st = self._forward_backward_body()
+            self.st_out.copy_from_(cap_st)
+            self.loss_out.copy_(cap_loss)
+        self.graph = g
+        self._zero_main_grads_inplace()
+        print(
+            f"[n38_native] CUDA Graph captured (tbptt={self.tbptt_windows}, "
+            f"bf16={self.use_bf16}, params={len(self.main_params)})",
+            flush=True,
+        )
+
+    def run_microstep(
+        self,
+        x_windows: Sequence[torch.Tensor],
+        y_windows: Sequence[torch.Tensor],
+        state: NativeSubjectState | None,
+        *,
+        allow_capture: bool = True,
+    ) -> tuple[float, NativeSubjectState] | None:
+        if not self.can_run or state is None:
+            return None
+        if self.graph is None:
+            if not allow_capture or not self.is_steady_state(state):
+                return None
+            try:
+                self._capture(x_windows, y_windows, state)
+            except Exception as exc:
+                print(
+                    f"[n38_native] CUDA Graph capture failed ({exc}); falling back to eager",
+                    flush=True,
+                )
+                self.invalidate()
+                self.failed = True
+                return None
+
+        assert self.st_in is not None and self.st_out is not None and self.loss_out is not None
+        for w in range(self.tbptt_windows):
+            self.xb_bufs[w].copy_(x_windows[w], non_blocking=True)
+            self.yb_bufs[w].copy_(y_windows[w], non_blocking=True)
+        self.st_in.copy_from_(state)
+        self.graph.replay()
+        return float(self.loss_out.item()), self.st_out.clone()
 
 
 _FP1_ENTITIES = ("青松", "苍鹰", "赤狐", "白鹿", "寒梅", "晨曦", "北风", "南山")
@@ -909,6 +1118,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
     tbptt_windows = 1 if args.smoke else max(1, int(getattr(args, "tbptt_windows", 1)))
     use_bf16 = args.dtype == "bfloat16"
     compile_mode = "none" if args.smoke else str(getattr(args, "compile", "none"))
+    use_cuda_graph = not args.smoke and is_cuda and bool(getattr(args, "cuda_graph", False))
     mark_cg = getattr(torch.compiler, "cudagraph_mark_step_begin", None)
 
     ckpt_dir = Path(args.ckpt_dir)
@@ -976,6 +1186,15 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
         opt.load_state_dict(resume_state["opt"])
 
     train_model: Any = _maybe_compile(raw_model, compile_mode)
+    cg_runner = _CudaGraphMicrostepRunner(
+        raw_model,
+        opt,
+        device,
+        tbptt_windows=tbptt_windows,
+        grad_accum=grad_accum,
+        use_bf16=use_bf16,
+        enabled=use_cuda_graph,
+    )
     params = raw_model.count_parameters()
     bytes_per_opt = batch_size * seq_bytes * grad_accum * tbptt_windows
     total_steps_est = max(100, int((args.max_hours * 3600.0 * 3500.0) / bytes_per_opt))
@@ -1007,7 +1226,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
     prefetch_n = int(getattr(args, "prefetch_batches", 0))
     prefetch_handle: _PrefetchStream | None = None
     if prefetch_n > 0:
-        prefetch_handle = _PrefetchStream(base_stream, maxsize=prefetch_n)
+        prefetch_handle = _PrefetchStream(base_stream, maxsize=prefetch_n, pin_memory=is_cuda)
         stream: Iterator[tuple[torch.Tensor, torch.Tensor]] = prefetch_handle
     else:
         stream = base_stream
@@ -1019,8 +1238,9 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
     if not args.smoke:
         print(
             f"[n38_native] start device={device.type} compile={compile_mode} "
-            f"preset={args.preset} dtype={args.dtype} threads={args.threads} "
-            f"params={params} opt_step={opt_step} max_hours={args.max_hours}",
+            f"cuda_graph={use_cuda_graph} preset={args.preset} dtype={args.dtype} "
+            f"threads={args.threads} params={params} opt_step={opt_step} "
+            f"max_hours={args.max_hours}",
             flush=True,
         )
     last_train_loss = 0.0
@@ -1065,33 +1285,53 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
             for pg in opt.param_groups:
                 pg["lr"] = lr
 
-            opt.zero_grad(set_to_none=True)
+            cg_runner.zero_grad()
             accum_loss = 0.0
-            for _ in range(grad_accum):
-                unroll_losses: list[torch.Tensor] = []
-                cur_st = subject_state
+            for ga_idx in range(grad_accum):
+                win_xs_cpu: list[torch.Tensor] = []
+                win_ys_cpu: list[torch.Tensor] = []
                 for _ in range(tbptt_windows):
                     xb_cpu, yb_cpu = next(stream)
                     last_xb, last_yb = xb_cpu, yb_cpu
                     recent_batches.append((xb_cpu.detach().cpu(), yb_cpu.detach().cpu()))
                     if len(recent_batches) > 8:
                         recent_batches.pop(0)
-                    xb = xb_cpu.to(device=device, non_blocking=is_cuda)
-                    yb = yb_cpu.to(device=device, non_blocking=is_cuda)
-                    if is_cuda and compile_mode == "reduce-overhead" and callable(mark_cg):
-                        mark_cg()
-                    if use_bf16:
-                        with torch.amp.autocast(device.type, dtype=torch.bfloat16):
+                    win_xs_cpu.append(xb_cpu)
+                    win_ys_cpu.append(yb_cpu)
+
+                cg_res = (
+                    cg_runner.run_microstep(
+                        win_xs_cpu,
+                        win_ys_cpu,
+                        subject_state,
+                        allow_capture=(ga_idx == 0),
+                    )
+                    if cg_runner.can_run
+                    else None
+                )
+                if cg_res is not None:
+                    loss_val, subject_state = cg_res
+                    accum_loss += loss_val / grad_accum
+                else:
+                    unroll_losses: list[torch.Tensor] = []
+                    cur_st = subject_state
+                    for xb_cpu, yb_cpu in zip(win_xs_cpu, win_ys_cpu, strict=True):
+                        xb = xb_cpu.to(device=device, non_blocking=is_cuda)
+                        yb = yb_cpu.to(device=device, non_blocking=is_cuda)
+                        if is_cuda and compile_mode == "reduce-overhead" and callable(mark_cg):
+                            mark_cg()
+                        if use_bf16:
+                            with torch.amp.autocast(device.type, dtype=torch.bfloat16):
+                                _, w_loss, cur_st = train_model(xb, state=cur_st, labels=yb)
+                        else:
                             _, w_loss, cur_st = train_model(xb, state=cur_st, labels=yb)
-                    else:
-                        _, w_loss, cur_st = train_model(xb, state=cur_st, labels=yb)
-                    assert w_loss is not None
-                    unroll_losses.append(w_loss)
-                loss_chain = torch.stack(unroll_losses).mean()
-                (loss_chain / grad_accum).backward()
-                accum_loss += float(loss_chain.item()) / grad_accum
-                assert cur_st is not None
-                subject_state = cur_st.detach()
+                        assert w_loss is not None
+                        unroll_losses.append(w_loss)
+                    loss_chain = torch.stack(unroll_losses).mean()
+                    (loss_chain / grad_accum).backward()
+                    accum_loss += float(loss_chain.item()) / grad_accum
+                    assert cur_st is not None
+                    subject_state = cur_st.detach()
             if aux_every > 0 and args.aux_weight > 0.0 and (opt_step + 1) % aux_every == 0:
                 aux_loss, last_aux_meta = _compute_stage_c_aux_loss(
                     raw_model, aux_rng, seq_bytes=min(128, seq_bytes)
@@ -1142,6 +1382,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                         lr_ratio=lr_ratio,
                     )
                     if proposal.get("action", "no_grow") != "no_grow":
+                        cg_runner.invalidate()
                         old_handles = raw_model.snapshot_param_handles()
                         adapt_xb, adapt_yb = last_xb, last_yb
                         adapt_batches = list(recent_batches) or [(adapt_xb, adapt_yb)]
@@ -1227,6 +1468,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                             )
                             params = raw_model.count_parameters()
                             train_model = _maybe_compile(raw_model, compile_mode)
+                            cg_runner.invalidate(new_model=raw_model)
 
                 recycle_every = int(getattr(args, "recycle_every", 2000))
                 if (
@@ -1236,6 +1478,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                     and opt_step % recycle_every == 0
                 ):
                     growth_controller.refresh_policy(policy_path)
+                    cg_runner.invalidate()
                     old_handles = raw_model.snapshot_param_handles()
                     recycled_model, r_receipt = growth_controller.run_shadow_recycle_cycle(
                         raw_model,
@@ -1256,6 +1499,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                         )
                         params = raw_model.count_parameters()
                         train_model = _maybe_compile(raw_model, compile_mode)
+                        cg_runner.invalidate(new_model=raw_model)
 
                 sample_prompt = "今天我们一起"
                 last_sample_cont, _ = raw_model.generate_utf8(
@@ -1343,6 +1587,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                         "status": "running",
                         "device": device.type,
                         "compile": compile_mode,
+                        "cuda_graph": cg_runner.is_captured,
                         "preset": args.preset,
                         "dtype": args.dtype,
                         "batch_size": batch_size,
@@ -1401,6 +1646,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
         "status": "completed",
         "device": device.type,
         "compile": compile_mode,
+        "cuda_graph": cg_runner.is_captured,
         "preset": args.preset,
         "params": params,
         "pid": os.getpid(),
@@ -1440,6 +1686,7 @@ def main() -> int:
     ap.add_argument("--preset", default="native_byte_mid", choices=sorted(NATIVE_PRESETS))
     ap.add_argument("--device", default="cpu", choices=("auto", "cpu", "cuda"))
     ap.add_argument("--compile", default="none", choices=("none", "default", "reduce-overhead"))
+    ap.add_argument("--cuda-graph", action="store_true")
     ap.add_argument("--max-hours", type=float, default=24.0)
     ap.add_argument("--max-steps", type=int, default=0)
     ap.add_argument("--threads", type=int, default=6)

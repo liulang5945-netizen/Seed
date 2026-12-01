@@ -343,6 +343,36 @@ class NativeSubjectState:
             wb_cache=self.wb_cache.detach() if self.wb_cache is not None else None,
         )
 
+    def clone(self) -> NativeSubjectState:
+        return NativeSubjectState(
+            h_states=[t.detach().clone() for t in self.h_states],
+            unit_z=[t.detach().clone() for t in self.unit_z],
+            unit_a=[t.detach().clone() for t in self.unit_a],
+            fast_memories=[t.detach().clone() for t in self.fast_memories],
+            residual_h=[t.detach().clone() for t in self.residual_h],
+            residual_z=[t.detach().clone() for t in self.residual_z],
+            residual_a=[t.detach().clone() for t in self.residual_a],
+            wb_cache=self.wb_cache.clone() if self.wb_cache is not None else None,
+        )
+
+    def copy_from_(self, other: NativeSubjectState) -> None:
+        for dst, src in zip(self.h_states, other.h_states, strict=True):
+            dst.copy_(src.detach())
+        for dst, src in zip(self.unit_z, other.unit_z, strict=True):
+            dst.copy_(src.detach())
+        for dst, src in zip(self.unit_a, other.unit_a, strict=True):
+            dst.copy_(src.detach())
+        for dst, src in zip(self.fast_memories, other.fast_memories, strict=True):
+            dst.copy_(src.detach())
+        for dst, src in zip(self.residual_h, other.residual_h, strict=True):
+            dst.copy_(src.detach())
+        for dst, src in zip(self.residual_z, other.residual_z, strict=True):
+            dst.copy_(src.detach())
+        for dst, src in zip(self.residual_a, other.residual_a, strict=True):
+            dst.copy_(src.detach())
+        if self.wb_cache is not None and other.wb_cache is not None:
+            self.wb_cache.copy_from_(other.wb_cache)
+
     def to_dict(self) -> dict[str, Any]:
         """Serialize state to plain CPU tensors safe for `torch.load(..., weights_only=True)`."""
         out: dict[str, Any] = {
@@ -2424,7 +2454,12 @@ class TaijiNativeCognitiveBackbone(nn.Module):
             A = torch.stack([_pad_last(a, max_u) for a in a_cur], dim=0)
 
             ALIVE = torch.stack([_pad_last(c["alive"], max_u) for c in caches], dim=0).unsqueeze(1)
-            all_alive = uniform_u and all(bool(c["alive"].all()) for c in caches)
+            all_alive = (
+                dev.type != "cuda"
+                and not torch.compiler.is_compiling()
+                and uniform_u
+                and all(bool(c["alive"].all()) for c in caches)
+            )
             C_BIAS = torch.stack([_pad_last(c["c_bias"], max_u) for c in caches], dim=0).unsqueeze(
                 1
             )

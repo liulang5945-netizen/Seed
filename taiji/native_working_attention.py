@@ -36,6 +36,18 @@ class WorkingBufferCache:
             alive=self.alive.detach(),
         )
 
+    def clone(self) -> WorkingBufferCache:
+        return WorkingBufferCache(
+            k_raw=self.k_raw.detach().clone(),
+            v=self.v.detach().clone(),
+            alive=self.alive.detach().clone(),
+        )
+
+    def copy_from_(self, other: WorkingBufferCache) -> None:
+        self.k_raw.copy_(other.k_raw.detach())
+        self.v.copy_(other.v.detach())
+        self.alive.copy_(other.alive.detach())
+
     def to_dict(self) -> dict[str, torch.Tensor]:
         return {
             "k_raw": self.k_raw.detach().cpu().clone(),
