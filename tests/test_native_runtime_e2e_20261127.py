@@ -98,7 +98,11 @@ def test_native_runtime_e2e_rollout_value_action_growth_and_persistence(tmp_path
     save_growth_policy(
         policy_path,
         NativeGrowthPolicy(
-            auto_grow_enabled=True, delta_units=8, min_gain=0.0, max_retention_drop=1.0
+            auto_grow_enabled=True,
+            delta_units=8,
+            min_gain=0.0,
+            max_retention_drop=1.0,
+            patience_evals=2,
         ),
     )
     opt = torch.optim.AdamW(rt.backbone.parameters(), lr=1e-3)

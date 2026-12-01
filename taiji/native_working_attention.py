@@ -132,34 +132,35 @@ class WorkingBufferPatchAttention(nn.Module):
     ) -> tuple[torch.Tensor, WorkingBufferCache]:
         """Attend causally within sliding window `W` and same episode (`patch_has_eos` resets)."""
         bsz, n_p, d_dim = x.shape
-        dt = x.dtype
         dev = x.device
 
+        q_raw = self.q_proj(x)  # (B, P, D)
+        k_cur_raw = self.k_proj(x)  # (B, P, D)
+        v_cur = self.v_proj(x)  # (B, P, D)
+        work_dt = q_raw.dtype
+
         if cache is None:
-            cache = self.init_cache(bsz, dev, dt)
+            cache = self.init_cache(bsz, dev, work_dt)
 
         keep_prev = max(0, self.window_size - 1)
         if int(cache.k_raw.shape[1]) > keep_prev:
             prev_k = (
-                cache.k_raw[:, -keep_prev:, :].to(dtype=dt)
+                cache.k_raw[:, -keep_prev:, :].to(dtype=work_dt)
                 if keep_prev > 0
-                else cache.k_raw[:, :0, :].to(dtype=dt)
+                else cache.k_raw[:, :0, :].to(dtype=work_dt)
             )
             prev_v = (
-                cache.v[:, -keep_prev:, :].to(dtype=dt)
+                cache.v[:, -keep_prev:, :].to(dtype=work_dt)
                 if keep_prev > 0
-                else cache.v[:, :0, :].to(dtype=dt)
+                else cache.v[:, :0, :].to(dtype=work_dt)
             )
             prev_alive = cache.alive[:, -keep_prev:] if keep_prev > 0 else cache.alive[:, :0]
         else:
-            prev_k = cache.k_raw.to(dtype=dt)
-            prev_v = cache.v.to(dtype=dt)
+            prev_k = cache.k_raw.to(dtype=work_dt)
+            prev_v = cache.v.to(dtype=work_dt)
             prev_alive = cache.alive
 
         l_prev = int(prev_k.shape[1])
-        q_raw = self.q_proj(x)  # (B, P, D)
-        k_cur_raw = self.k_proj(x)  # (B, P, D)
-        v_cur = self.v_proj(x)  # (B, P, D)
 
         k_all_raw = torch.cat([prev_k, k_cur_raw], dim=1) if l_prev > 0 else k_cur_raw
         v_all = torch.cat([prev_v, v_cur], dim=1) if l_prev > 0 else v_cur
@@ -171,7 +172,7 @@ class WorkingBufferPatchAttention(nn.Module):
 
         if self.head_dim >= 2:
             pos_all = torch.arange(l_total, device=dev)
-            cos_all, sin_all = self._rope_cos_sin(pos_all, dt)
+            cos_all, sin_all = self._rope_cos_sin(pos_all, work_dt)
             k_heads = _apply_rope(k_heads, cos_all, sin_all)
             q_heads = _apply_rope(q_heads, cos_all[:, :, l_prev:, :], sin_all[:, :, l_prev:, :])
 
@@ -198,12 +199,13 @@ class WorkingBufferPatchAttention(nn.Module):
 
         full_mask = valid_pos.unsqueeze(0) & same_doc  # (B, P, L_total)
         scale = 1.0 / math.sqrt(self.head_dim)
-        scores = torch.einsum("bhpd,bhkd->bhpk", q_heads.float(), k_heads.float()) * scale
+        scores = torch.matmul(q_heads.float(), k_heads.float().transpose(-2, -1)) * scale
         scores = scores.masked_fill(~full_mask.unsqueeze(1), -torch.inf)
-        attn = torch.softmax(scores, dim=-1).to(dtype=dt)
-        ctx = torch.einsum("bhpk,bhkd->bhpd", attn, v_heads)
+        attn = torch.softmax(scores, dim=-1).to(dtype=work_dt)
+        ctx = torch.matmul(attn, v_heads)
         merged = ctx.transpose(1, 2).contiguous().view(bsz, n_p, d_dim)
-        out = self.o_proj(merged) * torch.tanh(self.out_gate).to(dtype=dt)
+        o_raw = self.o_proj(merged)
+        out = o_raw * torch.tanh(self.out_gate).to(dtype=o_raw.dtype)
 
         # Update rolling cache (keep up to W - 1 latest keys & whether they survived to window end without subsequent EOS)
         end_eos = eos_prefix[:, -1:]  # (B, 1)
@@ -221,6 +223,6 @@ class WorkingBufferPatchAttention(nn.Module):
                 alive=all_alive_end[:, -keep_prev:],
             )
         else:
-            next_cache = self.init_cache(bsz, dev, dt)
+            next_cache = self.init_cache(bsz, dev, work_dt)
 
         return out, next_cache

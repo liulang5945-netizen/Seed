@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import torch
 
@@ -937,7 +937,7 @@ def test_v4_operators_hierarchy_eos_isolation_working_attn_delta_fp1_and_streami
             off_t = torch.tensor([(len(tail_buf) - 1) % p_sz], dtype=torch.long)
             logits_step, _ = model._decode_streaming_step(patch_buf[-1], z_ctx, f_ctx, off_t)
             full_in = torch.tensor([tail_buf], dtype=torch.long)
-            logits_full, _, _ = model(full_in, state=st_init, p_allowed=0.0)
+            logits_full, _, _ = model(full_in, state=st_init, p_allowed=1.0)
             assert float((logits_step[0, 0] - logits_full[0, -1]).abs().max().item()) < 1e-4
             run_st, z_ctx, f_ctx = model._advance_streaming_byte(
                 sb, run_st, z_ctx, f_ctx, patch_buf, patch_bytes, tail_buf
@@ -947,10 +947,10 @@ def test_v4_operators_hierarchy_eos_isolation_working_attn_delta_fp1_and_streami
         e_rem = model.encoder.compress_patches(torch.cat(patch_buf, dim=1), byte_ids=pb_rem)
         eos_rem = torch.tensor([[EOS_BYTE in patch_bytes]], dtype=torch.bool)
         _, final_stream_st, _ = model._advance_patches(
-            e_rem, run_st, patch_has_eos=eos_rem, p_allowed=0.0
+            e_rem, run_st, patch_has_eos=eos_rem, p_allowed=1.0
         )
         _, _, final_full_st = model(
-            torch.tensor([tail_buf], dtype=torch.long), state=st_init, p_allowed=0.0
+            torch.tensor([tail_buf], dtype=torch.long), state=st_init, p_allowed=1.0
         )
         for hs, hf in zip(final_stream_st.h_states, final_full_st.h_states, strict=True):
             assert float((hs - hf).abs().max().item()) < 1e-5
@@ -976,3 +976,520 @@ def test_v4_operators_hierarchy_eos_isolation_working_attn_delta_fp1_and_streami
     assert q_rec["recycled_total"] >= 2
     assert compacted_m.topology_summary()["group_units"][0] == 64
     assert compacted_m.topology_summary()["group_units"][2] <= 68
+
+
+def test_fused_stage_tick_autograd_matches_reference_all_modes() -> None:
+    from taiji.native_cognitive_backbone import EOS_BYTE
+
+    torch.manual_seed(20261130)
+    configs = [
+        (
+            "fast_p1_eos_tightrad",
+            NativeBackboneConfig(
+                d_model=64,
+                byte_emb_dim=16,
+                patch_size=4,
+                n_stages=2,
+                n_groups=6,
+                group_units=16,
+                rec_rank=8,
+                unit_gate_rank=4,
+                psi_rank=4,
+                fast_key_dim=8,
+                fast_val_dim=8,
+                fast_radius=0.5,
+                use_fast_memory=True,
+            ),
+            1.0,
+            True,
+        ),
+        (
+            "fast_p0",
+            NativeBackboneConfig(
+                d_model=64,
+                byte_emb_dim=16,
+                patch_size=4,
+                n_stages=2,
+                n_groups=6,
+                group_units=16,
+                rec_rank=8,
+                unit_gate_rank=4,
+                psi_rank=4,
+                fast_key_dim=8,
+                fast_val_dim=8,
+                fast_radius=4.0,
+                use_fast_memory=True,
+            ),
+            0.0,
+            False,
+        ),
+        (
+            "no_fast",
+            NativeBackboneConfig(
+                d_model=64,
+                byte_emb_dim=16,
+                patch_size=4,
+                n_stages=2,
+                n_groups=6,
+                group_units=16,
+                rec_rank=8,
+                unit_gate_rank=4,
+                psi_rank=4,
+                use_fast_memory=False,
+            ),
+            1.0,
+            False,
+        ),
+    ]
+
+    for name, cfg, p_allowed, mutate_and_eos in configs:
+        model = TaijiNativeCognitiveBackbone(cfg)
+        if mutate_and_eos:
+            model.grow_stateful_units_svd_neutral_(group_idx=1, budget=4, seed=7)
+            model.set_dormant_(0, [0, 1])
+            model.retire_(2, [0])
+            model.recycle_retired_(2)
+        model.train()
+
+        x = torch.randint(0, 256, (2, 24))
+        y = torch.randint(0, 256, (2, 24))
+        if mutate_and_eos:
+            x[0, 9] = EOS_BYTE
+            x[1, 16] = EOS_BYTE
+
+        def _total_obj(
+            l_val: torch.Tensor | None, st_val: object, _m: TaijiNativeCognitiveBackbone = model
+        ) -> torch.Tensor:
+            from taiji.native_cognitive_backbone import NativeSubjectState
+
+            assert l_val is not None
+            st_typed = cast(NativeSubjectState, st_val)
+            return (
+                l_val
+                + 0.1 * sum(h.sum() for h in st_typed.h_states)
+                + 0.05 * sum(z.sum() for z in st_typed.unit_z)
+                + 0.05 * sum(a.sum() for a in st_typed.unit_a)
+                + 0.1 * sum(f.sum() for f in st_typed.fast_memories)
+            )
+
+        st_ref_in = model.init_state(2)
+        model.zero_grad(set_to_none=True)
+        logits_ref, loss_ref, st_ref_out = model(
+            x, state=st_ref_in, labels=y, p_allowed=p_allowed, use_batched_fast_path=False
+        )
+        _total_obj(loss_ref, st_ref_out).backward()
+        grads_ref = {k: p.grad.clone() for k, p in model.named_parameters() if p.grad is not None}
+
+        st_fast_in = model.init_state(2)
+        model.zero_grad(set_to_none=True)
+        logits_fast, loss_fast, st_fast_out = model(
+            x, state=st_fast_in, labels=y, p_allowed=p_allowed, use_batched_fast_path=True
+        )
+        _total_obj(loss_fast, st_fast_out).backward()
+        grads_fast = {k: p.grad.clone() for k, p in model.named_parameters() if p.grad is not None}
+
+        assert float((logits_ref - logits_fast).abs().max().item()) < 1e-5, name
+        for h_r, h_f in zip(st_ref_out.h_states, st_fast_out.h_states, strict=True):
+            assert float((h_r - h_f).abs().max().item()) < 1e-5, name
+        for z_r, z_f in zip(st_ref_out.unit_z, st_fast_out.unit_z, strict=True):
+            assert float((z_r - z_f).abs().max().item()) < 1e-5, name
+        for a_r, a_f in zip(st_ref_out.unit_a, st_fast_out.unit_a, strict=True):
+            assert float((a_r - a_f).abs().max().item()) < 1e-5, name
+        for f_r, f_f in zip(st_ref_out.fast_memories, st_fast_out.fast_memories, strict=True):
+            assert float((f_r - f_f).abs().max().item()) < 1e-5, name
+
+        assert set(grads_ref) == set(grads_fast), name
+        for key in grads_ref:
+            diff = float((grads_ref[key] - grads_fast[key]).abs().max().item())
+            rel = diff / max(1e-6, float(grads_ref[key].abs().max().item()))
+            assert diff < 1e-4 or rel < 1e-4, f"{name}:{key} diff={diff} rel={rel}"
+
+    # Verify bfloat16 autocast forward + backward stay finite
+    bf_model = TaijiNativeCognitiveBackbone(configs[0][1])
+    bf_model.train()
+    xb = torch.randint(0, 256, (2, 16))
+    yb = torch.randint(0, 256, (2, 16))
+    bf_model.zero_grad(set_to_none=True)
+    with torch.amp.autocast("cpu", dtype=torch.bfloat16):
+        logits_bf, loss_bf, _ = bf_model(xb, labels=yb, p_allowed=1.0)
+    assert logits_bf.dtype == torch.bfloat16
+    assert loss_bf is not None and torch.isfinite(loss_bf)
+    loss_bf.backward()
+    for pname, param in bf_model.named_parameters():
+        if param.grad is not None:
+            assert torch.isfinite(param.grad).all(), f"non-finite bf16 grad on {pname}"
+
+
+def test_utf8_aware_sampling_blocks_fffd_controls_and_preserves_train_mode() -> None:
+    from taiji.native_cognitive_backbone import OUT_VOCAB, _sample_legal_byte
+    from taiji.u2_operators import utf8_mask
+
+    torch.manual_seed(99)
+    # 1. Adversarial logits favoring NUL (0x00) and BEL (0x07) at boundary
+    mask_boundary = utf8_mask(0, 0, 16)
+    logits_ctrl = torch.full((OUT_VOCAB,), -5.0)
+    logits_ctrl[0x00] = 50.0
+    logits_ctrl[0x07] = 45.0
+    logits_ctrl[0xE4] = 2.0
+    for _ in range(16):
+        picked = _sample_legal_byte(
+            logits_ctrl,
+            mask_boundary,
+            remaining=0,
+            lead=0,
+            generated=[],
+            block_control_chars=True,
+        )
+        assert picked not in (0x00, 0x07)
+
+    # 2. Adversarial logits forcing U+FFFD (EF BF BD) at second continuation byte
+    mask_fffd = utf8_mask(1, 0xEF, 16)
+    logits_fffd = torch.full((OUT_VOCAB,), -5.0)
+    logits_fffd[0xBD] = 100.0
+    logits_fffd[0xBC] = 1.0
+    picked_cont = _sample_legal_byte(
+        logits_fffd,
+        mask_fffd,
+        remaining=1,
+        lead=0xEF,
+        generated=[0xEF, 0xBF],
+        block_control_chars=True,
+    )
+    assert picked_cont != 0xBD
+
+    # 3. generate_utf8 restores training mode and emits valid UTF-8 without U+FFFD or control bytes
+    model = TaijiNativeCognitiveBackbone(NATIVE_PRESETS["native_byte_tiny"])
+    model.train()
+    assert model.training is True
+    text, _ = model.generate_utf8("今天我们一起", max_new_bytes=32)
+    assert model.training is True
+    assert "\ufffd" not in text
+    assert all(ord(ch) >= 32 or ch in "\n\t\r" for ch in text)
+
+
+def test_time_aligned_lr_budget_and_fffd_corpus_filter(tmp_path: Path) -> None:
+    import json
+
+    from scripts.training.n38_2_02_pretrain_native_zh import _iter_source_texts, _lr_for_budget
+
+    # Linear warmup below warmup_steps
+    assert abs(_lr_for_budget(0, 400, 10.0, 1000.0, None, 3e-4, 3e-5) - (3e-4 / 400.0)) < 1e-10
+    # At warmup boundary elapsed == warmup_end_sec -> peak max_lr
+    assert abs(_lr_for_budget(400, 400, 200.0, 1000.0, 200.0, 3e-4, 3e-5) - 3e-4) < 1e-10
+    # Halfway through post-warmup wall-clock budget -> midpoint of cosine
+    mid = _lr_for_budget(600, 400, 600.0, 1000.0, 200.0, 3e-4, 3e-5)
+    assert abs(mid - 0.5 * (3e-4 + 3e-5)) < 1e-10
+    # At end of wall-clock budget regardless of low step count -> min_lr
+    end = _lr_for_budget(1200, 400, 1000.0, 1000.0, 200.0, 3e-4, 3e-5)
+    assert abs(end - 3e-5) < 1e-10
+
+    # Corpus loader drops any document containing literal U+FFFD
+    src_file = tmp_path / "sample.jsonl"
+    rows = [
+        {"text": "这是一条包含乱码符号\ufffd的长中文文本，应该被过滤掉。"},
+        {"text": "这是一条干净完整的中文预训练语料文本，应当被保留下来。"},
+    ]
+    src_file.write_text(
+        "\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n", encoding="utf-8"
+    )
+    loaded = list(_iter_source_texts(src_file, val_split=False, loop=False)) + list(
+        _iter_source_texts(src_file, val_split=True, loop=False)
+    )
+    assert len(loaded) == 1
+    assert "\ufffd" not in loaded[0]
+    assert "干净完整" in loaded[0]
+
+
+def test_copy_loss_detach_backbone_protects_lm_head_and_trains_copy_head() -> None:
+    import numpy as np
+
+    from scripts.training.n38_2_02_pretrain_native_zh import _compute_stage_c_aux_loss
+
+    torch.manual_seed(20261201)
+    model = TaijiNativeCognitiveBackbone(NATIVE_PRESETS["native_byte_tiny"])
+    model.train()
+    model.zero_grad(set_to_none=True)
+
+    loss_copy, _ = model.compute_experience_copy_loss(
+        "根据档案记录：",
+        "暂无有效档案记录。",
+        ["档案编号：TJ79，负责人是林青。", "无关记录。"],
+        revoked_indices=[0],
+        append_eos=True,
+        copy_coverage_penalty=0.35,
+        detach_backbone=True,
+    )
+    assert torch.isfinite(loss_copy)
+    loss_copy.backward()
+
+    assert model.byte_out.weight.grad is None
+    assert cast(StatefulNeuralGroup, model.groups[0]).w_slow.weight.grad is None
+    assert model.copy_head.route_proj.weight.grad is not None
+    assert float(model.copy_head.route_proj.weight.grad.norm().item()) > 0.0
+
+    # Stage C combined aux loss still trains both copy_head and FP1 writer via loss_fp1
+    model.zero_grad(set_to_none=True)
+    aux_loss, _ = _compute_stage_c_aux_loss(model, np.random.default_rng(13), seq_bytes=64)
+    aux_loss.backward()
+    assert model.copy_head.route_proj.weight.grad is not None
+    assert cast(StatefulNeuralGroup, model.groups[0]).fast_k.weight.grad is not None
+
+
+def test_val_bytes_strict_utf8_doc_boundaries_and_control_char_filter(tmp_path: Path) -> None:
+    import json
+
+    from scripts.training.n38_2_02_pretrain_native_zh import (
+        _bucket_id,
+        _ensure_val_bytes,
+        _extract_text,
+        _iter_source_texts,
+    )
+    from taiji.native_cognitive_backbone import EOS_BYTE
+
+    msg_obj = {
+        "messages": [
+            {"role": "user", "content": "请总结春天。"},
+            {"role": "assistant", "content": "春风拂面，万物复苏。"},
+        ]
+    }
+    extracted = _extract_text(msg_obj)
+    assert "<|" not in extracted
+    assert "用户：请总结春天。" in extracted and "助手：春风拂面" in extracted
+
+    src_a = tmp_path / "a.jsonl"
+    src_b = tmp_path / "b.jsonl"
+    rows_a: list[str] = [
+        json.dumps(
+            {"text": "包含控制字符的脏文本\x07\x00应当在读取时被直接跳过。"}, ensure_ascii=False
+        ),
+        json.dumps({"text": "包含替代符\ufffd的脏文本也应当在读取时被跳过。"}, ensure_ascii=False),
+    ]
+    rows_b: list[str] = []
+    for idx in range(250):
+        rows_a.append(
+            json.dumps(
+                {"text": f"来源甲完整中文条目{idx:03d}：春风十里不如你，汉字编码边界保持完好。"},
+                ensure_ascii=False,
+            )
+        )
+        rows_b.append(
+            json.dumps(
+                {
+                    "messages": [
+                        {"role": "user", "content": f"条目{idx:03d}请解释。"},
+                        {"role": "assistant", "content": "回答完整且不含特殊标记与乱码字符。"},
+                    ]
+                },
+                ensure_ascii=False,
+            )
+        )
+    src_a.write_text("\n".join(rows_a) + "\n", encoding="utf-8")
+    src_b.write_text("\n".join(rows_b) + "\n", encoding="utf-8")
+
+    # Sanity check val split docs exist
+    assert any(980 <= _bucket_id(_extract_text(json.loads(r))) < 990 for r in rows_a[2:])
+    assert any(980 <= _bucket_id(_extract_text(json.loads(r))) < 990 for r in rows_b)
+
+    all_loaded_a = list(_iter_source_texts(src_a, val_split=False, loop=False)) + list(
+        _iter_source_texts(src_a, val_split=True, loop=False)
+    )
+    assert all("\x07" not in t and "\x00" not in t and "\ufffd" not in t for t in all_loaded_a)
+
+    val_bin = tmp_path / "val_clean.bin"
+    # Odd max_bytes (1021) exercises non-aligned capacity edge case without splitting multi-byte chars
+    arr = _ensure_val_bytes(val_bin, max_bytes=1021, source_specs=[(src_a, 0.5), (src_b, 0.5)])
+    assert 0 < len(arr) <= 1021
+    docs: list[bytes] = []
+    cur: list[int] = []
+    for val in arr.tolist():
+        if val == EOS_BYTE:
+            docs.append(bytes(cur))
+            cur = []
+        elif val < 256:
+            cur.append(int(val))
+    assert cur == []  # No trailing incomplete doc without EOS_BYTE
+    assert len(docs) >= 2
+    for doc_bytes in docs:
+        decoded = doc_bytes.decode("utf-8")  # Strict decode (raises if any char was truncated!)
+        assert "\ufffd" not in decoded and "<|" not in decoded
+
+
+def test_selective_plasticity_freezes_v4_backbone_and_preserves_zero_retention_drop() -> None:
+    torch.manual_seed(2026113001)
+    model = TaijiNativeCognitiveBackbone(NATIVE_PRESETS["native_byte_tiny"])
+    model.mark_all_mature_()
+    grp0 = cast(StatefulNeuralGroup, model.groups[0])
+    old_n = grp0.n_units
+    model.grow_stateful_units_svd_neutral_(group_idx=0, budget=4, seed=5)
+
+    assert model.working_attn is not None
+    snap = {
+        "enc": model.encoder.conv1.weight.detach().clone(),
+        "wa": model.working_attn.q_proj.weight.detach().clone(),
+        "ffn": cast(torch.nn.Linear, model.stage_ffn_gates[0]).weight.detach().clone(),
+        "dec": model.dec_down.weight.detach().clone(),
+        "head": model.byte_out.weight.detach().clone(),
+        "fk": grp0.fast_k.weight.detach().clone(),
+        "old_r": grp0.unit_r[:old_n].detach().clone(),
+    }
+    new_r_before = grp0.unit_r[old_n:].detach().clone()
+
+    opt = torch.optim.AdamW(model.parameters(), lr=5e-3, weight_decay=0.0)
+    x = torch.randint(0, 256, (2, 24))
+    y = torch.randint(0, 256, (2, 24))
+    model.train()
+    for _ in range(3):
+        opt.zero_grad(set_to_none=True)
+        _, loss, _ = model(x, labels=y)
+        assert loss is not None
+        loss.backward()
+        stats = model.apply_selective_plasticity_grad_mask(
+            freeze_mature_slow=True, freeze_backbone=True
+        )
+        assert stats["masked_backbone_tensors"] > 0
+        opt.step()
+
+    assert torch.equal(model.encoder.conv1.weight, snap["enc"])
+    assert torch.equal(model.working_attn.q_proj.weight, snap["wa"])
+    assert torch.equal(cast(torch.nn.Linear, model.stage_ffn_gates[0]).weight, snap["ffn"])
+    assert torch.equal(model.dec_down.weight, snap["dec"])
+    assert torch.equal(model.byte_out.weight, snap["head"])
+    assert torch.equal(grp0.fast_k.weight, snap["fk"])
+    assert torch.equal(grp0.unit_r[:old_n], snap["old_r"])
+    assert float((grp0.unit_r[old_n:] - new_r_before).norm().item()) > 0.0
+
+
+def test_growth_receipt_audit_fields_and_rejected_proposal_budget_refund() -> None:
+    torch.manual_seed(2026113002)
+    model = TaijiNativeCognitiveBackbone(NATIVE_PRESETS["native_byte_tiny"])
+
+    ctrl = NativeGrowthController(
+        NativeGrowthPolicy(
+            auto_grow_enabled=True,
+            delta_units=8,
+            patience_evals=5,
+            cooldown_evals=0,
+            max_growth_events=1,
+            min_gain=0.01,
+            max_retention_drop=0.02,
+        ),
+        error_threshold=0.25,
+        min_delta=0.005,
+    )
+
+    # 3-eval transient jitter does not trigger with default patience=5
+    for st, vl in [(1, 1.50), (2, 1.49), (3, 1.498)]:
+        assert ctrl.propose_action(model, vl, step=st)["action"] == "no_grow"
+    # True 5-eval plateau triggers with full triggering window attached
+    assert ctrl.propose_action(model, 1.497, step=4)["action"] == "no_grow"
+    prop_bad = ctrl.propose_action(model, 1.496, step=5)
+    assert prop_bad["action"] == "grow_stateful_units_svd"
+    assert prop_bad["step"] == 5
+    assert prop_bad["recent_val_losses"] == [1.5, 1.49, 1.498, 1.497, 1.496]
+
+    x = torch.randint(0, 256, (1, 16))
+    # Rejection must refund growth_events budget and persist full audit fields
+    _, rec_bad = ctrl.run_shadow_growth_cycle(
+        model,
+        prop_bad,
+        adapt_fn=lambda _m: None,
+        eval_old_fn=lambda m: 1.0 if m.count_parameters() == model.count_parameters() else 0.90,
+        eval_new_fn=lambda m: 1.0 if m.count_parameters() == model.count_parameters() else 0.95,
+        sample_input=x,
+        seed=1,
+    )
+    assert rec_bad["accepted"] is False
+    assert rec_bad["step"] == 5
+    assert rec_bad["proposal_reason"] == "pressure_plateau"
+    assert rec_bad["recent_val_losses"] == [1.5, 1.49, 1.498, 1.497, 1.496]
+    assert rec_bad["old_before"] == 1.0 and rec_bad["old_after"] == 0.9
+    assert rec_bad["new_before"] == 1.0 and rec_bad["new_after"] == 0.95
+    assert ctrl.pressure.growth_events == 0  # Refunded on rejection
+
+    # Subsequent plateau proposal can still trigger and be accepted within max_growth_events=1
+    prop_ok: dict[str, object] = {"action": "no_grow"}
+    for idx, vl in enumerate([1.45, 1.449, 1.448, 1.447, 1.446], start=6):
+        prop_ok = ctrl.propose_action(model, vl, step=idx)
+    assert prop_ok["action"] == "grow_stateful_units_svd"
+    grown, rec_ok = ctrl.run_shadow_growth_cycle(
+        model,
+        cast(dict, prop_ok),
+        adapt_fn=lambda _m: None,
+        eval_old_fn=lambda _m: 1.0,
+        eval_new_fn=lambda m: 1.1 if m.count_parameters() > model.count_parameters() else 1.0,
+        sample_input=x,
+        seed=2,
+    )
+    assert rec_ok["accepted"] is True
+    assert ctrl.pressure.growth_events == 1
+    assert grown.count_parameters() > model.count_parameters()
+
+
+def test_utf8_generation_no_tail_ascii_squeeze_and_no_midchar_rep_corrupt(monkeypatch: Any) -> None:
+    from taiji.native_cognitive_backbone import EOS_BYTE, OUT_VOCAB, _sample_legal_byte
+    from taiji.u2_operators import utf8_mask
+
+    # 1. Repetition penalty must never perturb multi-byte UTF-8 continuation bytes
+    mask_cont = utf8_mask(1, 0xE7, 16)
+    logits_cont = torch.full((OUT_VOCAB,), -10.0)
+    logits_cont[0x84] = 4.0  # completes "的" (E7 9A 84)
+    logits_cont[0x85] = 3.0  # wrong adjacent byte that should not win via rep penalty
+    picked = _sample_legal_byte(
+        logits_cont,
+        mask_cont,
+        temperature=0.01,
+        remaining=1,
+        lead=0xE7,
+        generated=[0xE7, 0x9A, 0x84, 0xE7, 0x9A],
+        repetition_penalty=2.5,
+    )
+    assert picked == 0x84
+
+    # 2. Tail budget < 3 must stop cleanly instead of squeezing ASCII when next char is multi-byte
+    model = TaijiNativeCognitiveBackbone(NATIVE_PRESETS["native_byte_tiny"])
+    model.eval()
+    target_bytes = [0xE7, 0x9A, 0x84]  # "的"
+
+    def _make_fake_decode(tail_ascii: int | None = None):
+        step_idx = [0]
+
+        def _fake_decode(
+            a_step: torch.Tensor,
+            z_ctx: torch.Tensor,
+            f_ctx: torch.Tensor | None,
+            offset_t: torch.Tensor,
+        ) -> tuple[torch.Tensor, torch.Tensor]:
+            i = step_idx[0]
+            step_idx[0] += 1
+            logits = torch.full((1, 1, OUT_VOCAB), -50.0, dtype=a_step.dtype)
+            if i == 3 and tail_ascii is not None:
+                logits[0, 0, tail_ascii] = 50.0
+                logits[0, 0, 0xE7] = 10.0
+            else:
+                logits[0, 0, target_bytes[i % 3]] = 50.0
+                logits[0, 0, ord("1")] = 5.0
+                logits[0, 0, EOS_BYTE] = -20.0
+            h_out = torch.zeros((1, 1, model.cfg.d_model), dtype=a_step.dtype)
+            return logits, h_out
+
+        return _fake_decode
+
+    monkeypatch.setattr(model, "_decode_streaming_step", _make_fake_decode())
+    out_4, _ = model.generate_utf8("今天", max_new_bytes=4, temperature=0.01, top_k=4, top_p=1.0)
+    assert out_4 == "的"
+
+    monkeypatch.setattr(model, "_decode_streaming_step", _make_fake_decode())
+    out_5, _ = model.generate_utf8("今天", max_new_bytes=5, temperature=0.01, top_k=4, top_p=1.0)
+    assert out_5 == "的"
+
+    monkeypatch.setattr(model, "_decode_streaming_step", _make_fake_decode(tail_ascii=ord("!")))
+    out_ascii, _ = model.generate_utf8(
+        "今天", max_new_bytes=4, temperature=0.01, top_k=4, top_p=1.0
+    )
+    assert out_ascii == "的!"
+
+    monkeypatch.setattr(model, "_decode_streaming_step", _make_fake_decode())
+    out_rec, _, _ = model.generate_utf8_with_records(
+        "今天", records=["的"], max_new_bytes=4, temperature=0.01, top_k=1, top_p=1.0
+    )
+    assert out_rec == "的"

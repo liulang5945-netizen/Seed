@@ -67,40 +67,101 @@ STAGE_ID = {name: i for i, name in enumerate(UNIT_STAGES)}
 
 def smooth_unit_ball(x: torch.Tensor) -> torch.Tensor:
     """Smooth unit ball mapping B(x) = x / sqrt(1 + ||x||_2^2) (§6.2)."""
-    norm_sq = (x * x).sum(dim=-1, keepdim=True)
-    return x * torch.rsqrt(1.0 + norm_sq)
+    xf = x.float()
+    norm_sq = (xf * xf).sum(dim=-1, keepdim=True)
+    return (xf * torch.rsqrt(1.0 + norm_sq)).to(dtype=x.dtype)
 
 
 def scale_floor_norm(h: torch.Tensor) -> torch.Tensor:
     """Scale-floor normalization N(h) = h / sqrt(1 + mean(h^2)) (§5.2)."""
-    return h * torch.rsqrt(1.0 + h.pow(2).mean(dim=-1, keepdim=True))
+    hf = h.float()
+    return (hf * torch.rsqrt(1.0 + hf.pow(2).mean(dim=-1, keepdim=True))).to(dtype=h.dtype)
 
 
 def fast_read_norm(x: torch.Tensor) -> torch.Tensor:
     """Soft RMS normalization `x / sqrt(1e-4 + mean(x^2))` (exact 0 at 0, O(1) for non-zero F)."""
-    return x * torch.rsqrt(1e-4 + x.pow(2).mean(dim=-1, keepdim=True))
+    xf = x.float()
+    return (xf * torch.rsqrt(1e-4 + xf.pow(2).mean(dim=-1, keepdim=True))).to(dtype=x.dtype)
+
+
+_C0_BLOCKED_CONTROL_BYTES = tuple(list(range(0, 9)) + [11, 12] + list(range(14, 32)) + [127])
 
 
 def _sample_legal_byte(
     logits_1d: torch.Tensor,
     mask: torch.Tensor,
     *,
-    temperature: float = 0.8,
-    top_k: int = 32,
-    top_p: float = 0.9,
+    temperature: float = 0.7,
+    top_k: int = 24,
+    top_p: float = 0.85,
+    min_p: float = 0.05,
+    remaining: int = 0,
+    lead: int = 0,
+    generated: Sequence[int] | None = None,
+    cont_temp_scale: float = 0.25,
+    repetition_penalty: float = 1.15,
+    block_control_chars: bool = True,
 ) -> int:
-    """Sample one UTF-8-legal byte with top-k / nucleus truncation (always >=1 token kept)."""
-    scaled = logits_1d.float() / max(1e-4, float(temperature))
-    legal = scaled.masked_fill(~mask, -torch.inf)
+    """Sample one UTF-8-legal byte with control/FFFD guarding and continuation stabilization."""
+    eff_mask = mask.clone()
+    if block_control_chars:
+        if remaining == 0:
+            for ctrl_b in _C0_BLOCKED_CONTROL_BYTES:
+                if ctrl_b < int(eff_mask.numel()):
+                    eff_mask[ctrl_b] = False
+        elif (
+            remaining == 1
+            and lead == 0xEF
+            and generated is not None
+            and len(generated) >= 1
+            and int(generated[-1]) == 0xBF
+            and int(eff_mask.numel()) > 0xBD
+        ):
+            eff_mask[0xBD] = False
+        if not bool(eff_mask.any()):
+            eff_mask = mask
+
+    scores = logits_1d.float().clone()
+    if (
+        remaining == 0
+        and repetition_penalty > 1.0
+        and generated is not None
+        and len(generated) >= 3
+    ):
+        win = [int(b) for b in generated[-48:]]
+        w_len = len(win)
+        penalize_bytes: set[int] = set()
+        for n_ctx in range(2, min(12, w_len)):
+            suffix = win[-n_ctx:]
+            for j in range(0, w_len - n_ctx):
+                if win[j : j + n_ctx] == suffix:
+                    penalize_bytes.add(win[j + n_ctx])
+        for pb in penalize_bytes:
+            if 0 <= pb < int(scores.numel()) and bool(eff_mask[pb]):
+                if scores[pb] > 0.0:
+                    scores[pb] /= float(repetition_penalty)
+                else:
+                    scores[pb] *= float(repetition_penalty)
+
+    eff_temp = max(1e-4, float(temperature) * (float(cont_temp_scale) if remaining > 0 else 1.0))
+    scaled = scores / eff_temp
+    legal = scaled.masked_fill(~eff_mask, -torch.inf)
     sorted_vals, sorted_idx = torch.sort(legal, descending=True)
-    legal_count = max(1, int(mask.sum().item()))
-    k_limit = legal_count if top_k <= 0 else min(int(top_k), legal_count)
+    legal_count = max(1, int(eff_mask.sum().item()))
+    eff_k = int(top_k) if remaining == 0 else max(4, int(top_k) // 2)
+    k_limit = legal_count if top_k <= 0 else min(eff_k, legal_count)
     top_vals = sorted_vals[:k_limit]
     top_idx = sorted_idx[:k_limit]
     probs = torch.softmax(top_vals, dim=-1)
-    if 0.0 < float(top_p) < 1.0 and probs.numel() > 1:
+    if float(min_p) > 0.0 and probs.numel() > 1:
+        keep_mp = probs >= (float(min_p) * probs[0])
+        keep_mp[0] = True
+        probs = probs * keep_mp.to(dtype=probs.dtype)
+        probs = probs / probs.sum().clamp(min=1e-12)
+    eff_p = float(top_p) if remaining == 0 else min(float(top_p), 0.75)
+    if 0.0 < eff_p < 1.0 and probs.numel() > 1:
         cum_probs = torch.cumsum(probs, dim=-1)
-        keep = (cum_probs - probs) <= float(top_p)
+        keep = (cum_probs - probs) <= eff_p
         keep[0] = True
         probs = probs * keep.to(dtype=probs.dtype)
         probs = probs / probs.sum().clamp(min=1e-12)
@@ -733,7 +794,7 @@ class StatefulNeuralGroup(nn.Module):
         """Exact rank-1 Sherman-Morrison proximal error-correcting fast-memory step."""
         if not self.use_fast_memory or p_allowed <= 0.0:
             return f_prev
-        with torch.amp.autocast("cpu", enabled=False):
+        with torch.amp.autocast(f_prev.device.type, enabled=False):
             f_f = f_prev.float()
             h_n = scale_floor_norm(h_cur.float())
             k = smooth_unit_ball(self.fast_k(h_n))  # (B, dk)
@@ -764,7 +825,7 @@ class StatefulNeuralGroup(nn.Module):
         if not self.use_fast_memory or p_allowed <= 0.0 or int(h_seq.shape[1]) == 0:
             return f_prev
         bsz = h_seq.shape[0]
-        with torch.amp.autocast("cpu", enabled=False):
+        with torch.amp.autocast(f_prev.device.type, enabled=False):
             h_f = h_seq.float()
             k_seq = smooth_unit_ball(self.fast_k(h_f)).float()  # (B, P_seg, dk)
             v_seq = smooth_unit_ball(torch.tanh(self.fast_v(h_f))).float()  # (B, P_seg, dv)
@@ -836,7 +897,7 @@ class NativeExperienceCopyHead(nn.Module):
         utf8_legal_mask: torch.Tensor,
     ) -> Emission:
         """Compute U2 log-domain joint generate/copy emission masked to legal UTF-8 bytes."""
-        with torch.amp.autocast("cpu", enabled=False):
+        with torch.amp.autocast(ctx_vec.device.type, enabled=False):
             ctx = ctx_vec.float()
             rec_emb = self.rec_emb(record_bytes.clamp(0, BYTE_VOCAB - 1)).float()  # (R, L, D)
             valid_f = record_valid.float().unsqueeze(-1)
@@ -880,6 +941,951 @@ class NativeExperienceCopyHead(nn.Module):
         self, cursor: CursorState, indices: Sequence[int]
     ) -> tuple[CursorState, torch.Tensor]:
         return cast(tuple[CursorState, torch.Tensor], u2_revoke_records(cursor, indices))
+
+
+class _StageGroupsTickFn(torch.autograd.Function):
+    """Fused persistent-group tick rollout replacing per-tick graph/select overhead with batched dW."""
+
+    @staticmethod
+    def _scale_floor_norm_vjp(dy: torch.Tensor, y: torch.Tensor, r: torch.Tensor) -> torch.Tensor:
+        inv_d = 1.0 / float(y.shape[-1])
+        dot = (dy * y).sum(dim=-1, keepdim=True) * inv_d
+        return r * (dy - dot * y)
+
+    @staticmethod
+    def _smooth_unit_ball_vjp(dy: torch.Tensor, y: torch.Tensor, r: torch.Tensor) -> torch.Tensor:
+        dot = (dy * y).sum(dim=-1, keepdim=True)
+        return r * (dy - dot * y)
+
+    @staticmethod
+    def _batched_dw(a_pgb: torch.Tensor, dy_pgb: torch.Tensor) -> torch.Tensor:
+        n_p, n_g, bsz, k_dim = a_pgb.shape
+        n_dim = dy_pgb.shape[-1]
+        a_flat = a_pgb.permute(1, 3, 0, 2).reshape(n_g, k_dim, n_p * bsz)
+        dy_flat = dy_pgb.permute(1, 0, 2, 3).reshape(n_g, n_p * bsz, n_dim)
+        return torch.bmm(a_flat, dy_flat)
+
+    @staticmethod
+    def forward(  # type: ignore[override]
+        ctx: Any,
+        H_init: torch.Tensor,
+        Z_init: torch.Tensor,
+        A_init: torch.Tensor,
+        F_init_f: torch.Tensor,
+        E_all_p: torch.Tensor,
+        E_fq_p: torch.Tensor | None,
+        MQKV_T: torch.Tensor,
+        XDYN_ALL_T: torch.Tensor,
+        UGU_T: torch.Tensor,
+        W_out_T: torch.Tensor,
+        W_in_T: torch.Tensor,
+        PU_T: torch.Tensor,
+        P_T: torch.Tensor,
+        C_BIAS: torch.Tensor,
+        ELL_BIAS: torch.Tensor,
+        ETA: torch.Tensor,
+        B_ad: torch.Tensor,
+        ALIVE: torch.Tensor,
+        keep_mask_p: torch.Tensor | None,
+        FQ_h_T: torch.Tensor | None,
+        FRO_T: torch.Tensor | None,
+        FR_GAIN: torch.Tensor | None,
+        FWRITE_ALL_T_f: torch.Tensor | None,
+        FA_B_f: torch.Tensor | None,
+        FG_B_f: torch.Tensor | None,
+        FC_B_f: torch.Tensor | None,
+        split_sizes: tuple[int, ...],
+        fwrite_splits: tuple[int, ...],
+        scale: float,
+        p_allowed: float,
+        f_rad: float,
+        use_fast: bool,
+        record_prev_f: bool,
+        all_alive: bool,
+    ) -> tuple[
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+    ]:
+        n_p, n_g, bsz, total_proj = E_all_p.shape
+        d_dim = H_init.shape[-1]
+        u_dim = Z_init.shape[-1]
+        rr_dim = W_out_T.shape[-1]
+        gr_dim = UGU_T.shape[1]
+        pr_dim = PU_T.shape[1]
+        dt = E_all_p.dtype
+        state_dt = torch.float32
+        dev = H_init.device
+        gb = n_g * bsz
+        hollow_b = torch.eye(n_g, dtype=torch.bool, device=dev).unsqueeze(0) if n_g > 1 else None
+
+        H_in_all = torch.empty((n_p, n_g, bsz, d_dim), device=dev, dtype=state_dt)
+        H_out_all = torch.empty((n_p, n_g, bsz, d_dim), device=dev, dtype=state_dt)
+        Z_in_all = torch.empty((n_p, n_g, bsz, u_dim), device=dev, dtype=state_dt)
+        Z_out_all = torch.empty((n_p, n_g, bsz, u_dim), device=dev, dtype=state_dt)
+        A_in_all = torch.empty((n_p, n_g, bsz, u_dim), device=dev, dtype=state_dt)
+        X_dyn_all = torch.empty((n_p, n_g, bsz, 3 * d_dim), device=dev, dtype=dt)
+        G_lat_all = torch.empty((n_p, n_g, bsz, gr_dim), device=dev, dtype=dt)
+        Z_lat_all = torch.empty((n_p, n_g, bsz, rr_dim), device=dev, dtype=dt)
+        X_pv_all = torch.empty((n_p, n_g, bsz, pr_dim), device=dev, dtype=dt)
+        C_t_all = torch.empty((n_p, n_g, bsz, u_dim), device=dev, dtype=state_dt)
+        T_v_all = torch.empty((n_p, n_g, bsz, u_dim), device=dev, dtype=state_dt)
+        ELL_all = torch.empty((n_p, n_g, bsz, d_dim), device=dev, dtype=state_dt)
+        T_pre_all = torch.empty((n_p, n_g, bsz, d_dim), device=dev, dtype=state_dt)
+        Q_b_all = torch.empty((n_p, bsz, n_g, d_dim), device=dev, dtype=dt)
+        K_b_all = torch.empty((n_p, bsz, n_g, d_dim), device=dev, dtype=dt)
+        V_b_all = torch.empty((n_p, bsz, n_g, d_dim), device=dev, dtype=dt)
+        attn_all = torch.empty((n_p, bsz, n_g, n_g), device=dev, dtype=dt)
+        n_H_all = torch.empty((n_p, n_g, bsz, d_dim), device=dev, dtype=state_dt)
+        r_H_all = torch.empty((n_p, n_g, bsz, 1), device=dev, dtype=state_dt)
+
+        dk_dim = F_init_f.shape[2]
+        dv_dim = F_init_f.shape[3]
+        f_prev_out = (
+            torch.empty((bsz, n_p, dk_dim, dv_dim), device=dev, dtype=torch.float32)
+            if (record_prev_f and use_fast)
+            else F_init_f.new_empty((0,))
+        )
+
+        if use_fast:
+            F_in_all: torch.Tensor | None = torch.empty(
+                (n_p, n_g, bsz, dk_dim, dv_dim), device=dev, dtype=torch.float32
+            )
+            q_f_all: torch.Tensor | None = torch.empty(
+                (n_p, n_g, bsz, dk_dim), device=dev, dtype=dt
+            )
+            r_qf_all: torch.Tensor | None = torch.empty((n_p, n_g, bsz, 1), device=dev, dtype=dt)
+            v_f_all: torch.Tensor | None = torch.empty(
+                (n_p, n_g, bsz, dv_dim), device=dev, dtype=dt
+            )
+            r_norm_all: torch.Tensor | None = torch.empty(
+                (n_p, n_g, bsz, d_dim), device=dev, dtype=dt
+            )
+            r_rn_all: torch.Tensor | None = torch.empty((n_p, n_g, bsz, 1), device=dev, dtype=dt)
+        else:
+            F_in_all = None
+            q_f_all = None
+            r_qf_all = None
+            v_f_all = None
+            r_norm_all = None
+            r_rn_all = None
+
+        do_write = bool(use_fast and p_allowed > 0.0)
+        if do_write:
+            H_n_f_all: torch.Tensor | None = torch.empty(
+                (n_p, n_g, bsz, d_dim), device=dev, dtype=torch.float32
+            )
+            r_Hnf_all: torch.Tensor | None = torch.empty(
+                (n_p, n_g, bsz, 1), device=dev, dtype=torch.float32
+            )
+            K_f_all: torch.Tensor | None = torch.empty(
+                (n_p, n_g, bsz, dk_dim), device=dev, dtype=torch.float32
+            )
+            r_Kf_all: torch.Tensor | None = torch.empty(
+                (n_p, n_g, bsz, 1), device=dev, dtype=torch.float32
+            )
+            T_vr_all: torch.Tensor | None = torch.empty(
+                (n_p, n_g, bsz, dv_dim), device=dev, dtype=torch.float32
+            )
+            V_f_all: torch.Tensor | None = torch.empty(
+                (n_p, n_g, bsz, dv_dim), device=dev, dtype=torch.float32
+            )
+            r_Vf_all: torch.Tensor | None = torch.empty(
+                (n_p, n_g, bsz, 1), device=dev, dtype=torch.float32
+            )
+            ALPHA_all: torch.Tensor | None = torch.empty(
+                (n_p, n_g, bsz, dk_dim), device=dev, dtype=torch.float32
+            )
+            BETA_all: torch.Tensor | None = torch.empty(
+                (n_p, n_g, bsz, 1), device=dev, dtype=torch.float32
+            )
+            CHI_all: torch.Tensor | None = torch.empty(
+                (n_p, n_g, bsz, 1), device=dev, dtype=torch.float32
+            )
+            ERR_all: torch.Tensor | None = torch.empty(
+                (n_p, n_g, bsz, dv_dim), device=dev, dtype=torch.float32
+            )
+            OMEGA_all: torch.Tensor | None = torch.empty(
+                (n_p, n_g, bsz, 1), device=dev, dtype=torch.float32
+            )
+            denom_all: torch.Tensor | None = torch.empty(
+                (n_p, n_g, bsz, 1), device=dev, dtype=torch.float32
+            )
+            F_bar_all: torch.Tensor | None = torch.empty(
+                (n_p, n_g, bsz, dk_dim, dv_dim), device=dev, dtype=torch.float32
+            )
+            F_norm_all: torch.Tensor | None = torch.empty(
+                (n_p, n_g, bsz, 1, 1), device=dev, dtype=torch.float32
+            )
+            F_out_all: torch.Tensor | None = torch.empty(
+                (n_p, n_g, bsz, dk_dim, dv_dim), device=dev, dtype=torch.float32
+            )
+        else:
+            H_n_f_all = None
+            r_Hnf_all = None
+            K_f_all = None
+            r_Kf_all = None
+            T_vr_all = None
+            V_f_all = None
+            r_Vf_all = None
+            ALPHA_all = None
+            BETA_all = None
+            CHI_all = None
+            ERR_all = None
+            OMEGA_all = None
+            denom_all = None
+            F_bar_all = None
+            F_norm_all = None
+            F_out_all = None
+
+        E_all_list = E_all_p.unbind(0)
+        E_fq_list = E_fq_p.unbind(0) if (use_fast and E_fq_p is not None) else None
+        keep_list = keep_mask_p.unbind(0) if keep_mask_p is not None else None
+
+        H = H_init.float()
+        Z = Z_init.float()
+        A = A_init.float()
+        F_mem_f = F_init_f
+        C_BIAS_f = C_BIAS.float()
+        ELL_BIAS_f = ELL_BIAS.float()
+        ETA_f = ETA.float()
+        B_ad_f = B_ad.float()
+        ALIVE_f = ALIVE.float()
+        inv_d = 1.0 / float(d_dim)
+
+        for p_idx in range(n_p):
+            if record_prev_f and use_fast:
+                f_prev_out[:, p_idx] = F_mem_f.mean(dim=0)
+            if keep_list is not None:
+                keep_b = keep_list[p_idx].view(1, bsz, 1)
+                keep_f = keep_b.to(dtype=state_dt)
+                H = H * keep_f
+                Z = Z * keep_f
+                A = A * keep_f
+                if use_fast:
+                    F_mem_f = F_mem_f * keep_b.unsqueeze(-1).to(dtype=state_dt)
+
+            H_in_all[p_idx] = H
+            Z_in_all[p_idx] = Z
+            A_in_all[p_idx] = A
+
+            H_dt = H.to(dtype=dt)
+            Q, K, V = torch.bmm(H_dt, MQKV_T).split(d_dim, dim=-1)
+            Q_b = Q.transpose(0, 1)
+            K_b = K.transpose(0, 1)
+            V_b = V.transpose(0, 1)
+            scores_b = torch.bmm(Q_b, K_b.transpose(1, 2)) * scale
+            if hollow_b is not None:
+                scores_b = scores_b.masked_fill(hollow_b, -torch.inf)
+            attn_b = torch.softmax(scores_b.float(), dim=-1).to(dtype=dt)
+            M = torch.bmm(attn_b, V_b).transpose(0, 1)
+            Q_b_all[p_idx] = Q_b
+            K_b_all[p_idx] = K_b
+            V_b_all[p_idx] = V_b
+            attn_all[p_idx] = attn_b
+
+            r_H = torch.rsqrt(1.0 + (H * H).mean(dim=-1, keepdim=True))
+            n_H = H * r_H
+            n_H_dt = n_H.to(dtype=dt)
+            r_H_all[p_idx] = r_H
+            n_H_all[p_idx] = n_H
+
+            if use_fast:
+                assert (
+                    F_in_all is not None
+                    and q_f_all is not None
+                    and r_qf_all is not None
+                    and v_f_all is not None
+                    and r_norm_all is not None
+                    and r_rn_all is not None
+                    and E_fq_list is not None
+                    and FQ_h_T is not None
+                    and FRO_T is not None
+                    and FR_GAIN is not None
+                )
+                F_in_all[p_idx] = F_mem_f
+                q_raw = torch.bmm(n_H_dt, FQ_h_T) + E_fq_list[p_idx]
+                r_qf = torch.rsqrt(1.0 + (q_raw * q_raw).sum(dim=-1, keepdim=True))
+                q_f = q_raw * r_qf
+                v_f = torch.bmm(
+                    q_f.reshape(gb, 1, dk_dim),
+                    F_mem_f.to(dtype=dt).reshape(gb, dk_dim, dv_dim),
+                ).view(n_g, bsz, dv_dim)
+                r_raw = torch.bmm(v_f, FRO_T)
+                r_rn = torch.rsqrt(1e-4 + (r_raw * r_raw).mean(dim=-1, keepdim=True))
+                r_norm = r_raw * r_rn
+                R_f = r_norm * FR_GAIN
+                q_f_all[p_idx] = q_f
+                r_qf_all[p_idx] = r_qf
+                v_f_all[p_idx] = v_f
+                r_norm_all[p_idx] = r_norm
+                r_rn_all[p_idx] = r_rn
+            else:
+                R_f = torch.zeros((n_g, bsz, d_dim), device=dev, dtype=dt)
+
+            X_dyn = torch.cat([n_H_dt, M, R_f], dim=-1)
+            X_dyn_all[p_idx] = X_dyn
+            proj_sum = torch.bmm(X_dyn, XDYN_ALL_T) + E_all_list[p_idx]
+            G_lat, X_r, X_pv, X_ws, X_ep = proj_sum.split(split_sizes, dim=-1)
+            G_lat_all[p_idx] = G_lat
+            X_pv_all[p_idx] = X_pv
+
+            C_t = 0.999 * torch.sigmoid(C_BIAS_f + torch.bmm(G_lat, UGU_T).float())
+            Z_alive = Z if all_alive else (Z * ALIVE_f)
+            Z_lat = torch.bmm(Z_alive.to(dtype=dt), W_out_T)
+            V_rec = torch.bmm(Z_lat, W_in_T)
+            V_in = X_r.float() + V_rec.float() - B_ad_f * A
+            T_v = torch.tanh(V_in)
+            Z = C_t * Z + (1.0 - C_t) * T_v
+            A = (1.0 - ETA_f) * A + ETA_f * Z
+            if not all_alive:
+                Z = Z * ALIVE_f
+                A = A * ALIVE_f
+            C_t_all[p_idx] = C_t
+            Z_lat_all[p_idx] = Z_lat
+            T_v_all[p_idx] = T_v
+            Z_out_all[p_idx] = Z
+
+            PSI_out = torch.bmm(X_pv, PU_T)
+            UNIT_out = torch.bmm(Z.to(dtype=dt), P_T)
+            PRE = X_ws.float() + PSI_out.float() + UNIT_out.float()
+            T_pre = torch.tanh(PRE)
+            ELL = torch.sigmoid(ELL_BIAS_f + X_ep.float())
+            H = (1.0 - ELL) * H + ELL * T_pre
+            ELL_all[p_idx] = ELL
+            T_pre_all[p_idx] = T_pre
+            H_out_all[p_idx] = H
+
+            if do_write:
+                assert (
+                    H_n_f_all is not None
+                    and r_Hnf_all is not None
+                    and K_f_all is not None
+                    and r_Kf_all is not None
+                    and T_vr_all is not None
+                    and V_f_all is not None
+                    and r_Vf_all is not None
+                    and ALPHA_all is not None
+                    and BETA_all is not None
+                    and CHI_all is not None
+                    and ERR_all is not None
+                    and OMEGA_all is not None
+                    and denom_all is not None
+                    and F_bar_all is not None
+                    and F_norm_all is not None
+                    and F_out_all is not None
+                    and FWRITE_ALL_T_f is not None
+                    and FA_B_f is not None
+                    and FG_B_f is not None
+                    and FC_B_f is not None
+                )
+                H_f = H.float()
+                r_Hnf = torch.rsqrt(1.0 + (H_f * H_f).sum(dim=-1, keepdim=True) * inv_d)
+                H_n_f = H_f * r_Hnf
+                K_r, V_r, A_r, G_r, C_r = torch.bmm(H_n_f, FWRITE_ALL_T_f).split(
+                    fwrite_splits, dim=-1
+                )
+                r_Kf = torch.rsqrt(1.0 + (K_r * K_r).sum(dim=-1, keepdim=True))
+                K_f = K_r * r_Kf
+                T_vr = torch.tanh(V_r)
+                r_Vf = torch.rsqrt(1.0 + (T_vr * T_vr).sum(dim=-1, keepdim=True))
+                V_f = T_vr * r_Vf
+                ALPHA_f = torch.sigmoid(A_r + FA_B_f)
+                BETA_f = 4.0 * torch.sigmoid(G_r + FG_B_f)
+                CHI_f = float(p_allowed) * torch.sigmoid(C_r + FC_B_f)
+                F_bar = (1.0 - CHI_f * (1.0 - ALPHA_f)).unsqueeze(-1) * F_mem_f
+                V_pred = torch.bmm(
+                    K_f.reshape(gb, 1, dk_dim), F_bar.reshape(gb, dk_dim, dv_dim)
+                ).view(n_g, bsz, dv_dim)
+                ERR = V_f - V_pred
+                CB = CHI_f * BETA_f
+                K_sq = (K_f * K_f).sum(dim=-1, keepdim=True)
+                denom = 1.0 + CB * K_sq
+                OMEGA = CB / denom
+                delta_F = torch.bmm(
+                    K_f.reshape(gb, dk_dim, 1),
+                    (OMEGA * ERR).reshape(gb, 1, dv_dim),
+                ).view(n_g, bsz, dk_dim, dv_dim)
+                F_cand = F_bar + delta_F
+                F_norm_raw = F_cand.norm(dim=(2, 3), keepdim=True)
+                F_mem_f = F_cand * (f_rad / F_norm_raw.clamp(min=1e-12)).clamp(max=1.0)
+
+                H_n_f_all[p_idx] = H_n_f
+                r_Hnf_all[p_idx] = r_Hnf
+                K_f_all[p_idx] = K_f
+                r_Kf_all[p_idx] = r_Kf
+                T_vr_all[p_idx] = T_vr
+                V_f_all[p_idx] = V_f
+                r_Vf_all[p_idx] = r_Vf
+                ALPHA_all[p_idx] = ALPHA_f
+                BETA_all[p_idx] = BETA_f
+                CHI_all[p_idx] = CHI_f
+                ERR_all[p_idx] = ERR
+                OMEGA_all[p_idx] = OMEGA
+                denom_all[p_idx] = denom
+                F_bar_all[p_idx] = F_bar
+                F_norm_all[p_idx] = F_norm_raw
+                F_out_all[p_idx] = F_mem_f
+
+        ctx.split_sizes = split_sizes
+        ctx.fwrite_splits = fwrite_splits
+        ctx.scale = float(scale)
+        ctx.p_allowed = float(p_allowed)
+        ctx.f_rad = float(f_rad)
+        ctx.use_fast = bool(use_fast)
+        ctx.do_write = bool(do_write)
+        ctx.record_prev_f = bool(record_prev_f)
+        ctx.all_alive = bool(all_alive)
+        ctx.state_in_dtype = H_init.dtype
+        ctx.c_bias_dtype = C_BIAS.dtype
+        ctx.ell_bias_dtype = ELL_BIAS.dtype
+        ctx.save_for_backward(
+            MQKV_T,
+            XDYN_ALL_T,
+            UGU_T,
+            W_out_T,
+            W_in_T,
+            PU_T,
+            P_T,
+            ETA,
+            B_ad,
+            ALIVE,
+            keep_mask_p,
+            FQ_h_T,
+            FRO_T,
+            FR_GAIN,
+            FWRITE_ALL_T_f,
+            H_in_all,
+            H_out_all,
+            Z_in_all,
+            Z_out_all,
+            A_in_all,
+            X_dyn_all,
+            G_lat_all,
+            Z_lat_all,
+            X_pv_all,
+            C_t_all,
+            T_v_all,
+            ELL_all,
+            T_pre_all,
+            Q_b_all,
+            K_b_all,
+            V_b_all,
+            attn_all,
+            n_H_all,
+            r_H_all,
+            F_in_all,
+            q_f_all,
+            r_qf_all,
+            v_f_all,
+            r_norm_all,
+            r_rn_all,
+            H_n_f_all,
+            r_Hnf_all,
+            K_f_all,
+            r_Kf_all,
+            T_vr_all,
+            V_f_all,
+            r_Vf_all,
+            ALPHA_all,
+            BETA_all,
+            CHI_all,
+            ERR_all,
+            OMEGA_all,
+            denom_all,
+            F_bar_all,
+            F_norm_all,
+            F_out_all,
+        )
+        H_stack = H_out_all.permute(1, 2, 0, 3).contiguous().to(dtype=dt)
+        return H_stack, H, Z, A, F_mem_f, f_prev_out
+
+    @staticmethod
+    def backward(  # type: ignore[override]
+        ctx: Any,
+        g_H_stack: torch.Tensor | None,
+        g_H_final: torch.Tensor | None,
+        g_Z_final: torch.Tensor | None,
+        g_A_final: torch.Tensor | None,
+        g_F_final: torch.Tensor | None,
+        g_f_prev: torch.Tensor | None,
+    ) -> tuple[Any, ...]:
+        (
+            MQKV_T,
+            XDYN_ALL_T,
+            UGU_T,
+            W_out_T,
+            W_in_T,
+            PU_T,
+            P_T,
+            ETA,
+            B_ad,
+            ALIVE,
+            keep_mask_p,
+            FQ_h_T,
+            FRO_T,
+            FR_GAIN,
+            FWRITE_ALL_T_f,
+            H_in_all,
+            H_out_all,
+            Z_in_all,
+            Z_out_all,
+            A_in_all,
+            X_dyn_all,
+            G_lat_all,
+            Z_lat_all,
+            X_pv_all,
+            C_t_all,
+            T_v_all,
+            ELL_all,
+            T_pre_all,
+            Q_b_all,
+            K_b_all,
+            V_b_all,
+            attn_all,
+            n_H_all,
+            r_H_all,
+            F_in_all,
+            q_f_all,
+            r_qf_all,
+            v_f_all,
+            r_norm_all,
+            r_rn_all,
+            H_n_f_all,
+            r_Hnf_all,
+            K_f_all,
+            r_Kf_all,
+            T_vr_all,
+            V_f_all,
+            r_Vf_all,
+            ALPHA_all,
+            BETA_all,
+            CHI_all,
+            ERR_all,
+            OMEGA_all,
+            denom_all,
+            F_bar_all,
+            F_norm_all,
+            F_out_all,
+        ) = ctx.saved_tensors
+
+        scale: float = ctx.scale
+        p_allowed: float = ctx.p_allowed
+        f_rad: float = ctx.f_rad
+        use_fast: bool = ctx.use_fast
+        do_write: bool = ctx.do_write
+        record_prev_f: bool = ctx.record_prev_f
+        all_alive: bool = ctx.all_alive
+
+        n_p, n_g, bsz, d_dim = H_in_all.shape
+        u_dim = Z_in_all.shape[-1]
+        rr_dim = W_out_T.shape[-1]
+        total_proj = XDYN_ALL_T.shape[-1]
+        dt = MQKV_T.dtype
+        state_in_dtype: torch.dtype = ctx.state_in_dtype
+        c_bias_dtype: torch.dtype = ctx.c_bias_dtype
+        ell_bias_dtype: torch.dtype = ctx.ell_bias_dtype
+        dev = H_in_all.device
+        gb = n_g * bsz
+        dk_dim = F_in_all.shape[3] if F_in_all is not None else 0
+        dv_dim = F_in_all.shape[4] if F_in_all is not None else 0
+        ETA_f = ETA.float()
+        B_ad_f = B_ad.float()
+        ALIVE_f = ALIVE.float()
+
+        # Pre-transpose weights once outside the reverse loop
+        MQKV_T_t = MQKV_T.transpose(1, 2).contiguous()
+        XDYN_ALL_T_t = XDYN_ALL_T.transpose(1, 2).contiguous()
+        UGU_T_t = UGU_T.transpose(1, 2).contiguous()
+        W_out_T_t = W_out_T.transpose(1, 2).contiguous()
+        W_in_T_t = W_in_T.transpose(1, 2).contiguous()
+        PU_T_t = PU_T.transpose(1, 2).contiguous()
+        P_T_t = P_T.transpose(1, 2).contiguous()
+        FQ_h_T_t = (
+            FQ_h_T.transpose(1, 2).contiguous() if (use_fast and FQ_h_T is not None) else None
+        )
+        FRO_T_t = FRO_T.transpose(1, 2).contiguous() if (use_fast and FRO_T is not None) else None
+        FWRITE_ALL_T_f_t = (
+            FWRITE_ALL_T_f.transpose(1, 2).contiguous()
+            if (do_write and FWRITE_ALL_T_f is not None)
+            else None
+        )
+
+        # Pre-allocate gradient buffers for single wide batched dW calls
+        dQKV_all = torch.empty((n_p, n_g, bsz, 3 * d_dim), device=dev, dtype=dt)
+        dE_all_p = torch.empty((n_p, n_g, bsz, total_proj), device=dev, dtype=dt)
+        dC_pre_all = torch.empty((n_p, n_g, bsz, u_dim), device=dev, dtype=dt)
+        dZ_lat_all = torch.empty((n_p, n_g, bsz, rr_dim), device=dev, dtype=dt)
+        dV_in_all = torch.empty((n_p, n_g, bsz, u_dim), device=dev, dtype=dt)
+        dPRE_all = torch.empty((n_p, n_g, bsz, d_dim), device=dev, dtype=dt)
+        if use_fast:
+            dE_fq_p: torch.Tensor | None = torch.empty(
+                (n_p, n_g, bsz, dk_dim), device=dev, dtype=dt
+            )
+            dr_raw_all: torch.Tensor | None = torch.empty(
+                (n_p, n_g, bsz, d_dim), device=dev, dtype=dt
+            )
+            dFR_GAIN_acc: torch.Tensor | None = torch.zeros(
+                (n_g, 1, 1), device=dev, dtype=torch.float32
+            )
+        else:
+            dE_fq_p = None
+            dr_raw_all = None
+            dFR_GAIN_acc = None
+        if do_write:
+            assert FWRITE_ALL_T_f is not None
+            dfw_proj_all: torch.Tensor | None = torch.empty(
+                (n_p, n_g, bsz, FWRITE_ALL_T_f.shape[-1]), device=dev, dtype=torch.float32
+            )
+        else:
+            dfw_proj_all = None
+
+        dETA_acc = torch.zeros((n_g, 1, u_dim), device=dev, dtype=torch.float32)
+        dB_ad_acc = torch.zeros((n_g, 1, u_dim), device=dev, dtype=torch.float32)
+
+        dH = g_H_final.float().clone() if g_H_final is not None else torch.zeros_like(H_in_all[0])
+        dZ = g_Z_final.float().clone() if g_Z_final is not None else torch.zeros_like(Z_in_all[0])
+        dA = g_A_final.float().clone() if g_A_final is not None else torch.zeros_like(A_in_all[0])
+        if g_F_final is not None:
+            dF_f = g_F_final.float().clone()
+        elif use_fast:
+            dF_f = torch.zeros((n_g, bsz, dk_dim, dv_dim), device=dev, dtype=torch.float32)
+        else:
+            dF_f = torch.zeros((n_g, bsz, 0, 0), device=dev, dtype=torch.float32)
+
+        g_H_stack_p = g_H_stack.permute(2, 0, 1, 3) if g_H_stack is not None else None
+        g_f_prev_p = (
+            g_f_prev.transpose(0, 1).float()
+            if (g_f_prev is not None and g_f_prev.numel() > 0 and record_prev_f and use_fast)
+            else None
+        )
+        keep_list = keep_mask_p.unbind(0) if keep_mask_p is not None else None
+        inv_c_cap = 1.0 / 0.999
+        inv_p_allowed = (1.0 / float(p_allowed)) if do_write else 0.0
+        inv_rad_sq = 1.0 / max(1e-12, f_rad * f_rad)
+
+        for p_idx in range(n_p - 1, -1, -1):
+            # 1. Reverse Delta-FP1
+            if do_write:
+                assert (
+                    F_in_all is not None
+                    and H_n_f_all is not None
+                    and r_Hnf_all is not None
+                    and K_f_all is not None
+                    and r_Kf_all is not None
+                    and T_vr_all is not None
+                    and V_f_all is not None
+                    and r_Vf_all is not None
+                    and ALPHA_all is not None
+                    and BETA_all is not None
+                    and CHI_all is not None
+                    and ERR_all is not None
+                    and OMEGA_all is not None
+                    and denom_all is not None
+                    and F_bar_all is not None
+                    and F_norm_all is not None
+                    and F_out_all is not None
+                    and dfw_proj_all is not None
+                    and FWRITE_ALL_T_f_t is not None
+                )
+                F0_f = F_in_all[p_idx]
+                F1_f = F_out_all[p_idx]
+                F_norm_raw = F_norm_all[p_idx]
+                active = F_norm_raw > f_rad
+                if dev.type == "cuda" or torch.compiler.is_compiling() or bool(active.any()):
+                    s_proj = f_rad / F_norm_raw.clamp(min=1e-12)
+                    dot_F = (dF_f * F1_f).sum(dim=(2, 3), keepdim=True) * inv_rad_sq
+                    dF_active = s_proj * (dF_f - dot_F * F1_f)
+                    dF_cand = torch.where(active, dF_active, dF_f)
+                else:
+                    dF_cand = dF_f
+
+                K_f = K_f_all[p_idx]
+                V_f = V_f_all[p_idx]
+                ALPHA_f = ALPHA_all[p_idx]
+                BETA_f = BETA_all[p_idx]
+                CHI_f = CHI_all[p_idx]
+                ERR = ERR_all[p_idx]
+                OMEGA = OMEGA_all[p_idx]
+                denom = denom_all[p_idx]
+                F_bar = F_bar_all[p_idx]
+                U_err = OMEGA * ERR
+
+                dK_f = torch.bmm(
+                    dF_cand.reshape(gb, dk_dim, dv_dim), U_err.reshape(gb, dv_dim, 1)
+                ).view(n_g, bsz, dk_dim)
+                dU_err = torch.bmm(
+                    K_f.reshape(gb, 1, dk_dim), dF_cand.reshape(gb, dk_dim, dv_dim)
+                ).view(n_g, bsz, dv_dim)
+                dOMEGA = (dU_err * ERR).sum(dim=-1, keepdim=True)
+                dERR = dU_err * OMEGA
+
+                dCB = dOMEGA / (denom * denom)
+                dK_sq = -dOMEGA * (OMEGA * OMEGA)
+                dK_f = dK_f + 2.0 * dK_sq * K_f
+                dCHI_f = dCB * BETA_f
+                dBETA_f = dCB * CHI_f
+
+                dV_f = dERR
+                dV_pred = -dERR
+                dK_f = dK_f + torch.bmm(
+                    dV_pred.reshape(gb, 1, dv_dim),
+                    F_bar.reshape(gb, dk_dim, dv_dim).transpose(1, 2),
+                ).view(n_g, bsz, dk_dim)
+                dF_bar = dF_cand + torch.bmm(
+                    K_f.reshape(gb, dk_dim, 1), dV_pred.reshape(gb, 1, dv_dim)
+                ).view(n_g, bsz, dk_dim, dv_dim)
+
+                decay = 1.0 - CHI_f * (1.0 - ALPHA_f)
+                dF_f = dF_bar * decay.unsqueeze(-1)
+                ddecay = (dF_bar * F0_f).sum(dim=-1)
+                dALPHA_f = ddecay * CHI_f
+                dCHI_f = dCHI_f - (ddecay * (1.0 - ALPHA_f)).sum(dim=-1, keepdim=True)
+
+                dK_r = _StageGroupsTickFn._smooth_unit_ball_vjp(dK_f, K_f, r_Kf_all[p_idx])
+                T_vr = T_vr_all[p_idx]
+                dT_vr = _StageGroupsTickFn._smooth_unit_ball_vjp(dV_f, V_f, r_Vf_all[p_idx])
+                dV_r = dT_vr * (1.0 - T_vr * T_vr)
+                dA_r = dALPHA_f * ALPHA_f * (1.0 - ALPHA_f)
+                dG_r = dBETA_f * BETA_f * (1.0 - 0.25 * BETA_f)
+                dC_r = dCHI_f * CHI_f * (1.0 - CHI_f * inv_p_allowed)
+
+                dfw_proj = torch.cat([dK_r, dV_r, dA_r, dG_r, dC_r], dim=-1)
+                dfw_proj_all[p_idx] = dfw_proj
+                dH_n_f = torch.bmm(dfw_proj, FWRITE_ALL_T_f_t)
+                dH_write = _StageGroupsTickFn._scale_floor_norm_vjp(
+                    dH_n_f, H_n_f_all[p_idx], r_Hnf_all[p_idx]
+                )
+                dH = dH + dH_write
+
+            # 2. Add H_stack upstream grad
+            if g_H_stack_p is not None:
+                dH = dH + g_H_stack_p[p_idx].float()
+
+            # 3. Reverse group state update
+            H0 = H_in_all[p_idx]
+            ELL = ELL_all[p_idx]
+            T_pre = T_pre_all[p_idx]
+            dH0 = dH * (1.0 - ELL)
+            dT_pre = dH * ELL
+            dELL = dH * (T_pre - H0)
+            dX_ep = dELL * ELL * (1.0 - ELL)
+            dPRE = dT_pre * (1.0 - T_pre * T_pre)
+            dPRE_dt = dPRE.to(dtype=dt)
+            dPRE_all[p_idx] = dPRE_dt
+            dX_ws_dt = dPRE_dt
+            dX_pv = torch.bmm(dPRE_dt, PU_T_t)
+            dZ1 = dZ + torch.bmm(dPRE_dt, P_T_t).float()
+
+            # 4. Reverse unit recurrence
+            if not all_alive:
+                dZ1 = dZ1 * ALIVE_f
+                dA1 = dA * ALIVE_f
+            else:
+                dA1 = dA
+            Z0 = Z_in_all[p_idx]
+            Z1 = Z_out_all[p_idx]
+            A0 = A_in_all[p_idx]
+            C_t = C_t_all[p_idx]
+            T_v = T_v_all[p_idx]
+
+            dZ1 = dZ1 + dA1 * ETA_f
+            dA0 = dA1 * (1.0 - ETA_f)
+            dETA_acc += (dA1 * (Z1 - A0)).sum(dim=1, keepdim=True)
+
+            dZ0 = dZ1 * C_t
+            dT_v = dZ1 * (1.0 - C_t)
+            dV_in = dT_v * (1.0 - T_v * T_v)
+            dV_in_dt = dV_in.to(dtype=dt)
+            dV_in_all[p_idx] = dV_in_dt
+            dX_r_dt = dV_in_dt
+            dA0 = dA0 - dV_in * B_ad_f
+            dB_ad_acc -= (dV_in * A0).sum(dim=1, keepdim=True)
+
+            dC_t = dZ1 * (Z0 - T_v)
+            dC_pre = dC_t * C_t * (1.0 - C_t * inv_c_cap)
+            dC_pre_dt = dC_pre.to(dtype=dt)
+            dC_pre_all[p_idx] = dC_pre_dt
+            dG_lat = torch.bmm(dC_pre_dt, UGU_T_t)
+
+            dZ_lat = torch.bmm(dV_in_dt, W_in_T_t)
+            dZ_lat_all[p_idx] = dZ_lat
+            dZ_alive = torch.bmm(dZ_lat, W_out_T_t).float()
+            dZ0 = dZ0 + (dZ_alive if all_alive else (dZ_alive * ALIVE_f))
+
+            # 5. Reverse main projections
+            dproj = torch.cat([dG_lat, dX_r_dt, dX_pv, dX_ws_dt, dX_ep.to(dtype=dt)], dim=-1)
+            dE_all_p[p_idx] = dproj
+            dX_dyn = torch.bmm(dproj, XDYN_ALL_T_t)
+            dn_H, dM, dR_f = dX_dyn.split(d_dim, dim=-1)
+
+            # 6. Reverse fast memory read
+            if use_fast:
+                assert (
+                    F_in_all is not None
+                    and q_f_all is not None
+                    and r_qf_all is not None
+                    and v_f_all is not None
+                    and r_norm_all is not None
+                    and r_rn_all is not None
+                    and dE_fq_p is not None
+                    and dr_raw_all is not None
+                    and dFR_GAIN_acc is not None
+                    and FR_GAIN is not None
+                    and FRO_T_t is not None
+                    and FQ_h_T_t is not None
+                )
+                r_norm = r_norm_all[p_idx]
+                dFR_GAIN_acc += (dR_f.float() * r_norm.float()).sum(dim=(1, 2), keepdim=True)
+                dr_norm = dR_f * FR_GAIN
+                dr_raw = _StageGroupsTickFn._scale_floor_norm_vjp(dr_norm, r_norm, r_rn_all[p_idx])
+                dr_raw_all[p_idx] = dr_raw
+                dv_f = torch.bmm(dr_raw, FRO_T_t)
+                q_f = q_f_all[p_idx]
+                F0_dt = F_in_all[p_idx].to(dtype=dt)
+                dq_f = torch.bmm(
+                    dv_f.reshape(gb, 1, dv_dim), F0_dt.reshape(gb, dk_dim, dv_dim).transpose(1, 2)
+                ).view(n_g, bsz, dk_dim)
+                dF0_read_f = (
+                    torch.bmm(q_f.reshape(gb, dk_dim, 1), dv_f.reshape(gb, 1, dv_dim))
+                    .view(n_g, bsz, dk_dim, dv_dim)
+                    .float()
+                )
+                dF_f = dF_f + dF0_read_f
+                dq_raw = _StageGroupsTickFn._smooth_unit_ball_vjp(dq_f, q_f, r_qf_all[p_idx])
+                dE_fq_p[p_idx] = dq_raw
+                dn_H_f = dn_H.float() + torch.bmm(dq_raw, FQ_h_T_t).float()
+            else:
+                dn_H_f = dn_H.float()
+
+            # 7. Reverse scale_floor_norm(H0)
+            dH0 = dH0 + _StageGroupsTickFn._scale_floor_norm_vjp(
+                dn_H_f, n_H_all[p_idx], r_H_all[p_idx]
+            )
+
+            # 8. Reverse hollow cross-group messaging
+            Q_b = Q_b_all[p_idx]
+            K_b = K_b_all[p_idx]
+            V_b = V_b_all[p_idx]
+            attn_b = attn_all[p_idx]
+            dM_b = dM.transpose(0, 1)
+            dattn_b = torch.bmm(dM_b, V_b.transpose(1, 2))
+            dV_b = torch.bmm(attn_b.transpose(1, 2), dM_b)
+            dot_a = (dattn_b * attn_b).sum(dim=-1, keepdim=True)
+            dscores_b = attn_b * (dattn_b - dot_a) * scale
+            dQ_b = torch.bmm(dscores_b, K_b)
+            dK_b = torch.bmm(dscores_b.transpose(1, 2), Q_b)
+            dQKV = torch.cat(
+                [dQ_b.transpose(0, 1), dK_b.transpose(0, 1), dV_b.transpose(0, 1)], dim=-1
+            )
+            dQKV_all[p_idx] = dQKV
+            dH0 = dH0 + torch.bmm(dQKV, MQKV_T_t).float()
+
+            # 9. Reverse EOS reset mask
+            if keep_list is not None:
+                keep_b = keep_list[p_idx].view(1, bsz, 1)
+                keep_f = keep_b.to(dtype=torch.float32)
+                dH0 = dH0 * keep_f
+                dZ0 = dZ0 * keep_f
+                dA0 = dA0 * keep_f
+                if use_fast:
+                    dF_f = dF_f * keep_b.unsqueeze(-1).to(dtype=torch.float32)
+
+            # 10. Add f_prev gradient (recorded before EOS mask in forward)
+            if g_f_prev_p is not None:
+                dF_f = dF_f + (g_f_prev_p[p_idx] / float(n_g)).unsqueeze(0)
+
+            dH, dZ, dA = dH0, dZ0, dA0
+
+        # Batch parameter weight gradients across K = P * B in single wide bmm kernels
+        dMQKV_T = _StageGroupsTickFn._batched_dw(H_in_all.to(dtype=dt), dQKV_all)
+        dXDYN_ALL_T = _StageGroupsTickFn._batched_dw(X_dyn_all, dE_all_p)
+        dUGU_T = _StageGroupsTickFn._batched_dw(G_lat_all, dC_pre_all)
+        Z_alive_all = (Z_in_all if all_alive else (Z_in_all * ALIVE_f.unsqueeze(0))).to(dtype=dt)
+        dW_out_T = _StageGroupsTickFn._batched_dw(Z_alive_all, dZ_lat_all)
+        dW_in_T = _StageGroupsTickFn._batched_dw(Z_lat_all, dV_in_all)
+        dPU_T = _StageGroupsTickFn._batched_dw(X_pv_all, dPRE_all)
+        dP_T = _StageGroupsTickFn._batched_dw(Z_out_all.to(dtype=dt), dPRE_all)
+        dC_BIAS = dC_pre_all.float().sum(dim=(0, 2)).unsqueeze(1).to(dtype=c_bias_dtype)
+        dELL_BIAS = (
+            dE_all_p[..., -d_dim:]
+            .float()
+            .sum(dim=(0, 2, 3))
+            .view(n_g, 1, 1)
+            .to(dtype=ell_bias_dtype)
+        )
+        dETA = dETA_acc.to(dtype=ETA.dtype)
+        dB_ad = dB_ad_acc.to(dtype=B_ad.dtype)
+
+        if use_fast:
+            assert dE_fq_p is not None and dr_raw_all is not None and v_f_all is not None
+            dFQ_h_T: torch.Tensor | None = _StageGroupsTickFn._batched_dw(
+                n_H_all.to(dtype=dt), dE_fq_p
+            )
+            dFRO_T: torch.Tensor | None = _StageGroupsTickFn._batched_dw(v_f_all, dr_raw_all)
+            assert dFR_GAIN_acc is not None
+            dFR_GAIN: torch.Tensor | None = dFR_GAIN_acc.to(dtype=dt)
+        else:
+            dFQ_h_T = None
+            dFRO_T = None
+            dFR_GAIN = None
+
+        if do_write:
+            assert dfw_proj_all is not None and H_n_f_all is not None
+            dFWRITE_ALL_T_f: torch.Tensor | None = _StageGroupsTickFn._batched_dw(
+                H_n_f_all, dfw_proj_all
+            )
+            off_a = dk_dim + dv_dim
+            dFA_B_f: torch.Tensor | None = (
+                dfw_proj_all[..., off_a : off_a + dk_dim].sum(dim=(0, 2)).unsqueeze(1)
+            )
+            dFG_B_f: torch.Tensor | None = dfw_proj_all[..., -2:-1].sum(dim=(0, 2)).unsqueeze(1)
+            dFC_B_f: torch.Tensor | None = dfw_proj_all[..., -1:].sum(dim=(0, 2)).unsqueeze(1)
+        else:
+            dFWRITE_ALL_T_f = None
+            dFA_B_f = None
+            dFG_B_f = None
+            dFC_B_f = None
+
+        return (
+            dH.to(dtype=state_in_dtype),
+            dZ.to(dtype=state_in_dtype),
+            dA.to(dtype=state_in_dtype),
+            dF_f,
+            dE_all_p,
+            dE_fq_p,
+            dMQKV_T,
+            dXDYN_ALL_T,
+            dUGU_T,
+            dW_out_T,
+            dW_in_T,
+            dPU_T,
+            dP_T,
+            dC_BIAS,
+            dELL_BIAS,
+            dETA,
+            dB_ad,
+            None,
+            None,
+            dFQ_h_T,
+            dFRO_T,
+            dFR_GAIN,
+            dFWRITE_ALL_T_f,
+            dFA_B_f,
+            dFG_B_f,
+            dFC_B_f,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
 
 
 class TaijiNativeCognitiveBackbone(nn.Module):
@@ -1026,6 +2032,9 @@ class TaijiNativeCognitiveBackbone(nn.Module):
         lr: float = 3e-4,
         weight_decay: float = 0.1,
         betas: tuple[float, float] = (0.9, 0.95),
+        *,
+        foreach: bool | None = None,
+        fused: bool = False,
     ) -> torch.optim.AdamW:
         """Build decoupled AdamW keeping 1D gates/timescales/biases/embeddings at zero weight decay."""
         decay_params: list[nn.Parameter] = []
@@ -1037,13 +2046,21 @@ class TaijiNativeCognitiveBackbone(nn.Module):
                 no_decay_params.append(p)
             else:
                 decay_params.append(p)
+        on_cuda = any(p.is_cuda for p in decay_params) or any(p.is_cuda for p in no_decay_params)
+        opt_kwargs: dict[str, Any] = {
+            "lr": float(lr),
+            "betas": betas,
+        }
+        if foreach is not None:
+            opt_kwargs["foreach"] = bool(foreach)
+        if fused and on_cuda:
+            opt_kwargs["fused"] = True
         return torch.optim.AdamW(
             [
                 {"params": decay_params, "weight_decay": float(weight_decay)},
                 {"params": no_decay_params, "weight_decay": 0.0},
             ],
-            lr=float(lr),
-            betas=betas,
+            **opt_kwargs,
         )
 
     def init_state(
@@ -1131,6 +2148,172 @@ class TaijiNativeCognitiveBackbone(nn.Module):
         fd = cast(nn.Linear, self.stage_ffn_downs[stage_idx])
         return cast(torch.Tensor, u_cur + fd(F.silu(fg(u_norm)) * fu(u_norm)))
 
+    @staticmethod
+    @torch.no_grad()
+    def _run_stage_groups_nograd(
+        H: torch.Tensor,
+        Z: torch.Tensor,
+        A: torch.Tensor,
+        F_mem_f: torch.Tensor,
+        E_all_p: torch.Tensor,
+        E_fq_p: torch.Tensor | None,
+        MQKV_T: torch.Tensor,
+        XDYN_ALL_T: torch.Tensor,
+        UGU_T: torch.Tensor,
+        W_out_T: torch.Tensor,
+        W_in_T: torch.Tensor,
+        PU_T: torch.Tensor,
+        P_T: torch.Tensor,
+        C_BIAS: torch.Tensor,
+        ELL_BIAS: torch.Tensor,
+        ETA: torch.Tensor,
+        B_ad: torch.Tensor,
+        ALIVE: torch.Tensor,
+        keep_mask_p: torch.Tensor | None,
+        FQ_h_T: torch.Tensor | None,
+        FRO_T: torch.Tensor | None,
+        FR_GAIN: torch.Tensor | None,
+        FWRITE_ALL_T_f: torch.Tensor | None,
+        FA_B_f: torch.Tensor | None,
+        FG_B_f: torch.Tensor | None,
+        FC_B_f: torch.Tensor | None,
+        split_sizes: tuple[int, ...],
+        fwrite_splits: tuple[int, ...],
+        scale: float,
+        p_allowed: float,
+        f_rad: float,
+        use_fast: bool,
+        record_prev_f: bool,
+        all_alive: bool,
+    ) -> tuple[
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor | None,
+    ]:
+        n_patches, n_g, bsz, _ = E_all_p.shape
+        d_dim = H.shape[-1]
+        dt = E_all_p.dtype
+        dev = H.device
+        gb = n_g * bsz
+        dk_dim = F_mem_f.shape[2]
+        dv_dim = F_mem_f.shape[3]
+        H = H.float()
+        Z = Z.float()
+        A = A.float()
+        C_BIAS_f = C_BIAS.float()
+        ELL_BIAS_f = ELL_BIAS.float()
+        ETA_f = ETA.float()
+        B_ad_f = B_ad.float()
+        ALIVE_f = ALIVE.float()
+        hollow_b = torch.eye(n_g, dtype=torch.bool, device=dev).unsqueeze(0) if n_g > 1 else None
+        h_out_all = torch.empty((n_patches, n_g, bsz, d_dim), device=dev, dtype=torch.float32)
+        f_prev_out = (
+            torch.empty((bsz, n_patches, dk_dim, dv_dim), device=dev, dtype=torch.float32)
+            if (record_prev_f and use_fast)
+            else None
+        )
+        E_all_list = E_all_p.unbind(0)
+        E_fq_list = E_fq_p.unbind(0) if (use_fast and E_fq_p is not None) else None
+        keep_list = keep_mask_p.unbind(0) if keep_mask_p is not None else None
+        do_write = bool(use_fast and p_allowed > 0.0)
+
+        for p_idx in range(n_patches):
+            if f_prev_out is not None:
+                f_prev_out[:, p_idx] = F_mem_f.mean(dim=0)
+            if keep_list is not None:
+                keep_b = keep_list[p_idx].view(1, bsz, 1)
+                keep_f = keep_b.to(dtype=torch.float32)
+                H = H * keep_f
+                Z = Z * keep_f
+                A = A * keep_f
+                if use_fast:
+                    F_mem_f = F_mem_f * keep_b.unsqueeze(-1).to(dtype=torch.float32)
+
+            H_dt = H.to(dtype=dt)
+            Q, K, V = torch.bmm(H_dt, MQKV_T).split(d_dim, dim=-1)
+            Q_b = Q.transpose(0, 1)
+            K_b = K.transpose(0, 1)
+            V_b = V.transpose(0, 1)
+            scores_b = torch.bmm(Q_b, K_b.transpose(1, 2)) * scale
+            if hollow_b is not None:
+                scores_b = scores_b.masked_fill(hollow_b, -torch.inf)
+            attn_b = torch.softmax(scores_b.float(), dim=-1).to(dtype=dt)
+            M = torch.bmm(attn_b, V_b).transpose(0, 1)
+            n_H_dt = scale_floor_norm(H).to(dtype=dt)
+            if use_fast:
+                assert (
+                    E_fq_list is not None
+                    and FQ_h_T is not None
+                    and FRO_T is not None
+                    and FR_GAIN is not None
+                )
+                q_f = smooth_unit_ball(torch.bmm(n_H_dt, FQ_h_T) + E_fq_list[p_idx])
+                v_f = torch.bmm(
+                    q_f.reshape(gb, 1, dk_dim),
+                    F_mem_f.to(dtype=dt).reshape(gb, dk_dim, dv_dim),
+                ).view(n_g, bsz, dv_dim)
+                R_f = fast_read_norm(torch.bmm(v_f, FRO_T)) * FR_GAIN
+            else:
+                R_f = torch.zeros((n_g, bsz, d_dim), device=dev, dtype=dt)
+            X_dyn = torch.cat([n_H_dt, M, R_f], dim=-1)
+            proj_sum = torch.bmm(X_dyn, XDYN_ALL_T) + E_all_list[p_idx]
+            G_lat, X_r, X_pv, X_ws, X_ep = proj_sum.split(split_sizes, dim=-1)
+
+            C_t = 0.999 * torch.sigmoid(C_BIAS_f + torch.bmm(G_lat, UGU_T).float())
+            Z_alive = Z if all_alive else (Z * ALIVE_f)
+            Z_lat = torch.bmm(Z_alive.to(dtype=dt), W_out_T)
+            V_rec = torch.bmm(Z_lat, W_in_T)
+            V_in = X_r.float() + V_rec.float() - B_ad_f * A
+            Z = C_t * Z + (1.0 - C_t) * torch.tanh(V_in)
+            A = (1.0 - ETA_f) * A + ETA_f * Z
+            if not all_alive:
+                Z = Z * ALIVE_f
+                A = A * ALIVE_f
+
+            PSI_out = torch.bmm(X_pv, PU_T)
+            UNIT_out = torch.bmm(Z.to(dtype=dt), P_T)
+            PRE = X_ws.float() + PSI_out.float() + UNIT_out.float()
+            ELL = torch.sigmoid(ELL_BIAS_f + X_ep.float())
+            H = (1.0 - ELL) * H + ELL * torch.tanh(PRE)
+            h_out_all[p_idx] = H
+
+            if do_write:
+                assert (
+                    FWRITE_ALL_T_f is not None
+                    and FA_B_f is not None
+                    and FG_B_f is not None
+                    and FC_B_f is not None
+                )
+                H_n_f = scale_floor_norm(H.float())
+                K_r, V_r, A_r, G_r, C_r = torch.bmm(H_n_f, FWRITE_ALL_T_f).split(
+                    fwrite_splits, dim=-1
+                )
+                K_f = smooth_unit_ball(K_r)
+                V_f = smooth_unit_ball(torch.tanh(V_r))
+                ALPHA_f = torch.sigmoid(A_r + FA_B_f)
+                BETA_f = 4.0 * torch.sigmoid(G_r + FG_B_f)
+                CHI_f = float(p_allowed) * torch.sigmoid(C_r + FC_B_f)
+                F_bar = (1.0 - CHI_f * (1.0 - ALPHA_f)).unsqueeze(-1) * F_mem_f
+                V_pred = torch.bmm(
+                    K_f.reshape(gb, 1, dk_dim), F_bar.reshape(gb, dk_dim, dv_dim)
+                ).view(n_g, bsz, dv_dim)
+                ERR = V_f - V_pred
+                CB = CHI_f * BETA_f
+                K_sq = (K_f * K_f).sum(dim=-1, keepdim=True)
+                OMEGA = CB / (1.0 + CB * K_sq)
+                delta_F = torch.bmm(
+                    K_f.reshape(gb, dk_dim, 1),
+                    (OMEGA * ERR).reshape(gb, 1, dv_dim),
+                ).view(n_g, bsz, dk_dim, dv_dim)
+                F_cand = F_bar + delta_F
+                F_norm = F_cand.norm(dim=(2, 3), keepdim=True).clamp(min=1e-12)
+                F_mem_f = F_cand * (f_rad / F_norm).clamp(max=1.0)
+
+        return h_out_all.permute(1, 2, 0, 3).contiguous().to(dtype=dt), H, Z, A, F_mem_f, f_prev_out
+
     def _run_stage_groups(
         self,
         groups_slice: list[StatefulNeuralGroup],
@@ -1186,6 +2369,7 @@ class TaijiNativeCognitiveBackbone(nn.Module):
             A = torch.stack([_pad_last(a, max_u) for a in a_cur], dim=0)
 
             ALIVE = torch.stack([_pad_last(c["alive"], max_u) for c in caches], dim=0).unsqueeze(1)
+            all_alive = uniform_u and all(bool(c["alive"].all()) for c in caches)
             C_BIAS = torch.stack([_pad_last(c["c_bias"], max_u) for c in caches], dim=0).unsqueeze(
                 1
             )
@@ -1216,20 +2400,27 @@ class TaijiNativeCognitiveBackbone(nn.Module):
             # Fuse identical-input projections into single wide AVX-512 bmm kernels
             XDYN_ALL_T = torch.cat([UGI_dyn_T, R_dyn_T, PV_dyn, WS_dyn_T, EP_dyn_T], dim=-1)
             UE_ALL_T = torch.cat([UGI_e_T, R_e_T, PV_e, WS_e_T, EP_e_T], dim=-1)
-            split_sizes = [max_gr, max_u, max_pr, d_dim, d_dim]
+            split_sizes = (max_gr, max_u, max_pr, d_dim, d_dim)
 
             MQ_T = torch.stack([g.msg_q.weight.to(dtype=dt).t() for g in groups_slice], dim=0)
             MK_T = torch.stack([g.msg_k.weight.to(dtype=dt).t() for g in groups_slice], dim=0)
             MV_T = torch.stack([g.msg_v.weight.to(dtype=dt).t() for g in groups_slice], dim=0)
             MQKV_T = torch.cat([MQ_T, MK_T, MV_T], dim=-1)  # (G_s, D, 3D)
-            hollow_mask = (
-                torch.eye(n_g, dtype=torch.bool, device=dev).unsqueeze(1) if n_g > 1 else None
-            )
 
             use_fast = groups_slice[0].use_fast_memory
             dk_dim = groups_slice[0].fast_key_dim if n_g > 0 else 0
             dv_dim = groups_slice[0].fast_val_dim if n_g > 0 else 0
             F_mem_f = torch.stack([f.float() for f in f_cur], dim=0)  # (G_s, B, dk, dv)
+            FQ_h_T: torch.Tensor | None = None
+            FQ_u_T: torch.Tensor | None = None
+            FRO_T: torch.Tensor | None = None
+            FR_GAIN: torch.Tensor | None = None
+            FWRITE_ALL_T_f: torch.Tensor | None = None
+            FA_B_f: torch.Tensor | None = None
+            FG_B_f: torch.Tensor | None = None
+            FC_B_f: torch.Tensor | None = None
+            fwrite_splits: tuple[int, ...] = ()
+            f_rad = float(groups_slice[0].fast_radius) if n_g > 0 else 1.0
             if use_fast:
                 FQ_h_T = torch.stack(
                     [g.fast_q.weight[:, :d_dim].to(dtype=dt).t() for g in groups_slice], dim=0
@@ -1267,17 +2458,140 @@ class TaijiNativeCognitiveBackbone(nn.Module):
                     FWRITE_ALL_T_f = torch.cat(
                         [FK_T_f, FV_T_f, FA_W_T_f, FG_W_T_f, FC_W_T_f], dim=-1
                     )
-                    fwrite_splits = [dk_dim, dv_dim, dk_dim, 1, 1]
-                    f_rad = float(groups_slice[0].fast_radius)
+                    fwrite_splits = (dk_dim, dv_dim, dk_dim, 1, 1)
 
             u_flat = u_stage.reshape(1, bsz * n_patches, d_dim).expand(n_g, -1, -1)
-            E_all = torch.bmm(u_flat, UE_ALL_T).view(n_g, bsz, n_patches, -1)
+            E_all_p = (
+                torch.bmm(u_flat, UE_ALL_T)
+                .view(n_g, bsz, n_patches, -1)
+                .permute(2, 0, 1, 3)
+                .contiguous()
+            )
+            E_fq_p: torch.Tensor | None = None
             if use_fast:
+                assert FQ_u_T is not None
                 u_norm_flat = (
                     scale_floor_norm(u_stage).reshape(1, bsz * n_patches, d_dim).expand(n_g, -1, -1)
                 )
-                E_fq = torch.bmm(u_norm_flat, FQ_u_T).view(n_g, bsz, n_patches, -1)
+                E_fq_p = (
+                    torch.bmm(u_norm_flat, FQ_u_T)
+                    .view(n_g, bsz, n_patches, -1)
+                    .permute(2, 0, 1, 3)
+                    .contiguous()
+                )
 
+            hollow_b = (
+                torch.eye(n_g, dtype=torch.bool, device=dev).unsqueeze(0) if n_g > 1 else None
+            )
+            if patch_has_eos is None:
+                keep_mask_p = None
+            elif dev.type == "cuda" or torch.compiler.is_compiling() or bool(patch_has_eos.any()):
+                keep_mask_p = (~patch_has_eos).transpose(0, 1).contiguous()
+            else:
+                keep_mask_p = None
+            gb = n_g * bsz
+
+            if not capture_credit:
+                if torch.is_grad_enabled():
+                    (
+                        H_stack,
+                        H,
+                        Z,
+                        A,
+                        F_mem_f,
+                        f_prev_out,
+                    ) = _StageGroupsTickFn.apply(
+                        H,
+                        Z,
+                        A,
+                        F_mem_f,
+                        E_all_p,
+                        E_fq_p,
+                        MQKV_T,
+                        XDYN_ALL_T,
+                        UGU_T,
+                        W_out_T,
+                        W_in_T,
+                        PU_T,
+                        P_T,
+                        C_BIAS,
+                        ELL_BIAS,
+                        ETA,
+                        B_ad,
+                        ALIVE,
+                        keep_mask_p,
+                        FQ_h_T,
+                        FRO_T,
+                        FR_GAIN,
+                        FWRITE_ALL_T_f,
+                        FA_B_f,
+                        FG_B_f,
+                        FC_B_f,
+                        split_sizes,
+                        fwrite_splits,
+                        scale,
+                        float(p_allowed),
+                        f_rad,
+                        use_fast,
+                        record_prev_f,
+                        all_alive,
+                    )
+                    f_prev_tensor = f_prev_out if (record_prev_f and use_fast) else None
+                else:
+                    H_stack, H, Z, A, F_mem_f, f_prev_tensor = self._run_stage_groups_nograd(
+                        H,
+                        Z,
+                        A,
+                        F_mem_f,
+                        E_all_p,
+                        E_fq_p,
+                        MQKV_T,
+                        XDYN_ALL_T,
+                        UGU_T,
+                        W_out_T,
+                        W_in_T,
+                        PU_T,
+                        P_T,
+                        C_BIAS,
+                        ELL_BIAS,
+                        ETA,
+                        B_ad,
+                        ALIVE,
+                        keep_mask_p,
+                        FQ_h_T,
+                        FRO_T,
+                        FR_GAIN,
+                        FWRITE_ALL_T_f,
+                        FA_B_f,
+                        FG_B_f,
+                        FC_B_f,
+                        split_sizes,
+                        fwrite_splits,
+                        scale,
+                        float(p_allowed),
+                        f_rad,
+                        use_fast,
+                        record_prev_f,
+                        all_alive,
+                    )
+                next_h = list(H.unbind(0))
+                if uniform_u:
+                    next_z = list(Z.unbind(0))
+                    next_a = list(A.unbind(0))
+                else:
+                    next_z = [
+                        z_g[:, : g.n_units]
+                        for z_g, g in zip(Z.unbind(0), groups_slice, strict=True)
+                    ]
+                    next_a = [
+                        a_g[:, : g.n_units]
+                        for a_g, g in zip(A.unbind(0), groups_slice, strict=True)
+                    ]
+                next_f = [f_g.to(dtype=f_cur[i].dtype) for i, f_g in enumerate(F_mem_f.unbind(0))]
+                return H_stack, next_h, next_z, next_a, next_f, f_prev_tensor, None
+
+            E_all_list = E_all_p.unbind(0)
+            E_fq_list = E_fq_p.unbind(0) if (use_fast and E_fq_p is not None) else None
             h_hist: list[torch.Tensor] = []
             x_credit_list: list[torch.Tensor] = []
             pre_credit_list: list[torch.Tensor] = []
@@ -1285,30 +2599,43 @@ class TaijiNativeCognitiveBackbone(nn.Module):
             for p_idx in range(n_patches):
                 if record_prev_f and use_fast:
                     f_prev_snaps.append(F_mem_f.mean(dim=0))
-                if patch_has_eos is not None:
-                    keep_b = (~patch_has_eos[:, p_idx]).view(1, bsz, 1)
-                    H = H * keep_b.to(dtype=dt)
-                    Z = Z * keep_b.to(dtype=dt)
-                    A = A * keep_b.to(dtype=dt)
+                if keep_mask_p is not None:
+                    keep_b = keep_mask_p[p_idx].view(1, bsz, 1)
+                    keep_dt = keep_b.to(dtype=dt)
+                    H = H * keep_dt
+                    Z = Z * keep_dt
+                    A = A * keep_dt
                     if use_fast:
                         F_mem_f = F_mem_f * keep_b.unsqueeze(-1).to(dtype=torch.float32)
 
                 Q, K, V = torch.bmm(H, MQKV_T).split(d_dim, dim=-1)
-                scores = torch.einsum("gbd,kbd->gbk", Q, K) * scale
-                if hollow_mask is not None:
-                    scores = scores.masked_fill(hollow_mask, -torch.inf)
-                attn = torch.softmax(scores, dim=-1)
-                M = torch.einsum("gbk,kbd->gbd", attn, V)
+                Q_b = Q.transpose(0, 1)  # (B, G, D)
+                K_b = K.transpose(0, 1)
+                V_b = V.transpose(0, 1)
+                scores_b = torch.bmm(Q_b, K_b.transpose(1, 2)) * scale  # (B, G, G)
+                if hollow_b is not None:
+                    scores_b = scores_b.masked_fill(hollow_b, -torch.inf)
+                attn_b = torch.softmax(scores_b, dim=-1)
+                M = torch.bmm(attn_b, V_b).transpose(0, 1)  # (G, B, D)
                 n_H = scale_floor_norm(H)
                 if use_fast:
-                    q_f = smooth_unit_ball(torch.bmm(n_H, FQ_h_T) + E_fq[:, :, p_idx, :])
-                    v_f = torch.einsum("gbkv,gbk->gbv", F_mem_f.to(dtype=dt), q_f)
+                    assert (
+                        E_fq_list is not None
+                        and FQ_h_T is not None
+                        and FRO_T is not None
+                        and FR_GAIN is not None
+                    )
+                    q_f = smooth_unit_ball(torch.bmm(n_H, FQ_h_T) + E_fq_list[p_idx])
+                    v_f = torch.bmm(
+                        q_f.reshape(gb, 1, dk_dim),
+                        F_mem_f.to(dtype=dt).reshape(gb, dk_dim, dv_dim),
+                    ).view(n_g, bsz, dv_dim)
                     R_f = fast_read_norm(torch.bmm(v_f, FRO_T)) * FR_GAIN
                 else:
                     R_f = torch.zeros_like(H)
                 X_dyn = torch.cat([n_H, M, R_f], dim=-1)
 
-                proj_sum = torch.bmm(X_dyn, XDYN_ALL_T) + E_all[:, :, p_idx, :]
+                proj_sum = torch.bmm(X_dyn, XDYN_ALL_T) + E_all_list[p_idx]
                 G_lat, X_r, X_pv, X_ws, X_ep = proj_sum.split(split_sizes, dim=-1)
 
                 C_t = 0.999 * torch.sigmoid(C_BIAS + torch.bmm(G_lat, UGU_T))
@@ -1320,7 +2647,7 @@ class TaijiNativeCognitiveBackbone(nn.Module):
                 A = ((1.0 - ETA) * A + ETA * Z) * ALIVE
 
                 PSI_out = torch.bmm(X_pv, PU_T)
-                UNIT_out = torch.bmm(Z * ALIVE, P_T)
+                UNIT_out = torch.bmm(Z, P_T)
                 PRE = X_ws + PSI_out + UNIT_out
                 if capture_credit:
                     u_t_exp = u_stage[:, p_idx, :].unsqueeze(0).expand(n_g, -1, -1)
@@ -1334,7 +2661,13 @@ class TaijiNativeCognitiveBackbone(nn.Module):
                 h_hist.append(H)
 
                 if use_fast and p_allowed > 0.0:
-                    with torch.amp.autocast("cpu", enabled=False):
+                    assert (
+                        FWRITE_ALL_T_f is not None
+                        and FA_B_f is not None
+                        and FG_B_f is not None
+                        and FC_B_f is not None
+                    )
+                    with torch.amp.autocast(H.device.type, enabled=False):
                         H_n_f = scale_floor_norm(H.float())
                         K_r, V_r, A_r, G_r, C_r = torch.bmm(H_n_f, FWRITE_ALL_T_f).split(
                             fwrite_splits, dim=-1
@@ -1345,14 +2678,18 @@ class TaijiNativeCognitiveBackbone(nn.Module):
                         BETA_f = 4.0 * torch.sigmoid(G_r + FG_B_f)
                         CHI_f = float(p_allowed) * torch.sigmoid(C_r + FC_B_f)
                         F_bar = (1.0 - CHI_f * (1.0 - ALPHA_f)).unsqueeze(-1) * F_mem_f
-                        V_pred = torch.einsum("gbkv,gbk->gbv", F_bar, K_f)
+                        F_bar_b = F_bar.reshape(gb, dk_dim, dv_dim)
+                        K_f_row = K_f.reshape(gb, 1, dk_dim)
+                        V_pred = torch.bmm(K_f_row, F_bar_b).view(n_g, bsz, dv_dim)
                         ERR = V_f - V_pred
                         CB = CHI_f * BETA_f
                         K_sq = (K_f * K_f).sum(dim=-1, keepdim=True)
                         OMEGA = CB / (1.0 + CB * K_sq)
-                        F_cand = F_bar + OMEGA.unsqueeze(-1) * torch.einsum(
-                            "gbk,gbv->gbkv", K_f, ERR
-                        )
+                        delta_F = torch.bmm(
+                            K_f.reshape(gb, dk_dim, 1),
+                            (OMEGA * ERR).reshape(gb, 1, dv_dim),
+                        ).view(n_g, bsz, dk_dim, dv_dim)
+                        F_cand = F_bar + delta_F
                         F_norm = F_cand.norm(dim=(2, 3), keepdim=True).clamp(min=1e-12)
                         F_mem_f = F_cand * (f_rad / F_norm).clamp(max=1.0)
 
@@ -1490,9 +2827,9 @@ class TaijiNativeCognitiveBackbone(nn.Module):
         dt = e_patch.dtype
         dev = e_patch.device
 
-        h_all: list[torch.Tensor] = [h.to(dtype=dt) for h in state.h_states]
-        z_all: list[torch.Tensor] = [z.to(dtype=dt) for z in state.unit_z]
-        a_all: list[torch.Tensor] = [a.to(dtype=dt) for a in state.unit_a]
+        h_all: list[torch.Tensor] = [h.float() for h in state.h_states]
+        z_all: list[torch.Tensor] = [z.float() for z in state.unit_z]
+        a_all: list[torch.Tensor] = [a.float() for a in state.unit_a]
         f_all: list[torch.Tensor] = list(state.fast_memories)
         rh_cur = [h.to(dtype=dt) for h in state.residual_h]
         rz_cur = [z.to(dtype=dt) for z in state.residual_z]
@@ -1705,7 +3042,9 @@ class TaijiNativeCognitiveBackbone(nn.Module):
             return None
         return torch.stack([f.float() for f in f_slice], dim=0).mean(dim=0).unsqueeze(1)
 
-    def _prefill_streaming_rollout(self, raw: list[int], state: NativeSubjectState | None) -> tuple[
+    def _prefill_streaming_rollout(
+        self, raw: list[int], state: NativeSubjectState | None, *, p_allowed: float = 1.0
+    ) -> tuple[
         NativeSubjectState,
         torch.Tensor,
         torch.Tensor | None,
@@ -1730,7 +3069,7 @@ class TaijiNativeCognitiveBackbone(nn.Module):
             )
             p_eos, _ = self._compute_eos_masks(sub_ids, p_sz)
             z_done, run_state, _ = self._advance_patches(
-                e_done, run_state, patch_has_eos=p_eos, p_allowed=0.0
+                e_done, run_state, patch_has_eos=p_eos, p_allowed=p_allowed
             )
             z_ctx = z_done[:, -1:, :]
         else:
@@ -1756,6 +3095,8 @@ class TaijiNativeCognitiveBackbone(nn.Module):
         patch_buf: list[torch.Tensor],
         patch_bytes: list[int],
         tail_buf: list[int],
+        *,
+        p_allowed: float = 1.0,
     ) -> tuple[NativeSubjectState, torch.Tensor, torch.Tensor | None]:
         """Advance streaming buffers by 1 byte, stepping hierarchy iff a patch completes."""
         dev = self.encoder.byte_emb.weight.device
@@ -1765,7 +3106,7 @@ class TaijiNativeCognitiveBackbone(nn.Module):
             e_one = self.encoder.compress_patches(torch.cat(patch_buf, dim=1), byte_ids=pb_t)
             has_eos_one = torch.tensor([[EOS_BYTE in patch_bytes]], dtype=torch.bool, device=dev)
             z_ctx, run_state, _ = self._advance_patches(
-                e_one, run_state, patch_has_eos=has_eos_one, p_allowed=0.0
+                e_one, run_state, patch_has_eos=has_eos_one, p_allowed=p_allowed
             )
             f_ctx = self._last_stage_fast_mean(run_state)
             patch_buf.clear()
@@ -1811,52 +3152,81 @@ class TaijiNativeCognitiveBackbone(nn.Module):
         prompt: str,
         max_new_bytes: int = 64,
         state: NativeSubjectState | None = None,
-        temperature: float = 0.8,
-        top_k: int = 32,
-        top_p: float = 0.9,
+        temperature: float = 0.7,
+        top_k: int = 24,
+        top_p: float = 0.85,
+        p_allowed: float = 1.0,
+        *,
+        min_p: float = 0.05,
+        cont_temp_scale: float = 0.25,
+        repetition_penalty: float = 1.15,
+        block_control_chars: bool = True,
     ) -> tuple[str, NativeSubjectState]:
         """Autoregressively generate strictly valid UTF-8 bytes in O(1)/byte streaming mode."""
+        was_training = self.training
         self.eval()
-        dev = self.encoder.byte_emb.weight.device
-        raw = list(prompt.encode("utf-8"))
-        if not raw:
-            raw = [BOS_BYTE]
-        raw = raw[-self.cfg.max_seq_bytes :]
+        try:
+            dev = self.encoder.byte_emb.weight.device
+            raw = list(prompt.encode("utf-8"))
+            if not raw:
+                raw = [BOS_BYTE]
+            raw = raw[-self.cfg.max_seq_bytes :]
 
-        run_state, z_ctx, f_ctx, patch_buf, patch_bytes, tail_buf = self._prefill_streaming_rollout(
-            raw, state
-        )
-        p_sz = self.cfg.patch_size
-        generated: list[int] = []
-        remaining, lead = 0, 0
-        for step in range(max_new_bytes):
-            budget = max_new_bytes - step
-            mask = utf8_mask(remaining, lead, budget, device=dev)
-            offset_t = torch.tensor([(len(tail_buf) - 1) % p_sz], dtype=torch.long, device=dev)
-            logits_step, _ = self._decode_streaming_step(patch_buf[-1], z_ctx, f_ctx, offset_t)
-            sym = _sample_legal_byte(
-                logits_step[0, 0, :],
-                mask,
-                temperature=temperature,
-                top_k=top_k,
-                top_p=top_p,
+            run_state, z_ctx, f_ctx, patch_buf, patch_bytes, tail_buf = (
+                self._prefill_streaming_rollout(raw, state, p_allowed=p_allowed)
             )
-            if sym == EOS_BYTE:
-                break
-            generated.append(sym)
-            remaining, lead = advance_utf8(remaining, lead, sym)
-            run_state, z_ctx, f_ctx = self._advance_streaming_byte(
-                sym, run_state, z_ctx, f_ctx, patch_buf, patch_bytes, tail_buf
-            )
+            p_sz = self.cfg.patch_size
+            generated: list[int] = []
+            remaining, lead = 0, 0
+            for step in range(max_new_bytes):
+                budget = max_new_bytes - step
+                mask_budget = max(4, budget) if remaining == 0 else budget
+                mask = utf8_mask(remaining, lead, mask_budget, device=dev)
+                offset_t = torch.tensor([(len(tail_buf) - 1) % p_sz], dtype=torch.long, device=dev)
+                logits_step, _ = self._decode_streaming_step(patch_buf[-1], z_ctx, f_ctx, offset_t)
+                sym = _sample_legal_byte(
+                    logits_step[0, 0, :],
+                    mask,
+                    temperature=temperature,
+                    top_k=top_k,
+                    top_p=top_p,
+                    min_p=min_p,
+                    remaining=remaining,
+                    lead=lead,
+                    generated=generated,
+                    cont_temp_scale=cont_temp_scale,
+                    repetition_penalty=repetition_penalty,
+                    block_control_chars=block_control_chars,
+                )
+                if sym == EOS_BYTE:
+                    break
+                next_rem, next_lead = advance_utf8(remaining, lead, sym)
+                if remaining == 0 and (1 + next_rem) > budget:
+                    break
+                generated.append(sym)
+                remaining, lead = next_rem, next_lead
+                run_state, z_ctx, f_ctx = self._advance_streaming_byte(
+                    sym,
+                    run_state,
+                    z_ctx,
+                    f_ctx,
+                    patch_buf,
+                    patch_bytes,
+                    tail_buf,
+                    p_allowed=p_allowed,
+                )
 
-        pb_rem = torch.tensor([patch_bytes], dtype=torch.long, device=dev)
-        e_rem = self.encoder.compress_patches(torch.cat(patch_buf, dim=1), byte_ids=pb_rem)
-        eos_rem = torch.tensor([[EOS_BYTE in patch_bytes]], dtype=torch.bool, device=dev)
-        _, final_state, _ = self._advance_patches(
-            e_rem, run_state, patch_has_eos=eos_rem, p_allowed=0.0
-        )
-        text = bytes(generated).decode("utf-8")
-        return text, final_state
+            pb_rem = torch.tensor([patch_bytes], dtype=torch.long, device=dev)
+            e_rem = self.encoder.compress_patches(torch.cat(patch_buf, dim=1), byte_ids=pb_rem)
+            eos_rem = torch.tensor([[EOS_BYTE in patch_bytes]], dtype=torch.bool, device=dev)
+            _, final_state, _ = self._advance_patches(
+                e_rem, run_state, patch_has_eos=eos_rem, p_allowed=p_allowed
+            )
+            text = bytes(generated).decode("utf-8")
+            return text, final_state
+        finally:
+            if was_training:
+                self.train()
 
     @torch.no_grad()
     def generate_utf8_with_records(
@@ -1869,92 +3239,118 @@ class TaijiNativeCognitiveBackbone(nn.Module):
         revoked_indices: Sequence[int] = (),
         top_k: int = 32,
         top_p: float = 0.9,
+        p_allowed: float = 1.0,
+        *,
+        block_control_chars: bool = True,
     ) -> tuple[str, NativeSubjectState, dict[str, Any]]:
         """Autoregressively generate valid UTF-8 in O(1)/byte streaming mode with U2 §7 copy head."""
+        was_training = self.training
         self.eval()
-        dev = self.encoder.byte_emb.weight.device
-        raw = list(prompt.encode("utf-8"))
-        if not raw:
-            raw = [BOS_BYTE]
-        raw = raw[-self.cfg.max_seq_bytes :]
+        try:
+            dev = self.encoder.byte_emb.weight.device
+            raw = list(prompt.encode("utf-8"))
+            if not raw:
+                raw = [BOS_BYTE]
+            raw = raw[-self.cfg.max_seq_bytes :]
 
-        rec_bytes_list: list[list[int]] = []
-        for r in records:
-            rb = list(r.encode("utf-8")) if isinstance(r, str) else list(r)
-            rec_bytes_list.append(rb)
+            rec_bytes_list: list[list[int]] = []
+            for r in records:
+                rb = list(r.encode("utf-8")) if isinstance(r, str) else list(r)
+                rec_bytes_list.append(rb)
 
-        n_records = len(rec_bytes_list)
-        max_rec_len = max((len(rb) for rb in rec_bytes_list), default=1)
-        record_bytes = torch.zeros((n_records, max_rec_len), dtype=torch.long, device=dev)
-        record_valid = torch.zeros((n_records, max_rec_len), dtype=torch.bool, device=dev)
-        for r_idx, rb in enumerate(rec_bytes_list):
-            if rb:
-                record_bytes[r_idx, : len(rb)] = torch.tensor(rb, dtype=torch.long, device=dev)
-                record_valid[r_idx, : len(rb)] = True
+            n_records = len(rec_bytes_list)
+            max_rec_len = max((len(rb) for rb in rec_bytes_list), default=1)
+            record_bytes = torch.zeros((n_records, max_rec_len), dtype=torch.long, device=dev)
+            record_valid = torch.zeros((n_records, max_rec_len), dtype=torch.bool, device=dev)
+            for r_idx, rb in enumerate(rec_bytes_list):
+                if rb:
+                    record_bytes[r_idx, : len(rb)] = torch.tensor(rb, dtype=torch.long, device=dev)
+                    record_valid[r_idx, : len(rb)] = True
 
-        cursor = self.copy_head.init_cursor(n_records, max_rec_len, device=dev)
-        archived_cov: torch.Tensor | None = None
-        if revoked_indices:
-            cursor, archived_cov = self.copy_head.revoke(cursor, revoked_indices)
-            for idx in revoked_indices:
-                r_i = int(idx)
-                if 0 <= r_i < n_records:
-                    record_valid[r_i] = False
+            cursor = self.copy_head.init_cursor(n_records, max_rec_len, device=dev)
+            archived_cov: torch.Tensor | None = None
+            if revoked_indices:
+                cursor, archived_cov = self.copy_head.revoke(cursor, revoked_indices)
+                for idx in revoked_indices:
+                    r_i = int(idx)
+                    if 0 <= r_i < n_records:
+                        record_valid[r_i] = False
 
-        run_state, z_ctx, f_ctx, patch_buf, patch_bytes, tail_buf = self._prefill_streaming_rollout(
-            raw, state
-        )
-        p_sz = self.cfg.patch_size
-        generated: list[int] = []
-        remaining, lead = 0, 0
-        for step in range(max_new_bytes):
-            budget = max_new_bytes - step
-            mask = utf8_mask(remaining, lead, budget, device=dev)
-            offset_t = torch.tensor([(len(tail_buf) - 1) % p_sz], dtype=torch.long, device=dev)
-            logits_step, h_out_step = self._decode_streaming_step(
-                patch_buf[-1], z_ctx, f_ctx, offset_t
+            run_state, z_ctx, f_ctx, patch_buf, patch_bytes, tail_buf = (
+                self._prefill_streaming_rollout(raw, state, p_allowed=p_allowed)
             )
-            gen_logits = logits_step[0, 0, :].float() / max(1e-4, temperature)
-            em = self.copy_head.step_emission(
-                h_out_step[0, 0, :],
-                gen_logits,
-                cursor,
-                record_bytes,
-                record_valid,
-                mask,
-            )
-            sym = _sample_legal_byte(
-                em["log_output"],
-                mask,
-                temperature=1.0,
-                top_k=top_k,
-                top_p=top_p,
-            )
-            if sym == EOS_BYTE:
-                break
-            cursor = self.copy_head.step_accept(cursor, em, sym, record_bytes, record_valid)
-            generated.append(sym)
-            remaining, lead = advance_utf8(remaining, lead, sym)
-            run_state, z_ctx, f_ctx = self._advance_streaming_byte(
-                sym, run_state, z_ctx, f_ctx, patch_buf, patch_bytes, tail_buf
-            )
+            p_sz = self.cfg.patch_size
+            generated: list[int] = []
+            remaining, lead = 0, 0
+            for step in range(max_new_bytes):
+                budget = max_new_bytes - step
+                mask_budget = max(4, budget) if remaining == 0 else budget
+                mask = utf8_mask(remaining, lead, mask_budget, device=dev)
+                offset_t = torch.tensor([(len(tail_buf) - 1) % p_sz], dtype=torch.long, device=dev)
+                logits_step, h_out_step = self._decode_streaming_step(
+                    patch_buf[-1], z_ctx, f_ctx, offset_t
+                )
+                gen_logits = logits_step[0, 0, :].float() / max(1e-4, temperature)
+                em = self.copy_head.step_emission(
+                    h_out_step[0, 0, :],
+                    gen_logits,
+                    cursor,
+                    record_bytes,
+                    record_valid,
+                    mask,
+                )
+                sym = _sample_legal_byte(
+                    em["log_output"],
+                    mask,
+                    temperature=1.0,
+                    top_k=top_k,
+                    top_p=top_p,
+                    min_p=0.0,
+                    remaining=remaining,
+                    lead=lead,
+                    generated=generated,
+                    cont_temp_scale=1.0,
+                    repetition_penalty=1.0,
+                    block_control_chars=block_control_chars,
+                )
+                if sym == EOS_BYTE:
+                    break
+                next_rem, next_lead = advance_utf8(remaining, lead, sym)
+                if remaining == 0 and (1 + next_rem) > budget:
+                    break
+                cursor = self.copy_head.step_accept(cursor, em, sym, record_bytes, record_valid)
+                generated.append(sym)
+                remaining, lead = next_rem, next_lead
+                run_state, z_ctx, f_ctx = self._advance_streaming_byte(
+                    sym,
+                    run_state,
+                    z_ctx,
+                    f_ctx,
+                    patch_buf,
+                    patch_bytes,
+                    tail_buf,
+                    p_allowed=p_allowed,
+                )
 
-        pb_rem = torch.tensor([patch_bytes], dtype=torch.long, device=dev)
-        e_rem = self.encoder.compress_patches(torch.cat(patch_buf, dim=1), byte_ids=pb_rem)
-        eos_rem = torch.tensor([[EOS_BYTE in patch_bytes]], dtype=torch.bool, device=dev)
-        _, final_state, _ = self._advance_patches(
-            e_rem, run_state, patch_has_eos=eos_rem, p_allowed=0.0
-        )
-        text = bytes(generated).decode("utf-8")
-        meta = {
-            "n_records": n_records,
-            "revoked_indices": [int(i) for i in revoked_indices],
-            "coverage_sum": float(cursor["coverage"].sum().item()),
-            "archived_coverage_sum": (
-                float(archived_cov.sum().item()) if archived_cov is not None else 0.0
-            ),
-        }
-        return text, final_state, meta
+            pb_rem = torch.tensor([patch_bytes], dtype=torch.long, device=dev)
+            e_rem = self.encoder.compress_patches(torch.cat(patch_buf, dim=1), byte_ids=pb_rem)
+            eos_rem = torch.tensor([[EOS_BYTE in patch_bytes]], dtype=torch.bool, device=dev)
+            _, final_state, _ = self._advance_patches(
+                e_rem, run_state, patch_has_eos=eos_rem, p_allowed=p_allowed
+            )
+            text = bytes(generated).decode("utf-8")
+            meta = {
+                "n_records": n_records,
+                "revoked_indices": [int(i) for i in revoked_indices],
+                "coverage_sum": float(cursor["coverage"].sum().item()),
+                "archived_coverage_sum": (
+                    float(archived_cov.sum().item()) if archived_cov is not None else 0.0
+                ),
+            }
+            return text, final_state, meta
+        finally:
+            if was_training:
+                self.train()
 
     def compute_experience_copy_loss(
         self,
@@ -1966,6 +3362,8 @@ class TaijiNativeCognitiveBackbone(nn.Module):
         revoked_indices: Sequence[int] = (),
         append_eos: bool = False,
         copy_coverage_penalty: float = 0.0,
+        p_allowed: float = 1.0,
+        detach_backbone: bool = False,
     ) -> tuple[torch.Tensor, dict[str, float]]:
         """Differentiable U2 §7 position-sensitive copy loss over valid UTF-8 target bytes."""
         dev = self.encoder.byte_emb.weight.device
@@ -2017,8 +3415,16 @@ class TaijiNativeCognitiveBackbone(nn.Module):
             n_tgt = effective_tgt
 
         aux: dict[str, torch.Tensor] = {}
-        logits, _, _ = self(ctx_t.unsqueeze(0), state=state, p_allowed=0.0, _aux_out=aux)
-        h_dec_per_byte = aux["h_dec"]
+        if detach_backbone:
+            with torch.no_grad():
+                logits, _, _ = self(
+                    ctx_t.unsqueeze(0), state=state, p_allowed=p_allowed, _aux_out=aux
+                )
+            logits = logits.detach()
+            h_dec_per_byte = aux["h_dec"].detach()
+        else:
+            logits, _, _ = self(ctx_t.unsqueeze(0), state=state, p_allowed=p_allowed, _aux_out=aux)
+            h_dec_per_byte = aux["h_dec"]
 
         nlls: list[torch.Tensor] = []
         remaining, lead = 0, 0
@@ -2645,11 +4051,33 @@ class TaijiNativeCognitiveBackbone(nn.Module):
         return {"migrated": migrated, "added": added}
 
     def apply_selective_plasticity_grad_mask(
-        self, freeze_mature_slow: bool = True
+        self,
+        freeze_mature_slow: bool = True,
+        *,
+        freeze_backbone: bool = True,
     ) -> dict[str, int]:
-        """Zero gradients on mature unit params (r, p, w_in/out[mature], c, eta, b) & w_slow."""
+        """Zero grads on mature units, shared group maps (when mature), and shared backbone."""
         masked_units = 0
         masked_slow = 0
+        masked_backbone = 0
+
+        def _zero_grad_obj(obj: Any) -> int:
+            if obj is None:
+                return 0
+            if isinstance(obj, nn.Parameter):
+                if obj.grad is not None:
+                    obj.grad.zero_()
+                    return 1
+                return 0
+            if isinstance(obj, nn.Module):
+                cnt = 0
+                for p in obj.parameters():
+                    if p.grad is not None:
+                        p.grad.zero_()
+                        cnt += 1
+                return cnt
+            return 0
+
         for g_m in list(self.groups) + list(self.residual_groups):
             g = cast(StatefulNeuralGroup, g_m)
             mature = g.unit_stage == STAGE_ID["mature"]
@@ -2673,14 +4101,56 @@ class TaijiNativeCognitiveBackbone(nn.Module):
                 if g.unit_b_raw.grad is not None:
                     g.unit_b_raw.grad[mature] = 0.0
             if freeze_mature_slow:
-                if g.w_slow.weight.grad is not None:
-                    g.w_slow.weight.grad.zero_()
-                if g.ell_proj.weight.grad is not None:
-                    g.ell_proj.weight.grad.zero_()
-                if g.unit_gate_in.weight.grad is not None:
-                    g.unit_gate_in.weight.grad.zero_()
+                _zero_grad_obj(g.w_slow)
+                _zero_grad_obj(g.ell_proj)
+                _zero_grad_obj(g.unit_gate_in)
+                if n_mat > 0:
+                    for shared_obj in (
+                        g.rho,
+                        g.psi_u,
+                        g.psi_v,
+                        g.msg_q,
+                        g.msg_k,
+                        g.msg_v,
+                        g.fast_q,
+                        g.fast_k,
+                        g.fast_v,
+                        g.fast_read_out,
+                        g.fast_read_gain,
+                        g.fast_alpha,
+                        g.fast_gain,
+                        g.fast_chi,
+                    ):
+                        masked_backbone += _zero_grad_obj(shared_obj)
                 masked_slow += 1
-        return {"masked_units": masked_units, "masked_slow_groups": masked_slow}
+
+        if freeze_backbone and freeze_mature_slow:
+            for obj in (
+                self.encoder,
+                self.group_read_projs,
+                self.stage_routers,
+                self.stage_ffn_gates,
+                self.stage_ffn_ups,
+                self.stage_ffn_downs,
+                self.working_attn,
+                self.byte_fast_q,
+                self.byte_fast_out,
+                self.byte_fast_gain,
+                self.patch_offset_emb,
+                self.dec_ctx_proj,
+                self.dec_gate,
+                self.dec_up,
+                self.dec_down,
+                self.byte_out,
+                self.copy_head,
+            ):
+                masked_backbone += _zero_grad_obj(obj)
+
+        return {
+            "masked_units": masked_units,
+            "masked_slow_groups": masked_slow,
+            "masked_backbone_tensors": masked_backbone,
+        }
 
     def topology_summary(self) -> dict[str, Any]:
         return {

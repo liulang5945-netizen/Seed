@@ -27,6 +27,7 @@ from taiji.native_cognitive_backbone import (
     TaijiNativeCognitiveBackbone,
 )
 from taiji.plastic_growth import GrowthPressureController
+from taiji.u2_operators import choose_left_directions
 
 SCHEMA = "taiji-native-growth-controller-v1"
 
@@ -69,14 +70,17 @@ class NativeGrowthPolicy:
     min_delta_units: int = 4
     svd_energy_threshold: float = 0.85
     svd_noise_floor: float = 0.0
+    patience_evals: int = 5
     cooldown_evals: int = 4
     max_growth_events: int = 16
     recycle_activity_threshold: float = 1e-4
     recycle_grown_quantile: float = 0.15
     min_units_per_group: int = 64
     max_recycle_per_group: int = 16
-    normalize_group_credit_by_ell: bool = True
+    normalize_group_credit_by_ell: bool = False
     normalize_group_credit_by_size: bool = True
+    min_lr_ratio_for_growth: float = 0.25
+    min_credit_coherence: float = 0.15
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -133,11 +137,17 @@ class NativeGrowthController:
         policy: NativeGrowthPolicy | None = None,
         *,
         error_threshold: float = 0.25,
-        patience: int = 3,
+        patience: int | None = None,
         min_delta: float = 0.005,
         cooldown: int | None = None,
     ) -> None:
         self.policy = policy or NativeGrowthPolicy()
+        self._patience_override = patience
+        eff_patience = (
+            max(1, int(patience))
+            if patience is not None
+            else max(1, int(self.policy.patience_evals))
+        )
         self._cooldown_override = cooldown
         self._cooldown_evals = (
             max(0, int(cooldown))
@@ -146,10 +156,11 @@ class NativeGrowthController:
         )
         self._evals_since_last_proposal = 10**9
         self.pressure = GrowthPressureController(
-            window=patience,
+            window=eff_patience,
             plateau_eps=min_delta,
             error_threshold=error_threshold,
             max_growth_events=max(1, int(self.policy.max_growth_events)),
+            min_lr_ratio=float(self.policy.min_lr_ratio_for_growth),
         )
         self.history: list[dict[str, Any]] = []
 
@@ -157,6 +168,9 @@ class NativeGrowthController:
         """Reload growth policy from disk (e.g. live ops dashboard settings)."""
         self.policy = load_growth_policy(path)
         self.pressure.max_growth_events = max(1, int(self.policy.max_growth_events))
+        self.pressure.min_lr_ratio = float(self.policy.min_lr_ratio_for_growth)
+        if self._patience_override is None:
+            self.pressure.window = max(1, int(self.policy.patience_evals))
         if self._cooldown_override is None:
             self._cooldown_evals = max(0, int(self.policy.cooldown_evals))
         return self.policy
@@ -166,6 +180,9 @@ class NativeGrowthController:
         model: TaijiNativeCognitiveBackbone,
         val_loss: float,
         step: int,
+        *,
+        train_loss: float | None = None,
+        lr_ratio: float | None = None,
     ) -> dict[str, Any]:
         """Decide whether to propose growth based on pressure, cooldown, and budget caps."""
         if not self.policy.auto_grow_enabled:
@@ -185,12 +202,25 @@ class NativeGrowthController:
                 "step": int(step),
             }
 
-        should_grow = self.pressure.observe(float(val_loss)) > 0
+        pre_window = list(self.pressure.history) + [float(val_loss)]
+        recent_val_losses = [
+            round(float(v), 6) for v in pre_window[-max(1, self.pressure.window) :]
+        ]
+        should_grow = (
+            self.pressure.observe(
+                float(val_loss),
+                train_error=float(train_loss) if train_loss is not None else None,
+                lr_ratio=float(lr_ratio) if lr_ratio is not None else None,
+            )
+            > 0
+        )
+        pressure_diag = dict(self.pressure.last_diagnostics)
         if not should_grow:
             return {
                 "action": "no_grow",
                 "trigger": "engineering_prototype",
-                "reason": "no_pressure",
+                "reason": str(pressure_diag.get("reason", "no_pressure")),
+                "pressure_diagnostics": pressure_diag,
                 "step": int(step),
             }
 
@@ -214,6 +244,9 @@ class NativeGrowthController:
                 "trigger": "engineering_prototype",
                 "delta_units": self.policy.delta_units,
                 "reason": "pressure_plateau",
+                "val_loss": round(float(val_loss), 6),
+                "recent_val_losses": recent_val_losses,
+                "pressure_diagnostics": pressure_diag,
                 "step": int(step),
             }
         if n_groups + 1 <= self.policy.max_layers:
@@ -222,6 +255,9 @@ class NativeGrowthController:
                 "action": "grow_group_residual",
                 "trigger": "engineering_prototype",
                 "reason": "pressure_plateau",
+                "val_loss": round(float(val_loss), 6),
+                "recent_val_losses": recent_val_losses,
+                "pressure_diagnostics": pressure_diag,
                 "step": int(step),
             }
         return {
@@ -236,11 +272,68 @@ class NativeGrowthController:
         model: TaijiNativeCognitiveBackbone,
         probe_inputs: torch.Tensor,
         probe_labels: torch.Tensor,
+        *,
+        probe_batches: list[tuple[torch.Tensor, torch.Tensor]] | None = None,
     ) -> dict[str, Any]:
-        """Select highest-credit eligible group and adaptive unit count from real SVD credit."""
-        stats = model.collect_group_credit_matrices(
-            probe_inputs, probe_labels, noise=self.policy.svd_noise_floor
+        """Select highest-credit eligible group and adaptive unit count from real SVD credit.
+
+        When ``probe_batches`` has >= 2 batches, splits them into disjoint interleaved halves
+        (even vs odd) and computes cross-batch Frobenius cosine coherence ``rho_g`` to reject
+        zero-mean gradient perturbations and pool multi-batch credit matrices.
+        """
+        batches = (
+            list(probe_batches)
+            if probe_batches is not None and len(probe_batches) >= 2
+            else [(probe_inputs, probe_labels)]
         )
+        per_batch_stats = [
+            model.collect_group_credit_matrices(xb, yb, noise=self.policy.svd_noise_floor)
+            for xb, yb in batches
+        ]
+        if len(batches) == 1:
+            stats = per_batch_stats[0]
+            group_credit_coherences: list[float] | None = None
+        else:
+            n_groups = len(per_batch_stats[0])
+            stats = []
+            group_credit_coherences = []
+            for g_idx in range(n_groups):
+                g_entries = [b_stats[g_idx] for b_stats in per_batch_stats]
+                even_c = torch.stack(
+                    [g_entries[i]["credit"] for i in range(0, len(g_entries), 2)]
+                ).mean(dim=0)
+                odd_c = torch.stack(
+                    [g_entries[i]["credit"] for i in range(1, len(g_entries), 2)]
+                ).mean(dim=0)
+                denom = float(even_c.norm().item()) * float(odd_c.norm().item()) + 1e-12
+                coh = float((even_c * odd_c).sum().item()) / denom
+                group_credit_coherences.append(round(coh, 6))
+                pooled_c = torch.stack([e["credit"] for e in g_entries]).mean(dim=0)
+                d_dim = int(pooled_c.shape[0])
+                svd = choose_left_directions(
+                    pooled_c, budget=d_dim, noise=self.policy.svd_noise_floor
+                )
+                rank = int(svd["rank"])
+                valid_sv = svd["singular_values"][:rank]
+                fro_norm = float(valid_sv.pow(2).sum().sqrt().item()) if valid_sv.numel() else 0.0
+                base = g_entries[0]
+                stats.append(
+                    {
+                        "group_idx": g_idx,
+                        "n_units": base["n_units"],
+                        "tau": base["tau"],
+                        "leak_ell": base["leak_ell"],
+                        "deltas": torch.cat([e["deltas"] for e in g_entries], dim=0),
+                        "inputs": torch.cat([e["inputs"] for e in g_entries], dim=0),
+                        "credit": pooled_c,
+                        "singular_values": svd["singular_values"].detach(),
+                        "rank": rank,
+                        "threshold": float(svd["threshold"]),
+                        "credit_fro_norm": fro_norm,
+                        "coherence": coh,
+                    }
+                )
+
         eligible = [s for s in stats if int(s["n_units"]) < int(self.policy.max_group_units)]
         group_credit_norms = [round(float(s["credit_fro_norm"]), 6) for s in stats]
         group_ranks = [int(s["rank"]) for s in stats]
@@ -249,7 +342,7 @@ class NativeGrowthController:
         def _group_score(s: dict[str, Any]) -> float:
             denom = 1.0
             if self.policy.normalize_group_credit_by_ell:
-                denom *= max(1e-4, float(s.get("leak_ell", 1.0)))
+                denom *= math.sqrt(max(1e-4, float(s.get("leak_ell", 1.0))))
             if self.policy.normalize_group_credit_by_size:
                 denom *= math.sqrt(max(1, int(s["n_units"])))
             return float(s["credit_fro_norm"]) / denom
@@ -266,10 +359,21 @@ class NativeGrowthController:
                 "group_leak_ells": group_leak_ells,
                 "group_selection_scores": group_selection_scores,
                 "group_ranks": group_ranks,
+                "group_credit_coherences": group_credit_coherences,
+                "selected_coherence": None,
                 "deltas": None,
                 "inputs": None,
             }
-        best = max(eligible, key=_group_score)
+        pool = eligible
+        if group_credit_coherences is not None:
+            coherent = [
+                s
+                for s in eligible
+                if float(s.get("coherence", 0.0)) >= float(self.policy.min_credit_coherence)
+            ]
+            if coherent:
+                pool = coherent
+        best = max(pool, key=_group_score)
         max_add = min(
             int(self.policy.delta_units),
             int(self.policy.max_group_units) - int(best["n_units"]),
@@ -281,6 +385,7 @@ class NativeGrowthController:
             min_units=self.policy.min_delta_units,
             energy_threshold=self.policy.svd_energy_threshold,
         )
+        selected_coh = round(float(best["coherence"]), 6) if "coherence" in best else None
         return {
             "group_idx": int(best["group_idx"]),
             "count": int(count),
@@ -291,6 +396,8 @@ class NativeGrowthController:
             "group_leak_ells": group_leak_ells,
             "group_selection_scores": group_selection_scores,
             "group_ranks": group_ranks,
+            "group_credit_coherences": group_credit_coherences,
+            "selected_coherence": selected_coh,
             "deltas": best["deltas"],
             "inputs": best["inputs"],
         }
@@ -305,6 +412,7 @@ class NativeGrowthController:
         eval_new_fn: Callable[[TaijiNativeCognitiveBackbone], float],
         sample_input: torch.Tensor | None = None,
         probe_batch: tuple[torch.Tensor, torch.Tensor] | None = None,
+        probe_batches: list[tuple[torch.Tensor, torch.Tensor]] | None = None,
         outcome_router: OutcomeRouter | None = None,
         seed: int = 0,
     ) -> tuple[TaijiNativeCognitiveBackbone, dict[str, Any]]:
@@ -330,14 +438,61 @@ class NativeGrowthController:
 
         plan: dict[str, Any] | None = None
         sizing_mode = "policy_fallback"
-        if action == "grow_stateful_units_svd" and probe_batch is not None:
+        effective_probe = (
+            probe_batch
+            if probe_batch is not None
+            else (probe_batches[0] if probe_batches else None)
+        )
+        if action == "grow_stateful_units_svd" and effective_probe is not None:
             sizing_mode = "svd_credit"
-            plan = self.select_svd_growth_plan(shadow, probe_batch[0], probe_batch[1])
-            if int(plan["count"]) <= 0:
+            plan = self.select_svd_growth_plan(
+                shadow,
+                effective_probe[0],
+                effective_probe[1],
+                probe_batches=probe_batches,
+            )
+            sel_coh = plan.get("selected_coherence")
+            min_coh = float(self.policy.min_credit_coherence)
+            if sel_coh is not None and min_coh > 0.0 and float(sel_coh) < min_coh:
+                self.pressure.growth_events = max(0, self.pressure.growth_events - 1)
                 reject_receipt = {
                     "schema": SCHEMA,
                     "trigger": "engineering_prototype",
                     "ts_utc": datetime.now(UTC).isoformat(),
+                    "step": int(proposal.get("step", 0)),
+                    "proposal_reason": str(proposal.get("reason", "")),
+                    "recent_val_losses": list(proposal.get("recent_val_losses", [])),
+                    "pressure_diagnostics": dict(proposal.get("pressure_diagnostics", {})),
+                    "action": action,
+                    "accepted": False,
+                    "reject_reason": f"incoherent_perturbation:{float(sel_coh):.4f}<{min_coh:.4f}",
+                    "sizing_mode": sizing_mode,
+                    "selected_group_idx": int(plan["group_idx"]),
+                    "selected_count": 0,
+                    "effective_rank": int(plan["effective_rank"]),
+                    "energy_explained": 0.0,
+                    "group_credit_norms": list(plan["group_credit_norms"]),
+                    "group_credit_coherences": list(plan.get("group_credit_coherences") or []),
+                    "selected_coherence": float(sel_coh),
+                    "birth_max_abs_diff": 0.0,
+                    "old_before": round(old_before, 6),
+                    "old_after": round(old_before, 6),
+                    "new_before": round(new_before, 6),
+                    "new_after": round(new_before, 6),
+                    "retention_drop": 0.0,
+                    "gain": 0.0,
+                }
+                self.history.append(reject_receipt)
+                return model, reject_receipt
+            if int(plan["count"]) <= 0:
+                self.pressure.growth_events = max(0, self.pressure.growth_events - 1)
+                reject_receipt = {
+                    "schema": SCHEMA,
+                    "trigger": "engineering_prototype",
+                    "ts_utc": datetime.now(UTC).isoformat(),
+                    "step": int(proposal.get("step", 0)),
+                    "proposal_reason": str(proposal.get("reason", "")),
+                    "recent_val_losses": list(proposal.get("recent_val_losses", [])),
                     "action": action,
                     "accepted": False,
                     "reject_reason": "zero_credit_rank",
@@ -348,6 +503,10 @@ class NativeGrowthController:
                     "energy_explained": 0.0,
                     "group_credit_norms": list(plan["group_credit_norms"]),
                     "birth_max_abs_diff": 0.0,
+                    "old_before": round(old_before, 6),
+                    "old_after": round(old_before, 6),
+                    "new_before": round(new_before, 6),
+                    "new_after": round(new_before, 6),
                     "retention_drop": 0.0,
                     "gain": 0.0,
                 }
@@ -420,15 +579,25 @@ class NativeGrowthController:
         else:
             accepted = True
 
+        if not accepted:
+            self.pressure.growth_events = max(0, self.pressure.growth_events - 1)
+
         receipt: dict[str, Any] = {
             "schema": SCHEMA,
             "trigger": "engineering_prototype",
             "ts_utc": datetime.now(UTC).isoformat(),
+            "step": int(proposal.get("step", 0)),
+            "proposal_reason": str(proposal.get("reason", "")),
+            "recent_val_losses": list(proposal.get("recent_val_losses", [])),
             "action": action,
             "accepted": accepted,
             "reject_reason": reject_reason,
             "sizing_mode": sizing_mode,
             "birth_max_abs_diff": birth_max_abs_diff,
+            "old_before": round(old_before, 6),
+            "old_after": round(old_after, 6),
+            "new_before": round(new_before, 6),
+            "new_after": round(new_after, 6),
             "retention_drop": retention_drop,
             "gain": gain,
             "growth_event": event,
@@ -441,6 +610,11 @@ class NativeGrowthController:
             receipt["group_credit_norms"] = list(plan["group_credit_norms"])
             receipt["group_leak_ells"] = list(plan.get("group_leak_ells", []))
             receipt["group_selection_scores"] = list(plan.get("group_selection_scores", []))
+            if plan.get("group_credit_coherences") is not None:
+                receipt["group_credit_coherences"] = list(plan["group_credit_coherences"])
+                receipt["selected_coherence"] = plan.get("selected_coherence")
+        if proposal.get("pressure_diagnostics"):
+            receipt["pressure_diagnostics"] = dict(proposal["pressure_diagnostics"])
         if outcome_router is not None:
             phase = {"after": False}
 

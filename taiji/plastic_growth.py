@@ -288,6 +288,21 @@ class PlasticGrowthNet(nn.Module):
         return net
 
 
+def _window_ols_improvement(seq: list[float]) -> float:
+    """Net OLS linear-trend drop across ``seq`` (positive = decreasing, robust to endpoint jitter)."""
+    n = len(seq)
+    if n <= 1:
+        return 0.0
+    mean_t = 0.5 * (n - 1)
+    mean_y = sum(seq) / n
+    num = sum((i - mean_t) * (y - mean_y) for i, y in enumerate(seq))
+    den = sum((i - mean_t) ** 2 for i in range(n))
+    if den <= 0.0:
+        return 0.0
+    slope = num / den
+    return float(-(n - 1) * slope)
+
+
 @dataclass
 class GrowthPressureController:
     """Conservative on-demand growth trigger: grows only on genuine plateau pressure."""
@@ -297,19 +312,81 @@ class GrowthPressureController:
     error_threshold: float = 0.15
     max_growth_events: int = 1
     grow_k: int = 24
+    min_lr_ratio: float = 0.0
+    train_plateau_eps: float | None = None
     history: list[float] = field(default_factory=list)
+    train_history: list[float] = field(default_factory=list)
     growth_events: int = 0
+    last_diagnostics: dict[str, Any] = field(default_factory=dict)
 
-    def observe(self, val_error: float) -> int:
+    def observe(
+        self,
+        val_error: float,
+        *,
+        train_error: float | None = None,
+        lr_ratio: float | None = None,
+    ) -> int:
         self.history.append(float(val_error))
+        if train_error is not None:
+            self.train_history.append(float(train_error))
         if self.growth_events >= self.max_growth_events:
+            self.last_diagnostics = {"reason": "max_growth_events_reached"}
             return 0
         if len(self.history) < self.window or val_error <= self.error_threshold:
+            self.last_diagnostics = {
+                "reason": "warmup_or_below_threshold",
+                "history_len": len(self.history),
+                "window": self.window,
+                "val_error": round(float(val_error), 6),
+            }
             return 0
-        recent = self.history[-self.window :]
-        improvement = recent[0] - recent[-1]
-        if improvement < self.plateau_eps:
+
+        lr_scale = 1.0
+        if lr_ratio is not None:
+            ratio_f = max(0.0, float(lr_ratio))
+            if self.min_lr_ratio > 0.0 and ratio_f < self.min_lr_ratio:
+                self.last_diagnostics = {
+                    "reason": "lr_tail_suppressed",
+                    "lr_ratio": round(ratio_f, 6),
+                    "min_lr_ratio": round(float(self.min_lr_ratio), 6),
+                }
+                return 0
+            lr_scale = max(0.1, min(1.0, ratio_f))
+
+        eff_eps = float(self.plateau_eps) * lr_scale
+        recent_val = self.history[-self.window :]
+        val_improvement = _window_ols_improvement(recent_val)
+        diag: dict[str, Any] = {
+            "val_ols_improvement": round(val_improvement, 6),
+            "val_endpoint_improvement": round(float(recent_val[0] - recent_val[-1]), 6),
+            "eff_plateau_eps": round(eff_eps, 6),
+            "lr_scale": round(lr_scale, 6),
+        }
+
+        if train_error is not None and len(self.train_history) >= self.window:
+            recent_train = self.train_history[-self.window :]
+            train_improvement = _window_ols_improvement(recent_train)
+            base_train_eps = (
+                float(self.train_plateau_eps)
+                if self.train_plateau_eps is not None
+                else float(self.plateau_eps)
+            )
+            eff_train_eps = base_train_eps * lr_scale
+            diag["train_ols_improvement"] = round(train_improvement, 6)
+            diag["eff_train_plateau_eps"] = round(eff_train_eps, 6)
+            if train_improvement >= eff_train_eps:
+                diag["reason"] = "train_still_improving"
+                self.last_diagnostics = diag
+                return 0
+
+        if val_improvement < eff_eps:
+            diag["reason"] = "genuine_plateau"
+            self.last_diagnostics = diag
             self.growth_events += 1
             self.history.clear()
+            self.train_history.clear()
             return self.grow_k
+
+        diag["reason"] = "val_still_improving"
+        self.last_diagnostics = diag
         return 0
