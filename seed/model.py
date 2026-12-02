@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 import torch
@@ -18,6 +19,7 @@ from taiji import (
     WorkbenchBoundaryAuthorization,
     WorkbenchTaskBoundary,
 )
+from taiji.native_runtime import TaijiNativeRuntime
 
 from .config import SeedConfig
 
@@ -258,3 +260,22 @@ class Seed:
         model = cls(config, device=device)
         model.restore(checkpoint)
         return model
+
+    @classmethod
+    def open_native_runtime(
+        cls,
+        ckpt_path: str | Path,
+        *,
+        state_dir: str | Path | None = None,
+        growth_policy_path: str | Path | None = None,
+        device: torch.device | str = "cpu",
+        subject_id: str = "taiji-subject-0",
+    ) -> TaijiNativeRuntime:
+        """Host a `TaijiNativeRuntime` over a grown `v4` checkpoint without cognitive logic in Seed."""
+        return TaijiNativeRuntime.from_backbone_checkpoint(
+            ckpt_path,
+            state_dir=state_dir,
+            growth_policy_path=growth_policy_path,
+            device=device,
+            subject_id=subject_id,
+        )

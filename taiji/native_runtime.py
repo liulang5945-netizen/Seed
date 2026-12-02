@@ -15,7 +15,7 @@ from __future__ import annotations
 import os
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import torch
 import torch.nn.functional as F
@@ -35,10 +35,12 @@ from taiji.development_learning import (
 from taiji.dynamic_byte_chunker import (
     BOUNDARY_ROLE,
     DynamicByteChunkEncoder,
+    DynamicByteVocab,
     EntropyBoundaryChunker,
 )
 from taiji.native_cognitive_backbone import (
     BOS_BYTE,
+    NATIVE_PRESETS,
     NativeBackboneConfig,
     NativeSubjectState,
     StatefulNeuralGroup,
@@ -47,9 +49,95 @@ from taiji.native_cognitive_backbone import (
 from taiji.native_growth_controller import (
     NativeGrowthController,
     NativeGrowthPolicy,
+    load_growth_policy,
 )
+from taiji.native_working_attention import WorkingBufferCache
 
 SCHEMA = "taiji-native-runtime-v1"
+
+
+def _apply_capsule_meta_to_backbone(
+    backbone: TaijiNativeCognitiveBackbone, meta: dict[str, Any]
+) -> None:
+    dv = meta.get("dynamic_vocab")
+    if isinstance(dv, dict):
+        backbone.encoder.dynamic_vocab = DynamicByteVocab.from_dict(dv)
+    saved_ids = meta.get("unit_ids")
+    if isinstance(saved_ids, list):
+        for grp_m, ids in zip(backbone.groups, saved_ids, strict=True):
+            cast(StatefulNeuralGroup, grp_m).unit_ids = list(ids)
+    saved_branches = meta.get("unit_branches")
+    if isinstance(saved_branches, list):
+        for grp_m, brs in zip(backbone.groups, saved_branches, strict=True):
+            cast(StatefulNeuralGroup, grp_m).unit_branches = list(brs)
+    saved_retired = meta.get("retired_unit_ids")
+    if isinstance(saved_retired, list):
+        for grp_m, rids in zip(backbone.groups, saved_retired, strict=True):
+            cast(StatefulNeuralGroup, grp_m).retired_unit_ids = list(rids)
+
+
+def _load_backbone_from_training_checkpoint(
+    ckpt_path: Path,
+    *,
+    device: torch.device,
+) -> tuple[TaijiNativeCognitiveBackbone, dict[str, Any]]:
+    """Load either an N38 `.pt` training checkpoint or a native `capsule` onto `device`."""
+    resolved_path = Path(ckpt_path)
+    payload = torch.load(resolved_path, map_location="cpu", weights_only=True)
+    if not isinstance(payload, dict):
+        raise ValueError(f"Unsupported checkpoint payload type: {type(payload).__name__}")
+
+    if "capsule" in payload and "model" not in payload:
+        backbone = TaijiNativeCognitiveBackbone.from_capsule(payload["capsule"])
+        backbone = backbone.to(device)
+        backbone.eval()
+        meta: dict[str, Any] = {
+            "checkpoint_path": str(resolved_path.resolve()),
+            "format": "capsule",
+            "opt_step": 0,
+            "bytes_seen": 0,
+            "best_val_loss": 0.0,
+            "preset": "",
+            "params": backbone.count_parameters(),
+            "growth_events": len(backbone.growth_lineage),
+        }
+        return backbone, meta
+
+    if "model" not in payload:
+        raise ValueError(f"Unsupported backbone checkpoint format: {resolved_path}")
+
+    if isinstance(payload.get("cfg"), dict):
+        cfg = NativeBackboneConfig.from_dict(payload["cfg"])
+    else:
+        preset_name = str(payload.get("preset", "native_byte_mid"))
+        cfg = NATIVE_PRESETS[preset_name]
+
+    backbone = TaijiNativeCognitiveBackbone(cfg)
+    capsule_meta = payload.get("capsule_meta")
+    if isinstance(capsule_meta, dict):
+        for _ in range(int(capsule_meta.get("n_residual", 0))):
+            backbone.grow_group_neutral_()
+        _apply_capsule_meta_to_backbone(backbone, capsule_meta)
+
+    state_dict = payload["model"]
+    macro_w = state_dict.get("encoder.macro_delta")
+    if isinstance(macro_w, torch.Tensor) and macro_w.shape != backbone.encoder.macro_delta.shape:
+        backbone.encoder.macro_delta = torch.nn.Parameter(torch.zeros_like(macro_w))
+    backbone.load_state_dict(state_dict, strict=True)
+    backbone.growth_lineage = list(payload.get("growth_lineage", []))
+    backbone = backbone.to(device)
+    backbone.eval()
+    meta = {
+        "checkpoint_path": str(resolved_path.resolve()),
+        "format": "training_pt",
+        "opt_step": int(payload.get("opt_step", 0)),
+        "bytes_seen": int(payload.get("bytes_seen", 0)),
+        "best_val_loss": float(payload.get("best_val_loss", 0.0)),
+        "preset": str(payload.get("preset", "")),
+        "params": backbone.count_parameters(),
+        "growth_events": len(backbone.growth_lineage),
+    }
+    return backbone, meta
 
 
 class TaijiNativeRuntime:
@@ -63,9 +151,15 @@ class TaijiNativeRuntime:
         growth_policy: NativeGrowthPolicy | None = None,
         learning_policy: LearningPermissionPolicy | None = None,
         boundary_entropy_threshold: float = 2.0,
+        subject_id: str = "taiji-subject-0",
+        logical_tick: int = 0,
+        backbone_checkpoint_meta: dict[str, Any] | None = None,
     ) -> None:
         self.backbone = backbone
         self.state_dir = Path(state_dir) if state_dir is not None else None
+        self.subject_id = str(subject_id)
+        self.logical_tick = int(logical_tick)
+        self.backbone_checkpoint_meta: dict[str, Any] = dict(backbone_checkpoint_meta or {})
         self.subject_state: NativeSubjectState = backbone.init_state(1)
         self.growth_controller = NativeGrowthController(growth_policy or NativeGrowthPolicy())
         self.chunk_encoder = DynamicByteChunkEncoder(
@@ -93,13 +187,76 @@ class TaijiNativeRuntime:
         state_dir: str | Path | None = None,
         growth_policy: NativeGrowthPolicy | None = None,
         learning_policy: LearningPermissionPolicy | None = None,
+        subject_id: str = "taiji-subject-0",
     ) -> TaijiNativeRuntime:
         return cls(
             TaijiNativeCognitiveBackbone(cfg),
             state_dir=state_dir,
             growth_policy=growth_policy,
             learning_policy=learning_policy,
+            subject_id=subject_id,
         )
+
+    @classmethod
+    def from_backbone_checkpoint(
+        cls,
+        ckpt_path: str | Path,
+        *,
+        state_dir: str | Path | None = None,
+        growth_policy: NativeGrowthPolicy | None = None,
+        growth_policy_path: str | Path | None = None,
+        learning_policy: LearningPermissionPolicy | None = None,
+        device: torch.device | str = "cpu",
+        subject_id: str = "taiji-subject-0",
+    ) -> TaijiNativeRuntime:
+        """Boot persistent `TaijiNativeRuntime` directly from a grown `v4` `.pt` checkpoint."""
+        dev = torch.device(device)
+        backbone, ckpt_meta = _load_backbone_from_training_checkpoint(Path(ckpt_path), device=dev)
+        resolved_policy = growth_policy
+        if resolved_policy is None and growth_policy_path is not None:
+            resolved_policy = load_growth_policy(Path(growth_policy_path))
+        return cls(
+            backbone,
+            state_dir=state_dir,
+            growth_policy=resolved_policy,
+            learning_policy=learning_policy,
+            subject_id=subject_id,
+            logical_tick=0,
+            backbone_checkpoint_meta=ckpt_meta,
+        )
+
+    def hot_swap_backbone_checkpoint(
+        self,
+        ckpt_path: str | Path,
+        *,
+        preserve_subject_state: bool = True,
+        device: torch.device | str | None = None,
+    ) -> dict[str, Any]:
+        """Swap in a newer `v4` checkpoint while preserving subject identity, ledger, and state."""
+        target_dev = (
+            torch.device(device)
+            if device is not None
+            else self.backbone.encoder.byte_emb.weight.device
+        )
+        new_backbone, ckpt_meta = _load_backbone_from_training_checkpoint(
+            Path(ckpt_path), device=target_dev
+        )
+        prev_params = self.backbone.count_parameters()
+        self.backbone = new_backbone
+        if preserve_subject_state:
+            self._sync_subject_state_after_growth(new_backbone)
+        else:
+            self.subject_state = new_backbone.init_state(1, device=target_dev)
+        self.backbone_checkpoint_meta = dict(ckpt_meta)
+        return {
+            "schema": SCHEMA,
+            "subject_id": self.subject_id,
+            "logical_tick": self.logical_tick,
+            "preserve_subject_state": bool(preserve_subject_state),
+            "prev_params": prev_params,
+            "new_params": new_backbone.count_parameters(),
+            "checkpoint_meta": dict(ckpt_meta),
+        }
 
     @torch.no_grad()
     def _prompt_entropy_stats(self, prompt: str) -> dict[str, Any]:
@@ -152,8 +309,11 @@ class TaijiNativeRuntime:
             )
             used_copy = False
         self.subject_state = next_state.detach()
+        self.logical_tick += 1
         return {
             "schema": SCHEMA,
+            "subject_id": self.subject_id,
+            "logical_tick": self.logical_tick,
             "text": text,
             "used_copy_head": used_copy,
             "copy_meta": copy_meta,
@@ -268,23 +428,32 @@ class TaijiNativeRuntime:
 
     def _sync_subject_state_after_growth(self, new_backbone: TaijiNativeCognitiveBackbone) -> None:
         bsz = self.subject_state.h_states[0].shape[0]
-        fresh = new_backbone.init_state(bsz)
+        dev = new_backbone.encoder.byte_emb.weight.device
+        fresh = new_backbone.init_state(bsz, device=dev)
         for i, h in enumerate(self.subject_state.h_states):
             if i < len(fresh.h_states):
-                fresh.h_states[i].copy_(h.to(dtype=fresh.h_states[i].dtype))
+                fresh.h_states[i].copy_(h.to(device=dev, dtype=fresh.h_states[i].dtype))
         for i, f in enumerate(self.subject_state.fast_memories):
             if i < len(fresh.fast_memories):
-                fresh.fast_memories[i].copy_(f.to(dtype=fresh.fast_memories[i].dtype))
+                fresh.fast_memories[i].copy_(f.to(device=dev, dtype=fresh.fast_memories[i].dtype))
         for i, grp_m in enumerate(new_backbone.groups):
             grp = grp_m
             if isinstance(grp, StatefulNeuralGroup) and i < len(self.subject_state.unit_z):
                 old_z = self.subject_state.unit_z[i]
                 old_a = self.subject_state.unit_a[i]
                 keep = min(int(old_z.shape[1]), int(fresh.unit_z[i].shape[1]))
-                fresh.unit_z[i][:, :keep].copy_(old_z[:, :keep].to(dtype=fresh.unit_z[i].dtype))
-                fresh.unit_a[i][:, :keep].copy_(old_a[:, :keep].to(dtype=fresh.unit_a[i].dtype))
+                fresh.unit_z[i][:, :keep].copy_(
+                    old_z[:, :keep].to(device=dev, dtype=fresh.unit_z[i].dtype)
+                )
+                fresh.unit_a[i][:, :keep].copy_(
+                    old_a[:, :keep].to(device=dev, dtype=fresh.unit_a[i].dtype)
+                )
         if self.subject_state.wb_cache is not None and fresh.wb_cache is not None:
-            fresh.wb_cache = self.subject_state.wb_cache.detach()
+            fresh.wb_cache = WorkingBufferCache(
+                k_raw=self.subject_state.wb_cache.k_raw.detach().to(device=dev),
+                v=self.subject_state.wb_cache.v.detach().to(device=dev),
+                alive=self.subject_state.wb_cache.alive.detach().to(device=dev),
+            )
         self.subject_state = fresh.detach()
 
     def governed_growth_step(
@@ -336,6 +505,9 @@ class TaijiNativeRuntime:
         target.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "schema": SCHEMA,
+            "subject_id": self.subject_id,
+            "logical_tick": self.logical_tick,
+            "backbone_checkpoint_meta": dict(self.backbone_checkpoint_meta),
             "capsule": self.backbone.export_capsule(),
             "subject_state": self.subject_state.to_dict(),
             "growth_policy": self.growth_controller.policy.to_dict(),
@@ -355,17 +527,31 @@ class TaijiNativeRuntime:
         ckpt_path: str | Path,
         *,
         state_dir: str | Path | None = None,
+        device: torch.device | str = "cpu",
     ) -> TaijiNativeRuntime:
         """Restore `TaijiNativeRuntime` (`weights_only=True`) preserving identity & state."""
+        dev = torch.device(device)
         payload = torch.load(Path(ckpt_path), map_location="cpu", weights_only=True)
         if payload.get("schema") != SCHEMA:
             raise ValueError(f"Unsupported runtime checkpoint schema: {payload.get('schema')}")
-        backbone = TaijiNativeCognitiveBackbone.from_capsule(payload["capsule"])
+        backbone = TaijiNativeCognitiveBackbone.from_capsule(payload["capsule"]).to(dev)
         policy = NativeGrowthPolicy.from_dict(payload.get("growth_policy", {}))
-        rt = cls(backbone, state_dir=state_dir, growth_policy=policy)
+        rt = cls(
+            backbone,
+            state_dir=state_dir,
+            growth_policy=policy,
+            subject_id=str(payload.get("subject_id", "taiji-subject-0")),
+            logical_tick=int(payload.get("logical_tick", 0)),
+            backbone_checkpoint_meta=(
+                dict(payload["backbone_checkpoint_meta"])
+                if isinstance(payload.get("backbone_checkpoint_meta"), dict)
+                else {}
+            ),
+        )
         if isinstance(payload.get("subject_state"), dict):
-            rt.subject_state = NativeSubjectState.from_dict(payload["subject_state"])
+            rt.subject_state = NativeSubjectState.from_dict(payload["subject_state"], device=dev)
         if isinstance(payload.get("value_head"), dict):
             rt.value_head.load_state_dict(payload["value_head"], strict=True)
+        rt.value_head = rt.value_head.to(dev)
         rt.outcome_router.settled_event_ids.update(payload.get("settled_event_ids", []))
         return rt

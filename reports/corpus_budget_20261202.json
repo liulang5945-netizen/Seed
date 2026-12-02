@@ -1,0 +1,109 @@
+{
+  "schema": "taiji-corpus-budget-v1",
+  "created_utc": "2026-12-02T07:34:43Z",
+  "root": "data/taiji_curated_v1",
+  "unit": "utf-8 bytes of concatenated text/messages content (byte-level model -> bytes == tokens)",
+  "files": {
+    "data/taiji_curated_v1/zh/train.jsonl": {
+      "records": 1195927,
+      "chars": 695678870,
+      "bytes": 1941507327,
+      "cjk_chars": 553124023,
+      "ascii_chars": 72651800,
+      "other_chars": 69903047,
+      "dup_exact": 0,
+      "empty_or_bad": 0,
+      "bytes_per_char": 2.7908
+    },
+    "data/taiji_curated_v1/zh/val.jsonl": {
+      "records": 24596,
+      "chars": 14233111,
+      "bytes": 39835600,
+      "cjk_chars": 11368865,
+      "ascii_chars": 1429539,
+      "other_chars": 1434707,
+      "dup_exact": 0,
+      "empty_or_bad": 0,
+      "bytes_per_char": 2.7988
+    },
+    "data/taiji_curated_v1/en/train.jsonl": {
+      "records": 614301,
+      "chars": 1193412513,
+      "bytes": 1195525753,
+      "cjk_chars": 178183,
+      "ascii_chars": 1192206890,
+      "other_chars": 1027440,
+      "dup_exact": 0,
+      "empty_or_bad": 0,
+      "bytes_per_char": 1.0018
+    },
+    "data/taiji_curated_v1/en/val.jsonl": {
+      "records": 12422,
+      "chars": 23681871,
+      "bytes": 23724322,
+      "cjk_chars": 3166,
+      "ascii_chars": 23657687,
+      "other_chars": 21018,
+      "dup_exact": 0,
+      "empty_or_bad": 0,
+      "bytes_per_char": 1.0018
+    },
+    "data/taiji_curated_v1/mixed/train.jsonl": {
+      "records": 153213,
+      "chars": 118751576,
+      "bytes": 185571980,
+      "cjk_chars": 29005472,
+      "ascii_chars": 85303310,
+      "other_chars": 4442794,
+      "dup_exact": 0,
+      "empty_or_bad": 0,
+      "bytes_per_char": 1.5627
+    },
+    "data/taiji_curated_v1/mixed/val.jsonl": {
+      "records": 3128,
+      "chars": 2431488,
+      "bytes": 3839263,
+      "cjk_chars": 611714,
+      "ascii_chars": 1726675,
+      "other_chars": 93099,
+      "dup_exact": 0,
+      "empty_or_bad": 0,
+      "bytes_per_char": 1.579
+    },
+    "data/taiji_curated_v1/agent/train.jsonl": {
+      "records": 1574342,
+      "chars": 10444163584,
+      "bytes": 10869767419,
+      "cjk_chars": 139097098,
+      "ascii_chars": 10229304929,
+      "other_chars": 75761557,
+      "dup_exact": 0,
+      "empty_or_bad": 0,
+      "bytes_per_char": 1.0408
+    },
+    "data/taiji_curated_v1/agent/val.jsonl": {
+      "records": 32369,
+      "chars": 214586827,
+      "bytes": 223305357,
+      "cjk_chars": 2837160,
+      "ascii_chars": 210187536,
+      "other_chars": 1562131,
+      "dup_exact": 0,
+      "empty_or_bad": 0,
+      "bytes_per_char": 1.0406
+    }
+  },
+  "total": {
+    "records": 3610298,
+    "chars": 12706939840,
+    "bytes": 14483077021,
+    "cjk_chars": 736225681,
+    "ascii_chars": 11816468366,
+    "other_chars": 154245793,
+    "dup_exact": 0,
+    "empty_or_bad": 0
+  },
+  "train_bytes": 14192372479,
+  "val_bytes": 290704542,
+  "cpu_seconds": 180.5
+}

@@ -59,6 +59,11 @@
 | **N35** | 模型级联合确认（原 29，首次读 check / final） | **已收口（有界部分确认，D-682）** | `N35.1.90` `engineering_failure`；`N35.1.91` 方案 B1 **8/9 门 3/3 过**（`confirm_partial`，`944.33/1,500 CPU`）；两批 seed 作废、零 `check/final`；[CLOSEOUT-N35](reference/CLOSEOUT-N35_20261126.md) |
 | N36 | 交付与接管（原 30） | **已收口（有界交付，D-685）** | `N36.1.01` `delivery_package_ready`（`D1..D5` 5/5 过、`23.06/100 CPU`）＋中文操作手册；[CLOSEOUT-N36](reference/CLOSEOUT-N36_20261126.md) |
 | N37 | 运营状态机（原 §15） | **已收口（有界运营，D-688）** | `N37.1.01` `ops_state_machine_ready`（`O1..O6` 6/6 过、`23.22/100 CPU`、3/3 单测、零 `check/final`）；[CLOSEOUT-N37](reference/CLOSEOUT-N37_20261126.md) |
+| **N38** | 开放中文原生字节组骨干预训练（`taiji-native-byte-group-v4`） | **云端预训练推进中；L4 `step=3750` 权重已归位（`val_bpb=1.6708`，D-691）** | [MEMO-N38-STAGE0-PREFLIGHT](reference/MEMO-N38-STAGE0-PREFLIGHT_20261126.md)、`data/n38_native_zh_v4_l4/checkpoints/best.pt`（`22.69M`、2 次 SVD 零遗忘生长）；零 `check/final` |
+| **N39** | 算法架构大闭环（`TaijiNativeRuntime` 接管 `Seed`＋真实巩固＋价值校准＋多模态） | **▶ 当前活动探索阶段（`N39.1.01` 队首，D-691）** | [N39–N42 续期路线](reference/PLAN-N39-N42_NATIVE_CLOSED_LOOP_LIVING_REFLEX_20261202.md)；以 `N38` 为可热替换基底先闭合运行时/巩固/选择/感知闭环 |
+| N40 | 持续生命体引擎（内稳态驱力＋无输入心跳＋清醒-睡眠巩固＋单一自传体时间线） | **已立项（待 `N39` 闭合后推进）** | 见 [N39–N42 续期路线 §2.2](reference/PLAN-N39-N42_NATIVE_CLOSED_LOOP_LIVING_REFLEX_20261202.md#22-n40持续生命体引擎优先级-p1) |
+| N41 | 分层快慢反射弧架构（`System-0/1/2` 毫秒本能＋痛觉脉冲＋非真机双靶场＋睡眠蒸馏） | **已立项（待 `N40` 心跳通道就绪后推进）** | 见 [N39–N42 续期路线 §2.3](reference/PLAN-N39-N42_NATIVE_CLOSED_LOOP_LIVING_REFLEX_20261202.md#23-n41分层快慢反射弧架构优先级-p2) |
+| N42 | 云端新基底热替换与全轴联合确认 | **终局确认门（未准入）** | 见 [N39–N42 续期路线 §2.4](reference/PLAN-N39-N42_NATIVE_CLOSED_LOOP_LIVING_REFLEX_20261202.md#24-n42云端新基底热替换与全轴联合确认优先级-p3) |
 
 自 D-20261124-464 起 P0 线冻结；新卡一律按 `N<阶段>.<线>.<卡>` 编号（探索 01–89、确认 90–99），探索卡不得使用 `verified`。
 
@@ -660,4 +665,4 @@ stateDiagram-v2
 <a id="本轮规划边界与下一轮立项"></a>
 <a id="根目标覆盖与研究准入边界"></a>
 
-当前执行位置（**2026-11-26 `N36.1.01` 有界交付/接管包就绪口径**）：`≤N30` 冻结；`N31` 有界交付结案（D-499）；`N32` 阶段收口（D-552）；`N33` 阶段收口（D-609）；`N34` 已正式收口（[CLOSEOUT-N34](reference/CLOSEOUT-N34_20261126.md)）；`N35` 已正式收口（[CLOSEOUT-N35](reference/CLOSEOUT-N35_20261126.md)）；**`N36` 有界交付/接管包 `N36.1.01` 已就绪**（[N36-ADMISSION](reference/N36-ADMISSION_20261126.md) / [RESULT-N36-1-01](reference/RESULT-N36-1-01_20261126.md)，D-683/684）：`taiji/bounded_delivery_runtime.py` ＋ `scripts/taiji_n36_takeover.py` 在 `D1..D5`（fail-closed 完整性、跨进程复现、崩溃恢复、生命周期/回滚、`check/final` 封存与消融真实性）`5/5` 通过（`23.06/100 CPU`，零确认 seed/`check`/`final`）。总表同步于 [证据汇总](reference/EVIDENCE-SUMMARY-EXPLORATION_20261126.md) 与 [目标覆盖矩阵](reference/COVERAGE-MATRIX_20261126.md)。
+当前执行位置（**2026-12-02 `N39–N42` 主线接续口径，D-20261202-691**）：`≤N30` 冻结；`N31` 有界交付结案（D-499）；`N32` 阶段收口（D-552）；`N33` 阶段收口（D-609）；`N34` 已正式收口（[CLOSEOUT-N34](reference/CLOSEOUT-N34_20261126.md)）；`N35` 已正式收口（[CLOSEOUT-N35](reference/CLOSEOUT-N35_20261126.md)）；`N36` 已正式收口（[CLOSEOUT-N36](reference/CLOSEOUT-N36_20261126.md)）；`N37` 已正式收口（[CLOSEOUT-N37](reference/CLOSEOUT-N37_20261126.md)）；**`N38`** `taiji-native-byte-group-v4` 云端 L4 `opt_step=3750` 权重已归位至 `data/n38_native_zh_v4_l4/checkpoints/best.pt`（`val_bpb=1.6708`，云端继续训练可热替换）；**唯一后继队列 `N39 → N40 → N41 → N42`** 已并入主线（[PLAN-N39-N42](reference/PLAN-N39-N42_NATIVE_CLOSED_LOOP_LIVING_REFLEX_20261202.md)），**当前唯一队首＝`N39.1.01`（`TaijiNativeRuntime` 基底接管与热替换＋`Seed` 托管接入）**。总表同步于 [证据汇总](reference/EVIDENCE-SUMMARY-EXPLORATION_20261126.md) 与 [目标覆盖矩阵](reference/COVERAGE-MATRIX_20261126.md)。

@@ -30,7 +30,14 @@ Taiji 的设计围绕五个相互关联的方向展开：
    └──────── 环境反馈与学习 ──────────┘
 ```
 
-Python 实现现已包含两条核心路径：当前主线正在预训练与合龙的 **态极原生纯字节有状态神经群底座**（`taiji/native_cognitive_backbone.py`、`taiji/native_runtime.py`：纯 UTF-8 字节、异质时间尺度持久神经群、精确 `u2_operators.fp1` KKT 快记忆、SVD 中性出生与五态单元生命周期、U2 §7 复制头、9 态外部动作台账与 5 平面结果分流）以及早期 `TSK-v8` 局部稀疏底层内核。[代码 Wiki](TAIJI_CODE_WIKI.md)与[项目站点](https://taij-seed-liulang.traesite.cn/)提供机制到源码的完整映射。
+当前研究主线是 **`taiji-native-byte-group-v4` 原生字节组骨干**，实现见 [native_cognitive_backbone.py](taiji/native_cognitive_backbone.py)：
+
+- **字节编码与生成**：原始 UTF-8 字节输入（259 个基础符号）、三层因果卷积、每 4 字节一个 patch；结合前一 patch 上下文与当前字节特征，输出 257 类下一字节分布，并约束生成结果为合法 UTF-8。
+- **分层持久状态**：默认两阶段、六个不同时间尺度的神经群，输入条件化门控与低秩递归；层间使用 [RoPE 窗口工作注意力](taiji/native_working_attention.py) 和 SwiGLU 残差变换，而非标准 Transformer 层堆叠。
+- **快记忆与原文复制**：逐 patch 的 Delta 误差修正快记忆、范数约束与逐字节读取，以及 U2 §7 生成/复制头；通用 FP1/KKT 求解器另保留在 [u2_operators.py](taiji/u2_operators.py)，不是 v4 热路径每步调用的求解器。
+- **继承式生长**：SVD 信用方向、中性单元出生、五态生命周期与 [影子生长验证](taiji/native_growth_controller.py)；出生中性、适应后保持和生长净收益分别检验，工程触发器不等于已学得的自主成长。
+
+[TaijiNativeRuntime](taiji/native_runtime.py) 托管骨干和持续状态，并接入条件价值头、九态外部行动台账与五平面反馈治理；真实反馈学习和联合决策闭环仍在推进。早期 `TSK-v8` 保留为兼容路径，默认 `Seed()` 仍使用该适配器；[代码 Wiki](TAIJI_CODE_WIKI.md)主要记录这条历史路径，不是当前 v4 的完整规格。
 
 ## 仓库里有什么
 
@@ -54,7 +61,28 @@ python -m pip install -e ".[dev]"
 python -m pytest tests/seed/test_project_identity.py -q
 ```
 
-下面的小型 Python 示例展示字节学习与内存中的 checkpoint 恢复：
+### 加载当前 v4 骨干
+
+需要先准备本地 v4 训练 checkpoint；模型权重和训练语料不随 Git 仓库分发。下面的路径对应当前 L4 权重归位位置，也可以替换为自己的同类 checkpoint：
+
+```python
+from seed import Seed
+
+runtime = Seed.open_native_runtime(
+    "data/n38_native_zh_v4_l4/checkpoints/best.pt",
+    state_dir="data/native_runtime",
+    device="cpu",
+)
+response = runtime.observe_and_respond("清晨的阳光洒在湖面上，", max_new_bytes=64)
+print(response["text"])
+runtime.save("data/native_runtime/runtime.pt")
+```
+
+这是有状态字节续写入口，不是已确认的通用聊天模型。运行时另提供 `hot_swap_backbone_checkpoint()` 接口，用于同谱系兼容拓扑的权重换入；新权重的能力与状态语义保持仍需验证。
+
+### 兼容路径与服务
+
+下面的小型 Python 示例使用默认 `Seed()` 的早期 TSK-v8 路径，展示字节学习与内存中的 checkpoint 恢复，而非训练上述 v4 骨干：
 
 ```python
 from seed import Seed
@@ -87,12 +115,16 @@ python scripts/taiji_n37_ops.py init-ops --bundle-dir ./taiji_bundle --initial-s
 
 ## 近期成果
 
-截至 **2026-11-27**，有界主线（`≤N30 → N31 → N32 → N33 → N34 → N35 → N36 → N37`）已在 `bounded_closed_vocab_and_multimodule_v1` 范围内完成全部收口（**`check` / `final` 读取 0 次**）：
-- **已确认有界能力（`N33–N35`）**：百会话五模块联合耐久（`N34.5.90`）、封闭词表中文多轮指代、两族合成物理因果迁移、在线 Beta 可信度学习、学习式不确定性校准与在位生长（`N34.9.90`、`N35.1.91` 8/9 门 3/3 通过）。
-- **有界交付与 `§15` 运营状态机（`N36 / N37`）**：独立可接管运行包（[CLOSEOUT-N36](plans/reference/CLOSEOUT-N36_20261126.md)，`D1..D5` 5/5 过）与 8 态运营状态机、6 步日常影子升级及三层变更分流（[CLOSEOUT-N37](plans/reference/CLOSEOUT-N37_20261126.md)，`O1..O6` 6/6 过）。
-- **进行中的 `N38` 态极原生纯字节底座预训练与统一运行时**：`taiji-native-byte-group-v2`（`native_byte_mid`，1,455 万参数起可自发生长、纯 UTF-8 字节 `BYTE_VOCAB=259`、零 BPE、零 Transformer、4 异质持久神经群、`u2_operators.fp1` KKT 快记忆、SVD 中性出生与五态单元生命周期、U2 §7 复制头、动态宏字节词表挂接与统一 [TaijiNativeRuntime](taiji/native_runtime.py)）正在通过批处理 `bmm` 加速跑 24 小时开放中文 CPU 预训练（`float32` 稳态 `~5,000+ bytes/sec`）；`mid_18m` Transformer 仅作为外部对照基线留存（已留存 `best_val_loss = 5.0442`）。
+截至 **2026-12-02**，**`N38` 云端预训练与 `N39` 运行时配套工程并行推进**；当前队首为 `N39.1.01`，后续顺序为 `N39 → N40 → N41 → N42`，见 [主线总纲 §0.3′](plans/MAINLINE.md) 与 [N39–N42 路线](plans/reference/PLAN-N39-N42_NATIVE_CLOSED_LOOP_LIVING_REFLEX_20261202.md)。
 
-开放词表自然中文、真机传感器/执行器、24 小时现场试运行、主体内学习式自主策略（`VX5`）与 `check / final` 分区仍明确标为**未验证 / 不签署**。全局收束见 [CONSOLIDATION_20261126](plans/reference/CONSOLIDATION_20261126.md) 与 [主线总纲](plans/MAINLINE.md)。
+- **有界主线已收口（`N31–N37`）**：范围仍为 `bounded_closed_vocab_and_multimodule_v1`；包括百会话多模块耐久、封闭词表中文指代、合成物理因果迁移、可信度学习及不确定性校准，`N35.1.91` 为 8/9 门、3/3 种子通过的有界部分确认，不代表完整认知能力。
+- **有界交付与运营（`N36 / N37`）**：[接管包](plans/reference/CLOSEOUT-N36_20261126.md) `D1..D5` 5/5 过，[运营状态机](plans/reference/CLOSEOUT-N37_20261126.md) `O1..O6` 6/6 过；这些历史范围的结果不自动转移为 v4 的能力证明。
+- **`N38` 原生 v4 预训练**：已归位的 L4 checkpoint 快照为 `opt_step=3750`、`22,693,675` 参数，含两次 SVD 单元生长；保留集 `val_bpb=1.6708`、独立清洗验证集 `bpb=1.7866`（[基线记录](plans/reference/PLAN-N39-N42_NATIVE_CLOSED_LOOP_LIVING_REFLEX_20261202.md#0-衔接基线n38-当前资产与约束)），不是实时云端进度或通用对话评分。[训练入口](scripts/training/n38_2_02_pretrain_native_zh.py)支持连续状态、截断反向传播、AdamW、混合精度、预取与 CUDA Graph；Transformer 仅保留为外部对照。
+- **`N39` 算法与运行时闭环**：已加入训练 checkpoint 加载、身份/逻辑时间保存恢复、热替换及 `Seed.open_native_runtime()` 托管入口，并有[桥接回归测试](tests/test_n39_1_01_native_runtime_bridge_20261202.py)；真实反馈驱动的在线学习、快慢巩固、价值联合训练/校准和非文本观测接入仍待推进，未宣称整个阶段完成。
+- **语料配套**：[预算实测](plans/reference/CORPUS-BUDGET_20261202.md)记录策展集 361 万条、14.48 GB 文本 UTF-8 字节，其中工具转录约占 76.6%，须与自然文本预训练料分账；已加入 Ultra-FineWeb 下载/筛选工具，[单分片试导入](reports/ultrafineweb_import_20261202.json)保留 91,336 条，不等于这些新增语料已训练进当前权重。
+- **后续规划**：`N40` 持续活动与清醒–睡眠巩固、`N41` 快慢反射弧、`N42` 新基底热替换后的联合确认，均按路线逐阶段验证，不作为现有能力发布。
+
+开放词表通用中文对话、真实多模态/真机控制、24 小时现场运行及完整自主发展仍**未确认**；上述主线接续保持 **`check` / `final` 零读取**，工程接口、局部测试和预训练指标不替代能力验收。历史阶段边界见 [CONSOLIDATION_20261126](plans/reference/CONSOLIDATION_20261126.md)。
 
 ## 进一步了解
 

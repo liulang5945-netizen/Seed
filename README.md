@@ -30,7 +30,14 @@ Observations → Perception → State, memory and reasoning → Action
      └──────────── Environment feedback and learning ──────┘
 ```
 
-The Python implementation includes both the active **态极 (Taiji) native byte-group backbone** (`taiji/native_cognitive_backbone.py`, `taiji/native_runtime.py`: raw UTF-8 bytes, heterogeneous persistent neural groups, exact `u2_operators.fp1` KKT fast memory, SVD neutral birth, and unified 9-state action / 5-plane outcome governance) and the earlier `TSK-v8` local sparse substrate. The [code wiki](TAIJI_CODE_WIKI.md) and [Project Site](https://taij-seed-liulang.traesite.cn/) map these mechanisms to their implementations.
+The active research path is the **`taiji-native-byte-group-v4` native byte-group backbone**, implemented in [native_cognitive_backbone.py](taiji/native_cognitive_backbone.py):
+
+- **Byte encoding and generation:** raw UTF-8 input (259 base symbols), three causal convolution layers and four-byte patches; the decoder combines prior-patch context with current-byte features to predict 257 output classes, with UTF-8 validity constraints during generation.
+- **Hierarchical persistent state:** two stages and six neural groups with distinct timescale bands by default, input-conditioned gates and low-rank recurrence; [RoPE working-buffer attention](taiji/native_working_attention.py) and SwiGLU residual transforms connect the stages rather than a standard Transformer layer stack.
+- **Fast memory and verbatim copy:** per-patch Delta error-correcting memory updates with a norm bound, per-byte memory reads and the U2 §7 generate/copy head; the general FP1/KKT solver remains in [u2_operators.py](taiji/u2_operators.py), separate from the v4 per-tick hot path.
+- **Inherited growth:** SVD credit directions, neutral unit birth, a five-stage lifecycle and [shadow growth verification](taiji/native_growth_controller.py); birth neutrality, post-adaptation retention and net growth benefit are evaluated separately, and engineering triggers are not evidence of learned autonomous growth.
+
+[TaijiNativeRuntime](taiji/native_runtime.py) hosts the backbone and persistent state alongside a conditional value head, a nine-state external-action ledger and five-plane outcome governance; real-feedback learning and joint decision-making remain work in progress. The earlier `TSK-v8` remains a compatibility path and is still the default behind `Seed()`; the [code wiki](TAIJI_CODE_WIKI.md) primarily documents that historical path, not the complete current v4 specification.
 
 ## What is in this repository
 
@@ -54,7 +61,28 @@ python -m pip install -e ".[dev]"
 python -m pytest tests/seed/test_project_identity.py -q
 ```
 
-The small Python API below demonstrates byte learning and an in-memory checkpoint round trip:
+### Load the current v4 backbone
+
+Prepare a local v4 training checkpoint first; model weights and training corpora are not distributed with the Git repository. The example uses the current local destination for the L4 checkpoint; replace it with your own compatible checkpoint if needed:
+
+```python
+from seed import Seed
+
+runtime = Seed.open_native_runtime(
+    "data/n38_native_zh_v4_l4/checkpoints/best.pt",
+    state_dir="data/native_runtime",
+    device="cpu",
+)
+response = runtime.observe_and_respond("清晨的阳光洒在湖面上，", max_new_bytes=64)
+print(response["text"])
+runtime.save("data/native_runtime/runtime.pt")
+```
+
+This is a stateful byte-continuation interface, not a qualified general-purpose chat model. The runtime also exposes `hot_swap_backbone_checkpoint()` for compatible topologies within the same lineage; capability and state-semantic retention under new weights still require validation.
+
+### Compatibility path and services
+
+The small Python API below uses the earlier TSK-v8 path behind the default `Seed()` to demonstrate byte learning and an in-memory checkpoint round trip; it does not train the v4 backbone above:
 
 ```python
 from seed import Seed
@@ -87,12 +115,16 @@ Client setup and build instructions are in [Taiji Harness contributing](taiji-ha
 
 ## Recent research
 
-As of **2026-11-27**, the bounded mainline (`≤N30 → N31 → N32 → N33 → N34 → N35 → N36 → N37`) has completed full closeout within `bounded_closed_vocab_and_multimodule_v1` (**0 `check` / 0 `final` reads**):
-- **Confirmed bounded capabilities (`N33–N35`)**: 100-session multi-module durability (`N34.5.90`), closed-vocab multi-turn Chinese coreference, synthetic two-family physics causal transfer, online Beta credibility learning, calibrated uncertainty, and in-place plastic growth (`N34.9.90`, `N35.1.91` 8/9 gates 3/3 pass).
-- **Bounded delivery & §15 operational state machine (`N36 / N37`)**: Self-contained takeover runtime ([CLOSEOUT-N36](plans/reference/CLOSEOUT-N36_20261126.md), `D1..D5` 5/5 pass) and 8-state operational FSM with 6-step shadow upgrade & 3-tier change routing ([CLOSEOUT-N37](plans/reference/CLOSEOUT-N37_20261126.md), `O1..O6` 6/6 pass).
-- **Active `N38` Taiji native byte-group pretraining & unified governance runtime**: `taiji-native-byte-group-v2` (`native_byte_mid`, 14.55M params, pure UTF-8 bytes `BYTE_VOCAB=259`, ZERO BPE, ZERO Transformer, 4 heterogeneous persistent neural groups, exact `u2_operators.fp1` KKT fast memory, SVD zero-in neutral birth & 5-stage unit lifecycle, U2 §7 copy head, dynamic macro-byte vocabulary hook, and unified [TaijiNativeRuntime](taiji/native_runtime.py)) is running 24h CPU pretraining with batched `bmm` acceleration (`~5,000+ bytes/sec` in `float32`); `mid_18m` Transformer (`best_val_loss = 5.0442`) is retained strictly as an external comparison baseline.
+As of **2026-12-02**, **`N38` cloud pretraining and `N39` runtime engineering proceed in parallel**; the current work item is `N39.1.01`, followed by the `N39 → N40 → N41 → N42` sequence in [MAINLINE §0.3′](plans/MAINLINE.md) and the [N39–N42 roadmap](plans/reference/PLAN-N39-N42_NATIVE_CLOSED_LOOP_LIVING_REFLEX_20261202.md).
 
-Open-vocab natural Chinese, real physical sensors/actuators, 24h live field trials, learned internal autonomous policies (`VX5`), and `check / final` splits remain explicitly **unverified / not signed**. See [CONSOLIDATION_20261126](plans/reference/CONSOLIDATION_20261126.md) and [MAINLINE](plans/MAINLINE.md).
+- **Bounded mainline closed out (`N31–N37`):** the scope remains `bounded_closed_vocab_and_multimodule_v1`, covering 100-session multi-module durability, closed-vocabulary Chinese coreference, synthetic physical causal transfer, credibility learning and uncertainty calibration; `N35.1.91` is a bounded partial confirmation with 8/9 gates passing across 3/3 seeds, not confirmation of the complete cognitive architecture.
+- **Bounded delivery and operations (`N36 / N37`):** the [takeover package](plans/reference/CLOSEOUT-N36_20261126.md) passed `D1..D5` 5/5 and the [operational state machine](plans/reference/CLOSEOUT-N37_20261126.md) passed `O1..O6` 6/6; evidence from these historical scopes does not automatically qualify v4 capabilities.
+- **`N38` native v4 pretraining:** the locally restored L4 checkpoint snapshot is at `opt_step=3750` with `22,693,675` parameters and two SVD unit-growth events; retention-set `val_bpb=1.6708` and separate clean-validation `bpb=1.7866` are recorded in the [baseline](plans/reference/PLAN-N39-N42_NATIVE_CLOSED_LOOP_LIVING_REFLEX_20261202.md#0-衔接基线n38-当前资产与约束), not live cloud progress or general-chat scores. The [training entrypoint](scripts/training/n38_2_02_pretrain_native_zh.py) supports continuous state, truncated backpropagation, AdamW, mixed precision, prefetching and CUDA Graphs; the Transformer remains an external comparison only.
+- **`N39` algorithm/runtime integration:** training-checkpoint loading, identity/logical-time persistence, hot-swap and the `Seed.open_native_runtime()` hosting entrypoint are implemented with [bridge regression tests](tests/test_n39_1_01_native_runtime_bridge_20261202.py); real-feedback online learning, fast/slow consolidation, joint value training/calibration and non-text observations remain upcoming work, not a completed-stage claim.
+- **Corpus preparation:** the [budget measurement](plans/reference/CORPUS-BUDGET_20261202.md) records 3.61 million curated records and 14.48 GB of text UTF-8 bytes, approximately 76.6% of which are tool transcripts that must be accounted for separately from natural-text pretraining data; Ultra-FineWeb download/filter tools and a [single-shard trial import](reports/ultrafineweb_import_20261202.json) retaining 91,336 records are available, without implying that this new data has already trained the current checkpoint.
+- **Planned stages:** `N40` continuous activity and wake/sleep consolidation, `N41` fast/slow reflex pathways, and `N42` joint confirmation after a new-backbone hot-swap remain staged research work rather than released capabilities.
+
+Open-vocabulary general Chinese dialogue, real multimodal/physical control, 24-hour field operation and complete autonomous development remain **unconfirmed**; this mainline continuation maintains **0 `check` / 0 `final` reads**, and engineering interfaces, local tests and pretraining metrics do not replace capability acceptance. Historical scope boundaries are recorded in [CONSOLIDATION_20261126](plans/reference/CONSOLIDATION_20261126.md).
 
 ## Read more
 

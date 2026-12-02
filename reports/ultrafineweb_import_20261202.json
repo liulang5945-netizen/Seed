@@ -1,0 +1,37 @@
+{
+  "schema": "taiji-ultrafineweb-import-v1",
+  "created_utc": "2026-12-02T08:24:08Z",
+  "input": "data/raw/ultrafineweb_zh",
+  "output": "data/clean_ultrafineweb/zh",
+  "params": {
+    "expect_lang": "zh",
+    "min_score": 0.85,
+    "min_chars": 400,
+    "max_chars": 20000,
+    "limit": 1,
+    "stage2": true
+  },
+  "stats": {
+    "records_in": 511745,
+    "drop_low_score": 375917,
+    "bytes_out": 378292346,
+    "chars_out": 146561887,
+    "drop_list_verse": 5389,
+    "drop_too_short": 24846,
+    "drop_lang_mismatch": 8073,
+    "drop_char_run": 1147,
+    "drop_repeat_lines": 2333,
+    "drop_repeat_segment": 1218,
+    "drop_too_long": 301,
+    "drop_fffd": 175,
+    "drop_symbols": 749,
+    "drop_html": 90,
+    "drop_exact_dup": 102,
+    "drop_near_dup": 47,
+    "drop_table_like": 22,
+    "records_out": 91336,
+    "shards_done": 1
+  },
+  "failures": 0,
+  "wall_seconds": 90.8
+}
