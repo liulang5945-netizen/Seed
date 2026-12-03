@@ -21,6 +21,9 @@
    `pytest tests/taiji_native/test_prereg_wording_corpus_ratchet_contract.py -q`。
    这一条已第三次被违反（run 40024125106 / 40166946185 / 47085843629），
    前两次只在 §2.2 写了义务，没有写进推送前清单，所以复发了。
+   现在由本机 `.git/hooks/pre-commit` 强制：暂存任何
+   `plans/reference/PLAN-*.md` 时先跑该测试，红则拒绝提交。
+   2026-12-03 已做双向验证：不合格文档 rc=1、合规文档 rc=0。
 
 ## 1. 新测试的平台纪律
 
