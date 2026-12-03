@@ -183,7 +183,12 @@ def test_real_cloud_step10750_full_pool_recycle_probe(tmp_path: Path) -> None:
 
 
 def test_fast_reflex_head_unified_base_and_habit_plasticity(tmp_path: Path) -> None:
-    # 1. Neutral base-unit birth invariant: 0.0 exact logit shift before training.
+    # 1. Neutral base-unit birth invariant: zero outgoing path + ULP-level shift.
+    #    原断言为 (post-pre).abs().max() == 0.0；CI run 47116754069 实测 3.725e-09。
+    #    原因不是中性被破坏：mlp_hidden 由 96 增到 102 维后，BLAS 的归约顺序改变，
+    #    浮点加法不满足结合律。中性本身用下面两条一起守：
+    #      (a) 结构断言：新增列必须精确为零通路（做强断言，不受浮点影响）；
+    #      (b) 数值断言：logit 差不超过 8 ULP 量级的容差。
     torch.manual_seed(4412)
     head = FastReflexHead(d_model=64)
     h0 = torch.randn((8, 64))
@@ -195,7 +200,11 @@ def test_fast_reflex_head_unified_base_and_habit_plasticity(tmp_path: Path) -> N
         post_logits = head(h0, loc, aux)
     assert gb["added"] == 6
     assert head.n_base_units == 102
-    assert float((post_logits - pre_logits).abs().max().item()) == 0.0
+    old_units = 96
+    assert float(head.action_logits.weight[:, old_units:].abs().max().item()) == 0.0
+    eps = float(torch.finfo(post_logits.dtype).eps)
+    tolerance = 8 * eps * max(1.0, float(pre_logits.abs().max().item()))
+    assert float((post_logits - pre_logits).abs().max().item()) <= tolerance
 
     # 2. End-to-end runtime unified pruning of BOTH weak base units & weak habit units + persistence.
     rt = TaijiNativeRuntime.from_preset(
