@@ -2,19 +2,214 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 import torch
 
 from seed import Seed
-from taiji.development_learning import LearningPermissionPolicy, VerifiedOutcomeEvent
-from taiji.native_cognitive_backbone import NATIVE_PRESETS, NativeSubjectState
+from taiji.development_learning import (
+    SCHEMA as LEARNING_SCHEMA,
+)
+from taiji.development_learning import (
+    LearningPermissionPolicy,
+    LearningReceipt,
+    VerifiedOutcomeEvent,
+)
+from taiji.native_cognitive_backbone import (
+    NATIVE_PRESETS,
+    NativeBackboneConfig,
+    NativeSubjectState,
+)
 from taiji.native_runtime import (
     TaijiNativeRuntime,
     _is_medium_psi_param,
     _score_prompt_target_neg_nll,
 )
+
+
+def _recovery_runtime(state_dir: Path, **kwargs) -> TaijiNativeRuntime:
+    return TaijiNativeRuntime.from_preset(
+        NativeBackboneConfig(
+            d_model=32,
+            byte_emb_dim=8,
+            n_stages=2,
+            n_groups=2,
+            group_units=8,
+            rec_rank=4,
+            unit_gate_rank=4,
+            working_attn_heads=4,
+            working_attn_window=8,
+            fast_key_dim=4,
+            fast_val_dim=4,
+            psi_rank=4,
+            max_seq_bytes=32,
+        ),
+        state_dir=state_dir,
+        **kwargs,
+    )
+
+
+def test_learning_policy_survives_checkpoint_without_reopening_permissions(tmp_path: Path) -> None:
+    policy = LearningPermissionPolicy(
+        allow_fast_f=False,
+        allow_medium_psi=False,
+        max_retention_drop=0.0,
+        min_gain=0.1,
+    )
+    rt = _recovery_runtime(tmp_path / "policy", learning_policy=policy)
+    path = tmp_path / "policy.pt"
+    rt.save(path)
+    restored = TaijiNativeRuntime.load(path, state_dir=rt.state_dir)
+    assert asdict(restored.outcome_router.policy) == asdict(policy)
+
+
+@pytest.mark.parametrize("crash_before_learning", [True, False])
+def test_settled_action_replays_uncommitted_learning_without_reexecution(
+    tmp_path: Path,
+    crash_before_learning: bool,
+) -> None:
+    rt = _recovery_runtime(tmp_path / "learning")
+    rt.commit_timeline()
+    initial = rt.backbone.groups[0].psi_u.detach().clone()
+    calls = {"executor": 0, "learn": 0}
+
+    def execute():
+        calls["executor"] += 1
+        return {"receipt_id": "r1", "authorized": True}
+
+    def learner(runtime):
+        def learn(event, **kwargs):
+            assert kwargs["feedback_prompt"] == "question"
+            assert kwargs["feedback_target"] == "answer"
+            assert event.reward == 0.8
+            calls["learn"] += 1
+            with torch.no_grad():
+                runtime.backbone.groups[0].psi_u.add_(0.3)
+            runtime.outcome_router.settled_event_ids.add(event.event_id)
+            return LearningReceipt(
+                schema=LEARNING_SCHEMA,
+                receipt_id="lr1",
+                event_id=event.event_id,
+                accepted=True,
+                reject_reason="",
+                updated_planes=("medium_psi",),
+                retention_drop=0.0,
+                gain=0.3,
+                cost=0.0,
+            )
+
+        return learn
+
+    if crash_before_learning:
+        with (
+            patch.object(rt, "consolidate_verified_outcome", side_effect=RuntimeError("crash")),
+            pytest.raises(RuntimeError, match="crash"),
+        ):
+            rt.propose_and_execute_action(
+                "a",
+                idempotency_key="i",
+                intent_digest="d",
+                executor_fn=execute,
+                feedback_prompt="question",
+                feedback_target="answer",
+                reward=0.8,
+            )
+    else:
+        with patch.object(rt, "consolidate_verified_outcome", side_effect=learner(rt)):
+            rt.propose_and_execute_action(
+                "a",
+                idempotency_key="i",
+                intent_digest="d",
+                executor_fn=execute,
+                feedback_prompt="question",
+                feedback_target="answer",
+                reward=0.8,
+            )
+
+    restored, _ = TaijiNativeRuntime.recover_from_dir(rt.state_dir)
+    torch.testing.assert_close(restored.backbone.groups[0].psi_u, initial)
+    with patch.object(restored, "consolidate_verified_outcome", side_effect=learner(restored)):
+        result = restored.propose_and_execute_action(
+            "a",
+            idempotency_key="i",
+            intent_digest="d",
+            executor_fn=execute,
+        )
+    assert result["learning_receipt"] is not None and result["learning_receipt"].accepted
+    assert calls["executor"] == 1
+    torch.testing.assert_close(restored.backbone.groups[0].psi_u, initial + 0.3)
+    restored.commit_timeline()
+    twice, _ = TaijiNativeRuntime.recover_from_dir(rt.state_dir)
+    with patch.object(
+        twice, "consolidate_verified_outcome", side_effect=AssertionError("duplicate learning")
+    ):
+        duplicate = twice.propose_and_execute_action(
+            "a",
+            idempotency_key="i",
+            intent_digest="d",
+            executor_fn=execute,
+        )
+    assert duplicate["idempotent_replay"]
+    assert calls["executor"] == 1
+
+
+def test_callback_failure_rolls_back_before_retry(tmp_path: Path) -> None:
+    rt = _recovery_runtime(tmp_path / "callback")
+    calls = {"external": 0, "learning": 0}
+    initial = rt.subject_state.h_states[0].clone()
+
+    def execute():
+        calls["external"] += 1
+        return {"receipt_id": "callback_receipt", "authorized": True}
+
+    def apply(_planes):
+        calls["learning"] += 1
+        rt.subject_state.h_states[0].add_(1)
+        if calls["learning"] == 1:
+            raise RuntimeError("partial_update")
+
+    kwargs = dict(
+        idempotency_key="callback",
+        intent_digest="digest",
+        executor_fn=execute,
+        apply_learning_fn=apply,
+        eval_new_fn=lambda: float(rt.subject_state.h_states[0].mean()),
+    )
+    first = rt.propose_and_execute_action("callback", **kwargs)
+    assert first["learning_receipt"].reject_reason == "update_exception:RuntimeError"
+    torch.testing.assert_close(rt.subject_state.h_states[0], initial)
+    second = rt.propose_and_execute_action("callback", **kwargs)
+    assert second["learning_receipt"].accepted
+    assert calls == {"external": 1, "learning": 2}
+    torch.testing.assert_close(rt.subject_state.h_states[0], initial + 1)
+
+
+def test_rejected_learning_remains_terminal_after_recovery(tmp_path: Path) -> None:
+    rt = _recovery_runtime(tmp_path / "rejected")
+    rt.commit_timeline()
+    rt.propose_and_execute_action(
+        "rejected",
+        idempotency_key="rejected",
+        intent_digest="digest",
+        executor_fn=lambda: {"receipt_id": "rejected_receipt", "authorized": False},
+        feedback_prompt="Q",
+        feedback_target="A",
+    )
+    recovered, _ = TaijiNativeRuntime.recover_from_dir(rt.state_dir)
+    with patch.object(
+        recovered, "consolidate_verified_outcome", side_effect=AssertionError("retry_rejected")
+    ):
+        result = recovered.propose_and_execute_action(
+            "rejected",
+            idempotency_key="rejected",
+            intent_digest="digest",
+            executor_fn=lambda: pytest.fail("duplicate execution"),
+        )
+    assert result["idempotent_replay"]
+    assert result["learning_receipt"] is None
 
 
 def _snapshot_all_params(rt: TaijiNativeRuntime) -> dict[str, torch.Tensor]:

@@ -222,6 +222,8 @@ class WakeSleepConsolidator:
         self.max_batches = max(1, int(max_batches))
         self.records: list[ExperienceRecord] = []
         self.consolidation_batches: list[ConsolidationBatchMeta] = []
+        # Evicted prefix contributions survive every retained rollback snapshot.
+        self.param_recovery_gap_source_ids: set[str] = set()
         self.revoked_source_ids: set[str] = set()
         self.clean_state_base: NativeSubjectState | None = None
         self.clean_state_base_event_seq: int = 0
@@ -480,7 +482,10 @@ class WakeSleepConsolidator:
             )
         )
         if len(self.consolidation_batches) > self.max_batches:
-            del self.consolidation_batches[: len(self.consolidation_batches) - self.max_batches]
+            evicted_count = len(self.consolidation_batches) - self.max_batches
+            for batch in self.consolidation_batches[:evicted_count]:
+                self.param_recovery_gap_source_ids.update(batch.source_ids)
+            del self.consolidation_batches[:evicted_count]
 
         # Release fast-memory saturation and recover sleep homeostatic drives.
         decay = max(0.0, min(1.0, float(fmem_decay)))
@@ -509,9 +514,16 @@ class WakeSleepConsolidator:
         rec_receipt: dict[str, Any] | None = None
         if run_shadow_recycle and retention_pairs:
             ret_pairs = list(retention_pairs)
+            bb_dev = runtime.backbone.encoder.byte_emb.weight.device
+            probe_xbs: list[torch.Tensor] = []
+            for p_txt, t_txt in ret_pairs[:4]:
+                if p_txt and t_txt:
+                    xb_p, _ = _encode_pt(p_txt, t_txt, runtime.backbone.cfg.max_seq_bytes, bb_dev)
+                    probe_xbs.append(xb_p)
             next_bb, rec_receipt = runtime.growth_controller.run_shadow_recycle_cycle(
                 runtime.backbone,
                 eval_old_fn=lambda m: _score_pairs_cold(m, ret_pairs),
+                probe_inputs=probe_xbs,
                 outcome_router=None,
             )
             if rec_receipt.get("accepted"):
@@ -539,7 +551,7 @@ class WakeSleepConsolidator:
         adapt_lr: float = 4e-4,
         adapt_steps: int = 8,
     ) -> dict[str, Any]:
-        """Revoke all experiences from `source_id`, rolling back params and rebuilding state."""
+        """Revoke a source while preserving evidence gaps and unresolved reverification requirements."""
         self.revoked_source_ids.add(str(source_id))
         revoked_ids: list[str] = []
         for r in self.records:
@@ -587,9 +599,16 @@ class WakeSleepConsolidator:
                 if re_res.get("accepted"):
                     reconsolidated_clean_ids = list(re_res.get("consolidated_record_ids", []))
 
+        # A retained rollback cannot remove this source's evicted prefix contributions.
+        param_recovery_incomplete = source_id in self.param_recovery_gap_source_ids
+
         # 2. State-level reconstruction from clean base (or honest degraded reset if evicted).
         dev = runtime.backbone.encoder.byte_emb.weight.device
-        if self.clean_state_base is None or self.evicted_any_since_clean_base:
+        if (
+            self.clean_state_base is None
+            or self.evicted_any_since_clean_base
+            or param_recovery_incomplete
+        ):
             runtime.subject_state = runtime.backbone.init_state(1, device=dev)
             self.requires_reverification = True
             runtime.action_ledger.record_model_rollback(f"degraded_revoke:{source_id}:{reason}")
@@ -603,6 +622,7 @@ class WakeSleepConsolidator:
                 "exact_unlearning_guaranteed": False,
                 "requires_reverification": True,
                 "param_rolled_back": param_rolled_back,
+                "param_recovery_incomplete": param_recovery_incomplete,
                 "revoked_record_ids": revoked_ids,
                 "replayed_record_ids": [],
                 "reconsolidated_record_ids": reconsolidated_clean_ids,
@@ -642,8 +662,9 @@ class WakeSleepConsolidator:
             "source_id": str(source_id),
             "recovery_mode": mode_name,
             "exact_unlearning_guaranteed": True,
-            "requires_reverification": False,
+            "requires_reverification": bool(self.requires_reverification),
             "param_rolled_back": param_rolled_back,
+            "param_recovery_incomplete": False,
             "revoked_record_ids": revoked_ids,
             "replayed_record_ids": replayed_ids,
             "reconsolidated_record_ids": reconsolidated_clean_ids,
@@ -656,6 +677,7 @@ class WakeSleepConsolidator:
             "max_batches": int(self.max_batches),
             "records": [r.to_dict() for r in self.records],
             "consolidation_batches": [b.to_dict() for b in self.consolidation_batches],
+            "param_recovery_gap_source_ids": sorted(self.param_recovery_gap_source_ids),
             "revoked_source_ids": sorted(self.revoked_source_ids),
             "clean_state_base": (
                 self.clean_state_base.to_dict() if self.clean_state_base is not None else None
@@ -680,6 +702,9 @@ class WakeSleepConsolidator:
             ConsolidationBatchMeta.from_dict(b, device=device)
             for b in data.get("consolidation_batches", ())
         ]
+        ws.param_recovery_gap_source_ids = {
+            str(s) for s in data.get("param_recovery_gap_source_ids", ())
+        }
         ws.revoked_source_ids = {str(s) for s in data.get("revoked_source_ids", ())}
         raw_base = data.get("clean_state_base")
         if isinstance(raw_base, dict):

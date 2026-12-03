@@ -16,7 +16,7 @@ import math
 import os
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any, cast
 
@@ -363,6 +363,7 @@ class TaijiNativeRuntime:
             else ActionLifecycleLedger(ledger_path)
         )
         self.outcome_router = OutcomeRouter(learning_policy)
+        self.completed_action_learning_ids: set[str] = set()
         self.max_episodic_records = max(1, int(max_episodic_records))
         self.episodic_buffer: list[dict[str, Any]] = [dict(r) for r in (episodic_buffer or ())][
             -self.max_episodic_records :
@@ -876,6 +877,88 @@ class TaijiNativeRuntime:
             seed=seed,
         )
 
+    def prune_weak_reflex_units(
+        self,
+        *,
+        max_retention_drop: float = 0.02,
+        weak_ratio: float = 0.50,
+        quantile: float = 0.10,
+        min_base_units: int = 16,
+        max_prune_base: int = 16,
+        max_prune_habit: int = 8,
+        include_base: bool = True,
+        include_habits: bool = True,
+        check_closed_loop_arenas: bool = True,
+        seed: int = 441,
+    ) -> dict[str, Any]:
+        """Shadow-verified unified utility pruning across ALL `FastReflexHead` base + habit units."""
+        from taiji.reflex_arenas import build_dual_arena_training_examples
+        from taiji.reflex_distillation import (
+            _extract_three_pass_features,
+            evaluate_closed_loop_arena_gate,
+            evaluate_reflex_examples,
+        )
+
+        anchors = (
+            list(self.reflex_distiller.basic_anchors)
+            if self.reflex_distiller.basic_anchors
+            else build_dual_arena_training_examples()
+        )
+        blocked = self.reflex_distiller.revoked_source_ids | self.wake_sleep.revoked_source_ids
+        consolidated_nov = [
+            ReflexTrainingExample(
+                signal=r.precursor_signal,
+                target_action=r.recommended_action,
+                aversion_score=max(0.30, float(r.aversion_score)),
+            )
+            for r in self.reflex_distiller.records
+            if r.is_eligible() and r.source_id not in blocked and bool(r.distilled_batch_id)
+        ]
+        eval_examples = anchors + consolidated_nov
+        h0_probe, loc_probe, aux_probe, _ = _extract_three_pass_features(
+            self, eval_examples, seed=int(seed)
+        )
+
+        head = self.fast_reflex_head
+        dev = self.backbone.encoder.byte_emb.weight.device
+        pre_sd = {k: v.detach().cpu().clone() for k, v in head.state_dict().items()}
+        pre_meta = head.export_meta()
+
+        res = head.prune_weak_units_shadow_(
+            h0_probe,
+            loc_probe,
+            aux_probe,
+            eval_fn=lambda _h: evaluate_reflex_examples(self, eval_examples)[0],
+            max_retention_drop=float(max_retention_drop),
+            weak_ratio=float(weak_ratio),
+            quantile=float(quantile),
+            min_base_units=int(min_base_units),
+            max_prune_base=int(max_prune_base),
+            max_prune_habit=int(max_prune_habit),
+            include_base=bool(include_base),
+            include_habits=bool(include_habits),
+        )
+        if not bool(res.get("accepted")):
+            if bool(res.get("rolled_back")):
+                self.action_ledger.record_model_rollback("reflex_prune_static_retention_breach")
+            return res
+
+        cl_rep: dict[str, Any] | None = None
+        if check_closed_loop_arenas and len(anchors) >= 32:
+            cl_rep = evaluate_closed_loop_arena_gate(self)
+            if not bool(cl_rep.get("passed")):
+                head.load_from_state_dict_and_meta(pre_sd, pre_meta, device=dev)
+                self.action_ledger.record_model_rollback("reflex_prune_closed_loop_gate_failed")
+                res["accepted"] = False
+                res["rolled_back"] = True
+                res["reason"] = "closed_loop_arena_gate_failed"
+                res["after_base_units"] = head.n_base_units
+                res["after_habit_units"] = head.n_habit_units
+                res["retired_base_unit_ids"] = []
+                res["retired_habit_unit_ids"] = []
+        res["closed_loop_gate"] = cl_rep
+        return res
+
     def evaluate_reflex(
         self,
         signal: SensoryThreatSignal,
@@ -1233,6 +1316,8 @@ class TaijiNativeRuntime:
         return decision
 
     def _is_stream_stale(self, session: StreamingGenerationSession) -> bool:
+        if self.wake_sleep.requires_reverification:
+            return True
         if not session.goal_id:
             return False
         goal = self.goals.get(session.goal_id)
@@ -1243,7 +1328,37 @@ class TaijiNativeRuntime:
             or goal.completed
             or not goal.active
             or int(goal.goal_revision) != int(session.goal_revision)
+            or goal.is_expired(self.clock)
         )
+
+    def _queued_event_rejection(self, item: QueuedRuntimeEvent) -> str:
+        event = item.event
+        if (
+            event.clock_domain == self.clock.clock_domain
+            and event.env_time_s < self.clock.env_time_s
+        ):
+            return "late_environment_time"
+        if event.event_seq < self.clock.event_seq:
+            return "stale_event_sequence"
+        if event.event_kind in ("goal_update", "action_receipt") and (
+            not event.authorized
+            or event.source_kind not in ("real_observation", "external_receipt")
+        ):
+            return "unauthorized_control_event"
+        if event.event_kind == "goal_update" and item.goal_update is not None:
+            update = item.goal_update
+            if event.goal_id != update.goal_id or event.goal_revision != update.goal_revision:
+                return "goal_envelope_mismatch"
+            previous = self.goals.get(update.goal_id)
+            if previous is not None:
+                if update.goal_revision < previous.goal_revision:
+                    return "stale_goal_revision"
+                if update.goal_revision == previous.goal_revision and (
+                    (previous.cancelled and not update.cancelled)
+                    or (previous.completed and not update.completed)
+                ):
+                    return "terminal_goal_revision"
+        return ""
 
     def advance_life_tick(
         self,
@@ -1257,10 +1372,9 @@ class TaijiNativeRuntime:
         target_env_time = self.clock.env_time_s + dt
 
         due = [item for item in self._event_queue if item.event.env_time_s <= target_env_time]
-        self._event_queue = [
-            item for item in self._event_queue if item.event.env_time_s > target_env_time
-        ]
         due.sort(key=lambda item: (item.event.env_time_s, item.event.event_seq))
+        processed_events = 0
+        rejected_events: list[dict[str, Any]] = []
 
         cancelled_streams: list[str] = []
         actions_settled: list[str] = []
@@ -1271,77 +1385,97 @@ class TaijiNativeRuntime:
 
         for item in due:
             ev = item.event
-            if item.threat_signal is not None:
-                pre_sid = (
-                    self._active_stream.session_id if self._active_stream is not None else None
+            rejection = self._queued_event_rejection(item)
+            if rejection:
+                rejected_events.append(
+                    {"event_id": ev.event_id, "reason": rejection, "event": ev.to_dict()}
                 )
-                dec = self.evaluate_reflex(item.threat_signal, enqueued_ns=item.enqueued_ns)
-                reflex_decisions.append(dec.to_dict())
-                if dec.hard_cutoff:
-                    system0_cutoffs.append(dec.signal_id)
-                if dec.stream_cancelled and pre_sid is not None:
-                    cancelled_streams.append(pre_sid)
-            elif ev.event_kind == "goal_update" and item.goal_update is not None:
-                self.record_event(ev)
-                goal = self.upsert_goal(item.goal_update)
-                if (
-                    self._active_stream is not None
-                    and self._active_stream.goal_id == goal.goal_id
-                    and self._is_stream_stale(self._active_stream)
-                ):
-                    sid = self._active_stream.session_id
-                    self.cancel_active_stream(
-                        reason=f"goal_revision_change:{goal.goal_id}:rev{goal.goal_revision}"
+                self._event_queue.remove(item)
+                continue
+            event_clock = replace(self.clock)
+            try:
+                if item.threat_signal is not None:
+                    pre_sid = (
+                        self._active_stream.session_id if self._active_stream is not None else None
                     )
-                    cancelled_streams.append(sid)
-            elif ev.event_kind == "action_receipt" and item.receipt_data is not None:
-                self.record_event(ev)
-                rd = item.receipt_data
-                aid = str(rd["action_id"])
-                rid = str(rd.get("receipt_id", f"rc_{aid}"))
-                payload = dict(rd.get("outcome_payload", {}))
-                if aid in self.action_ledger.records:
-                    rec = self.action_ledger.records[aid]
-                    if rec.settled_once:
-                        duplicate_receipts.append(aid)
-                    else:
-                        if rec.state in ("dispatched", "unknown"):
-                            self.action_ledger.observe(aid, receipt_id=rid, outcome_payload=payload)
-                            self.action_ledger.settle(aid)
-                            actions_settled.append(aid)
-                        gid = str(rd.get("goal_id", ev.goal_id))
-                        rc_goal = self.goals.get(gid) if gid else None
-                        if rc_goal is not None:
-                            if (
-                                rc_goal.cancelled
-                                or not rc_goal.active
-                                or int(rc_goal.goal_revision) != int(rec.goal_revision)
-                            ):
-                                late_superseded_receipts.append(aid)
-                            else:
-                                self.upsert_goal(
-                                    GoalRevisionState(
-                                        goal_id=rc_goal.goal_id,
-                                        goal_revision=rc_goal.goal_revision,
-                                        active=rc_goal.active,
-                                        completed=bool(
-                                            payload.get("goal_completed", rc_goal.completed)
-                                        ),
-                                        cancelled=rc_goal.cancelled,
-                                        pending_count=max(0, rc_goal.pending_count - 1),
-                                        deadline_env_time_s=rc_goal.deadline_env_time_s,
-                                        deadline_advances_offline=rc_goal.deadline_advances_offline,
-                                        evidence_version=rc_goal.evidence_version,
-                                    )
-                                )
-                        self._sync_drives_interaction(
-                            prediction_error=float(rd.get("prediction_error", 0.0)),
-                            action_cost=float(rd.get("cost", 0.0)),
+                    dec = self.evaluate_reflex(item.threat_signal, enqueued_ns=item.enqueued_ns)
+                    reflex_decisions.append(dec.to_dict())
+                    if dec.hard_cutoff:
+                        system0_cutoffs.append(dec.signal_id)
+                    if dec.stream_cancelled and pre_sid is not None:
+                        cancelled_streams.append(pre_sid)
+                elif ev.event_kind == "goal_update" and item.goal_update is not None:
+                    self.record_event(ev)
+                    goal = self.upsert_goal(item.goal_update)
+                    if (
+                        self._active_stream is not None
+                        and self._active_stream.goal_id == goal.goal_id
+                        and self._is_stream_stale(self._active_stream)
+                    ):
+                        sid = self._active_stream.session_id
+                        self.cancel_active_stream(
+                            reason=f"goal_revision_change:{goal.goal_id}:rev{goal.goal_revision}"
                         )
-            elif item.multimodal_obs is not None:
-                self.observe_multimodal(item.multimodal_obs)
-            else:
-                self.record_event(ev)
+                        cancelled_streams.append(sid)
+                elif ev.event_kind == "action_receipt" and item.receipt_data is not None:
+                    self.record_event(ev)
+                    rd = item.receipt_data
+                    aid = str(rd["action_id"])
+                    rid = str(rd.get("receipt_id", f"rc_{aid}"))
+                    payload = dict(rd.get("outcome_payload", {}))
+                    if aid in self.action_ledger.records:
+                        rec = self.action_ledger.records[aid]
+                        if rec.settled_once:
+                            duplicate_receipts.append(aid)
+                        else:
+                            if rec.state in ("dispatched", "unknown"):
+                                self.action_ledger.observe(
+                                    aid, receipt_id=rid, outcome_payload=payload
+                                )
+                            if rec.state == "observed":
+                                self.action_ledger.settle(aid)
+                                actions_settled.append(aid)
+                            gid = str(rd.get("goal_id", ev.goal_id))
+                            rc_goal = self.goals.get(gid) if gid else None
+                            if rc_goal is not None:
+                                if (
+                                    rc_goal.cancelled
+                                    or not rc_goal.active
+                                    or int(rc_goal.goal_revision) != int(rec.goal_revision)
+                                ):
+                                    late_superseded_receipts.append(aid)
+                                else:
+                                    self.upsert_goal(
+                                        GoalRevisionState(
+                                            goal_id=rc_goal.goal_id,
+                                            goal_revision=rc_goal.goal_revision,
+                                            active=rc_goal.active,
+                                            completed=bool(
+                                                payload.get("goal_completed", rc_goal.completed)
+                                            ),
+                                            cancelled=rc_goal.cancelled,
+                                            pending_count=max(0, rc_goal.pending_count - 1),
+                                            deadline_env_time_s=rc_goal.deadline_env_time_s,
+                                            deadline_advances_offline=rc_goal.deadline_advances_offline,
+                                            evidence_version=rc_goal.evidence_version,
+                                        )
+                                    )
+                            self._sync_drives_interaction(
+                                prediction_error=float(rd.get("prediction_error", 0.0)),
+                                action_cost=float(rd.get("cost", 0.0)),
+                            )
+                elif item.multimodal_obs is not None:
+                    active_stream = self._active_stream
+                    self.observe_multimodal(item.multimodal_obs)
+                    if active_stream is not None and active_stream.cancelled:
+                        cancelled_streams.append(active_stream.session_id)
+                else:
+                    self.record_event(ev)
+            except Exception:
+                self.clock = event_clock
+                raise
+            self._event_queue.remove(item)
+            processed_events += 1
 
         if self.clock.env_time_s < target_env_time:
             self.clock.advance_env_time(target_env_time)
@@ -1406,7 +1540,10 @@ class TaijiNativeRuntime:
                 mode = "observe"
                 activity = "stream_chunk"
                 source_kind = "self_expression"
-        elif due:
+        elif self.wake_sleep.requires_reverification:
+            mode = "wait"
+            activity = "await_memory_reverification"
+        elif processed_events:
             mode = "observe"
             activity = "process_events"
             source_kind = "real_observation"
@@ -1488,7 +1625,8 @@ class TaijiNativeRuntime:
             "mode": str(mode),
             "activity": activity,
             "source_kind": str(source_kind),
-            "events_processed": len(due),
+            "events_processed": processed_events,
+            "rejected_events": rejected_events,
             "actions_settled": actions_settled,
             "duplicate_receipts": duplicate_receipts,
             "late_superseded_receipts": late_superseded_receipts,
@@ -1508,7 +1646,8 @@ class TaijiNativeRuntime:
                 "mode": str(mode),
                 "activity": activity,
                 "source_kind": str(source_kind),
-                "events_processed": len(due),
+                "events_processed": processed_events,
+                "rejected_events": rejected_events,
                 "env_time_s": float(self.clock.env_time_s),
                 "neural_step": int(self.clock.neural_step),
             }
@@ -1651,8 +1790,9 @@ class TaijiNativeRuntime:
             raise ValueError(
                 f"Non-monotonic event_seq {event.event_seq} < current {self.clock.event_seq}"
             )
-        self.clock.event_seq = max(self.clock.event_seq + 1, int(event.event_seq))
+        next_seq = max(self.clock.event_seq + 1, int(event.event_seq))
         self.clock.advance_env_time(event.env_time_s, clock_domain=event.clock_domain)
+        self.clock.event_seq = next_seq
         return event
 
     @torch.no_grad()
@@ -1696,6 +1836,7 @@ class TaijiNativeRuntime:
         next_seq = self.clock.event_seq + 1
         event = observation_to_event(obs, event_seq=next_seq)
         self.record_event(event)
+        self.cancel_active_stream(reason="new_observation")
         dt_s = max(0.0, self.clock.env_time_s - prev_env_time)
         is_trusted_real = source_kind_to_provenance(obs.source_kind) == "real" and bool(
             obs.authorized
@@ -1858,6 +1999,7 @@ class TaijiNativeRuntime:
         adapt_steps: int = 6,
         max_grad_norm: float = 1.0,
         retention_use_live_state: bool = False,
+        apply_learning_fn: Callable[[list[str]], Any] | None = None,
     ) -> LearningReceipt:
         """Route a verified outcome across permitted planes with atomic rollback on rejection."""
         allowed_planes = self.outcome_router.policy.allowed_planes()
@@ -1892,6 +2034,9 @@ class TaijiNativeRuntime:
         def _apply_planes(planes: list[str]) -> None:
             nonlocal apply_ran
             apply_ran = True
+            if apply_learning_fn is not None:
+                apply_learning_fn(planes)
+                return
             dev = self.backbone.encoder.byte_emb.weight.device
             byte_ids, labels = _encode_prompt_target(
                 feedback_prompt, feedback_target, self.backbone.cfg.max_seq_bytes, dev
@@ -2095,7 +2240,12 @@ class TaijiNativeRuntime:
                 "outcome_payload": rec.outcome_payload,
                 "learning_receipt": None,
             }
-        if rec.settled_once:
+        learning_event_id = f"ext:{rec.action_id}:{rec.receipt_id or f'rc_{rec.action_id}'}"
+        if rec.settled_once and (
+            learning_event_id in self.completed_action_learning_ids
+            or learning_event_id in self.outcome_router.settled_event_ids
+            or rec.learning_rejection is not None
+        ):
             return {
                 "schema": SCHEMA,
                 "action_id": rec.action_id,
@@ -2114,10 +2264,38 @@ class TaijiNativeRuntime:
                 "outcome_payload": rec.outcome_payload,
                 "learning_receipt": None,
             }
-        if rec.state == "observed":
+        if rec.state in ("proposed", "prepared") and self.wake_sleep.requires_reverification:
+            return {
+                "schema": SCHEMA,
+                "action_id": rec.action_id,
+                "state": rec.state,
+                "idempotent_replay": False,
+                "blocked_pending_reverification": True,
+                "outcome_payload": None,
+                "learning_receipt": None,
+            }
+        learning_input = self.action_ledger.record_learning_input(
+            rec.action_id,
+            {
+                "feedback_prompt": feedback_prompt,
+                "feedback_target": feedback_target,
+                "provenance": provenance,
+                "reward": float(reward),
+                "prediction_error": float(prediction_error),
+                "cost": float(cost),
+                "retention_pairs": list(retention_pairs or ()),
+                "adapt_lr": float(adapt_lr),
+                "adapt_steps": int(adapt_steps),
+                "max_grad_norm": float(max_grad_norm),
+                "retention_use_live_state": bool(retention_use_live_state),
+                "requires_apply_fn": apply_learning_fn is not None,
+                "requires_eval_old_fn": eval_old_fn is not None,
+                "requires_eval_new_fn": eval_new_fn is not None,
+            },
+        )
+        if rec.state == "observed" or rec.settled_once:
             payload = dict(rec.outcome_payload or {})
             receipt_id = str(rec.receipt_id or f"rc_{rec.action_id}")
-            self.action_ledger.settle(rec.action_id)
         else:
             if rec.state == "proposed":
                 rec = self.action_ledger.prepare(rec.action_id)
@@ -2141,23 +2319,49 @@ class TaijiNativeRuntime:
             self.action_ledger.observe(
                 rec.action_id, receipt_id=receipt_id, outcome_payload=payload
             )
-            self.action_ledger.settle(rec.action_id)
 
-        resolved_provenance: ProvenanceKind = (
-            provenance
-            if provenance is not None
-            else cast(ProvenanceKind, payload.get("provenance", "real"))
+        if not rec.settled_once:
+            self.action_ledger.settle(rec.action_id)
+        if (
+            (learning_input["requires_apply_fn"] and apply_learning_fn is None)
+            or (learning_input["requires_eval_old_fn"] and eval_old_fn is None)
+            or (learning_input["requires_eval_new_fn"] and eval_new_fn is None)
+        ):
+            return {
+                "schema": SCHEMA,
+                "action_id": rec.action_id,
+                "state": rec.state,
+                "idempotent_replay": True,
+                "learning_pending": True,
+                "reason": "learning_callbacks_required",
+                "outcome_payload": payload,
+                "learning_receipt": None,
+            }
+        stored_provenance = learning_input["provenance"]
+        resolved_provenance = cast(
+            ProvenanceKind,
+            (
+                stored_provenance
+                if stored_provenance is not None
+                else payload.get("provenance", "real")
+            ),
         )
-        resolved_prompt = (
-            feedback_prompt
-            if feedback_prompt is not None
-            else str(payload.get("feedback_prompt", ""))
+        stored_prompt = learning_input["feedback_prompt"]
+        stored_target = learning_input["feedback_target"]
+        resolved_prompt = str(
+            stored_prompt if stored_prompt is not None else payload.get("feedback_prompt", "")
         )
-        resolved_target = (
-            feedback_target
-            if feedback_target is not None
-            else str(payload.get("feedback_target", ""))
+        resolved_target = str(
+            stored_target if stored_target is not None else payload.get("feedback_target", "")
         )
+        reward = float(learning_input["reward"])
+        prediction_error = float(learning_input["prediction_error"])
+        cost = float(learning_input["cost"])
+        retention_pairs = [tuple(pair) for pair in learning_input["retention_pairs"]]
+        adapt_lr = float(learning_input["adapt_lr"])
+        adapt_steps = int(learning_input["adapt_steps"])
+        max_grad_norm = float(learning_input["max_grad_norm"])
+        retention_use_live_state = bool(learning_input["retention_use_live_state"])
 
         event = VerifiedOutcomeEvent(
             event_id=f"ext:{rec.action_id}:{receipt_id}",
@@ -2181,13 +2385,28 @@ class TaijiNativeRuntime:
                 max_grad_norm=max_grad_norm,
                 retention_use_live_state=retention_use_live_state,
             )
-        else:
-            learning_receipt = self.outcome_router.route_event(
+        elif apply_learning_fn is not None:
+            learning_receipt = self.consolidate_verified_outcome(
                 event,
-                apply_fn=apply_learning_fn or (lambda _planes: None),
+                feedback_prompt=resolved_prompt,
+                feedback_target=resolved_target,
+                apply_learning_fn=apply_learning_fn,
                 eval_old_fn=eval_old_fn or (lambda: 1.0),
                 eval_new_fn=eval_new_fn or (lambda: 1.0 + max(0.0, float(reward))),
             )
+        else:
+            learning_receipt = self.outcome_router.route_event(
+                event,
+                apply_fn=lambda _planes: None,
+                eval_old_fn=eval_old_fn or (lambda: 1.0),
+                eval_new_fn=eval_new_fn or (lambda: 1.0),
+            )
+        if not learning_receipt.reject_reason.startswith("update_exception:"):
+            if not learning_receipt.accepted:
+                self.action_ledger.record_learning_rejection(
+                    rec.action_id, asdict(learning_receipt)
+                )
+            self.completed_action_learning_ids.add(event.event_id)
         self._sync_drives_interaction(
             prediction_error=abs(float(prediction_error)),
             action_cost=cost,
@@ -2334,6 +2553,8 @@ class TaijiNativeRuntime:
             "capsule": self.backbone.export_capsule(),
             "subject_state": self.subject_state.to_dict(),
             "growth_policy": self.growth_controller.policy.to_dict(),
+            "learning_policy": asdict(self.outcome_router.policy),
+            "completed_action_learning_ids": sorted(self.completed_action_learning_ids),
             "settled_event_ids": sorted(self.outcome_router.settled_event_ids),
             "max_episodic_records": self.max_episodic_records,
             "episodic_buffer": [dict(r) for r in self.episodic_buffer],
@@ -2414,6 +2635,7 @@ class TaijiNativeRuntime:
             backbone,
             state_dir=state_dir,
             growth_policy=policy,
+            learning_policy=LearningPermissionPolicy(**payload.get("learning_policy", {})),
             subject_id=str(payload.get("subject_id", "taiji-subject-0")),
             logical_tick=saved_tick,
             tri_clock=loaded_clock,
@@ -2488,4 +2710,5 @@ class TaijiNativeRuntime:
         rt.fast_reflex_head = rt.fast_reflex_head.to(dev)
         rt.system1_reflex.head = rt.fast_reflex_head
         rt.outcome_router.settled_event_ids.update(payload.get("settled_event_ids", []))
+        rt.completed_action_learning_ids.update(payload.get("completed_action_learning_ids", []))
         return rt

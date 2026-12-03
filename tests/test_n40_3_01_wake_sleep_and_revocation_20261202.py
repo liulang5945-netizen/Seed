@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import torch
 
 from seed import Seed
 from taiji.development_learning import LearningPermissionPolicy
-from taiji.native_cognitive_backbone import NATIVE_PRESETS
+from taiji.native_cognitive_backbone import NATIVE_PRESETS, NativeBackboneConfig
 from taiji.native_runtime import TaijiNativeRuntime
 from taiji.wake_sleep import WakeSleepConsolidator, _score_pairs_cold
 
@@ -266,6 +267,210 @@ def test_sleep_consolidation_retention_breach_rolls_back_atomically(tmp_path: Pa
     for a, b in zip(snap_f, rt.subject_state.fast_memories, strict=True):
         assert torch.equal(a, b)
     assert len(rt.action_ledger.rollback_notes) >= 1
+
+
+@pytest.fixture
+def n42_controlled_sleep_runtime(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[TaijiNativeRuntime, torch.nn.Parameter]:
+    """Exercise real wake/sleep bookkeeping with deterministic updates and no training."""
+    torch.manual_seed(4201)
+    cfg = NativeBackboneConfig(
+        d_model=16,
+        byte_emb_dim=8,
+        patch_size=2,
+        n_stages=1,
+        n_groups=2,
+        group_units=8,
+        rec_rank=2,
+        unit_gate_rank=2,
+        use_working_attn=False,
+        fast_key_dim=4,
+        fast_val_dim=4,
+        fp1_chunk_patches=4,
+        psi_rank=2,
+        max_seq_bytes=32,
+    )
+    rt = TaijiNativeRuntime.from_preset(cfg, state_dir=tmp_path / "n42_rt")
+    rt.wake_sleep = WakeSleepConsolidator(max_batches=1)
+    param = next(p for name, p in rt.backbone.named_parameters() if "psi_u" in name)
+    with torch.no_grad():
+        param.zero_()
+
+    def accept_with_controlled_update(*_args: object, **_kwargs: object) -> SimpleNamespace:
+        with torch.no_grad():
+            param.add_(0.1)
+        return SimpleNamespace(accepted=True, gain=0.1, retention_drop=0.0)
+
+    monkeypatch.setattr(rt.outcome_router, "route_event", accept_with_controlled_update)
+    return rt, param
+
+
+def _n42_record_and_consolidate(rt: TaijiNativeRuntime, source_id: str) -> str:
+    rec = rt.wake_sleep.record_wake_experience(
+        rt, prompt="P:", target=source_id, source_id=source_id
+    )
+    assert rec["accepted_for_memory"] is True
+    sleep = rt.wake_sleep.run_sleep_consolidation(rt, adapt_steps=0, sleep_env_s=0.0)
+    assert sleep["accepted"] is True
+    assert sleep["consolidated_record_ids"] == [rec["record_id"]]
+    return str(rec["record_id"])
+
+
+@pytest.mark.parametrize("round_trip", [False, True])
+def test_n42_evicted_batch_revocation_reports_missing_param_recovery(
+    n42_controlled_sleep_runtime: tuple[TaijiNativeRuntime, torch.nn.Parameter],
+    round_trip: bool,
+) -> None:
+    rt, param = n42_controlled_sleep_runtime
+    old_id = _n42_record_and_consolidate(rt, "old")
+    _n42_record_and_consolidate(rt, "kept")
+    assert len(rt.wake_sleep.consolidation_batches) == 1
+    assert rt.wake_sleep.consolidation_batches[0].source_ids == ("kept",)
+    assert torch.allclose(param, torch.full_like(param, 0.2))
+    if round_trip:
+        rt.wake_sleep = WakeSleepConsolidator.from_dict(rt.wake_sleep.to_dict())
+
+    rev = rt.wake_sleep.revoke_source(rt, "old", adapt_steps=0)
+    assert torch.allclose(param, torch.full_like(param, 0.2))
+    assert rev["param_rolled_back"] is False
+    assert rev["exact_unlearning_guaranteed"] is False
+    assert rev["recovery_mode"].startswith("degraded_")
+    assert rev["requires_reverification"] is True
+    assert rev["param_recovery_incomplete"] is True
+    assert rev["revoked_record_ids"] == [old_id]
+    assert rt.wake_sleep.requires_reverification is True
+    assert rt.wake_sleep.param_recovery_gap_source_ids == {"old"}
+    assert rt.wake_sleep.to_dict()["param_recovery_gap_source_ids"] == ["old"]
+    assert all("old" not in text for text in rt.wake_sleep.active_copy_records(0.0))
+
+
+def test_n42_repeated_source_retained_rollback_does_not_clear_older_gap(
+    n42_controlled_sleep_runtime: tuple[TaijiNativeRuntime, torch.nn.Parameter],
+) -> None:
+    rt, param = n42_controlled_sleep_runtime
+    first_id = _n42_record_and_consolidate(rt, "repeated")
+    second_id = _n42_record_and_consolidate(rt, "repeated")
+    rev = rt.wake_sleep.revoke_source(rt, "repeated", adapt_steps=0)
+    assert rev["param_rolled_back"] is True
+    assert torch.allclose(param, torch.full_like(param, 0.1))
+    assert rev["exact_unlearning_guaranteed"] is False
+    assert rev["requires_reverification"] is True
+    assert rev["param_recovery_incomplete"] is True
+    assert rev["revoked_record_ids"] == [first_id, second_id]
+    assert rt.wake_sleep.consolidation_batches == []
+
+    rt.wake_sleep = WakeSleepConsolidator.from_dict(rt.wake_sleep.to_dict())
+    again = rt.wake_sleep.revoke_source(rt, "repeated", adapt_steps=0)
+    assert again["param_rolled_back"] is False
+    assert again["exact_unlearning_guaranteed"] is False
+    assert again["requires_reverification"] is True
+    assert again["param_recovery_incomplete"] is True
+    assert torch.allclose(param, torch.full_like(param, 0.1))
+    assert rt.wake_sleep.param_recovery_gap_source_ids == {"repeated"}
+
+
+@pytest.mark.parametrize("revoke_gap_first", [False, True])
+def test_n42_unrelated_source_remains_exact_after_batch_eviction(
+    n42_controlled_sleep_runtime: tuple[TaijiNativeRuntime, torch.nn.Parameter],
+    revoke_gap_first: bool,
+) -> None:
+    rt, param = n42_controlled_sleep_runtime
+    _n42_record_and_consolidate(rt, "old")
+    kept_id = _n42_record_and_consolidate(rt, "kept")
+    if revoke_gap_first:
+        rt.wake_sleep.revoke_source(rt, "old", adapt_steps=0)
+
+    rev = rt.wake_sleep.revoke_source(rt, "kept", adapt_steps=0)
+    assert rev["exact_unlearning_guaranteed"] is True
+    assert rev["recovery_mode"] == "exact_param_and_state_rebuild"
+    assert rev["param_rolled_back"] is True
+    assert rev["param_recovery_incomplete"] is False
+    assert rev["revoked_record_ids"] == [kept_id]
+    assert torch.allclose(param, torch.full_like(param, 0.1))
+    assert rt.wake_sleep.param_recovery_gap_source_ids == {"old"}
+    # Exact recovery for this source must not dismiss an earlier unresolved revocation.
+    assert rev["requires_reverification"] is revoke_gap_first
+    assert rt.wake_sleep.requires_reverification is revoke_gap_first
+
+    rt.wake_sleep = WakeSleepConsolidator.from_dict(rt.wake_sleep.to_dict())
+    old_rev = rt.wake_sleep.revoke_source(rt, "old", adapt_steps=0)
+    assert old_rev["exact_unlearning_guaranteed"] is False
+    assert old_rev["param_recovery_incomplete"] is True
+    assert old_rev["requires_reverification"] is True
+    assert torch.allclose(param, torch.full_like(param, 0.1))
+
+
+def test_n42_retained_batches_revoke_and_reconsolidate_without_recovery_gap(
+    n42_controlled_sleep_runtime: tuple[TaijiNativeRuntime, torch.nn.Parameter],
+) -> None:
+    rt, param = n42_controlled_sleep_runtime
+    rt.wake_sleep.max_batches = 2
+    _n42_record_and_consolidate(rt, "bad")
+    good_id = _n42_record_and_consolidate(rt, "good")
+    rt.wake_sleep = WakeSleepConsolidator.from_dict(rt.wake_sleep.to_dict())
+
+    rev = rt.wake_sleep.revoke_source(rt, "bad", adapt_steps=0)
+    assert rev["exact_unlearning_guaranteed"] is True
+    assert rev["recovery_mode"] == "exact_param_and_state_rebuild"
+    assert rev["param_rolled_back"] is True
+    assert rev["requires_reverification"] is False
+    assert rev["param_recovery_incomplete"] is False
+    assert rev["reconsolidated_record_ids"] == [good_id]
+    assert torch.allclose(param, torch.full_like(param, 0.1))
+    assert rt.wake_sleep.param_recovery_gap_source_ids == set()
+
+    good_rev = rt.wake_sleep.revoke_source(rt, "good", adapt_steps=0)
+    assert good_rev["exact_unlearning_guaranteed"] is True
+    assert good_rev["requires_reverification"] is False
+    assert torch.equal(param, torch.zeros_like(param))
+    assert rt.wake_sleep.param_recovery_gap_source_ids == set()
+
+
+def test_n42_record_eviction_still_requires_degraded_state_reset(
+    n42_controlled_sleep_runtime: tuple[TaijiNativeRuntime, torch.nn.Parameter],
+) -> None:
+    rt, _ = n42_controlled_sleep_runtime
+    rt.wake_sleep.max_records = 1
+    for source_id in ("old", "kept"):
+        rt.wake_sleep.record_wake_experience(rt, prompt="P:", target=source_id, source_id=source_id)
+    rt.wake_sleep = WakeSleepConsolidator.from_dict(rt.wake_sleep.to_dict())
+    rev = rt.wake_sleep.revoke_source(rt, "kept", adapt_steps=0)
+    assert rev["recovery_mode"] == "degraded_reset_and_reverify_required"
+    assert rev["exact_unlearning_guaranteed"] is False
+    assert rev["requires_reverification"] is True
+    assert rev["param_rolled_back"] is False
+    assert rt.wake_sleep.evicted_any_since_clean_base is True
+
+
+def test_n42_sleep_preserves_n44_shadow_recycle_probe_inputs(
+    n42_controlled_sleep_runtime: tuple[TaijiNativeRuntime, torch.nn.Parameter],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rt, _ = n42_controlled_sleep_runtime
+    captured_probes: list[torch.Tensor] = []
+
+    def shadow_recycle(backbone, *, eval_old_fn, probe_inputs, outcome_router):
+        assert backbone is rt.backbone
+        assert outcome_router is None
+        captured_probes.extend(probe_inputs)
+        return backbone, {"accepted": False}
+
+    monkeypatch.setattr(rt.growth_controller, "run_shadow_recycle_cycle", shadow_recycle)
+    rt.wake_sleep.record_wake_experience(rt, prompt="P:", target="T", source_id="kept")
+    res = rt.wake_sleep.run_sleep_consolidation(
+        rt,
+        retention_pairs=[("R:", "A"), ("", "skip")],
+        adapt_steps=0,
+        sleep_env_s=0.0,
+        run_shadow_recycle=True,
+    )
+    assert res["accepted"] is True
+    assert res["shadow_recycle"] == {"accepted": False}
+    assert len(captured_probes) == 1
+    assert captured_probes[0].dtype == torch.long
+    assert captured_probes[0].shape[0] == 1
+    assert captured_probes[0][0, -2:].tolist() == list(b"R:")
 
 
 def test_live_cloud_best_pt_wake_sleep_consolidation_and_source_revocation(

@@ -12,7 +12,7 @@ import copy
 import json
 import math
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -75,6 +75,9 @@ class NativeGrowthPolicy:
     max_growth_events: int = 16
     recycle_activity_threshold: float = 1e-4
     recycle_grown_quantile: float = 0.15
+    recycle_include_base_units: bool = True
+    recycle_weak_ratio: float = 0.0
+    recycle_pool_quantile: float = 0.0
     min_units_per_group: int = 64
     max_recycle_per_group: int = 16
     normalize_group_credit_by_ell: bool = False
@@ -89,6 +92,43 @@ class NativeGrowthPolicy:
     def from_dict(cls, data: dict[str, Any]) -> NativeGrowthPolicy:
         valid = {k: v for k, v in data.items() if k in cls.__dataclass_fields__}
         return cls(**valid)
+
+
+def measure_group_unit_activity(
+    model: TaijiNativeCognitiveBackbone,
+    probe_inputs: Sequence[torch.Tensor],
+) -> list[torch.Tensor]:
+    """Measure mean per-unit activation magnitude `0.5 * (|z| + |a|)` across probe batches."""
+    dev = model.encoder.byte_emb.weight.device
+    was_training = model.training
+    model.eval()
+    sums = [
+        torch.zeros((cast(StatefulNeuralGroup, g).n_units,), dtype=torch.float32, device=dev)
+        for g in model.groups
+    ]
+    n_batches = 0
+    try:
+        with torch.no_grad():
+            for raw_xb in probe_inputs:
+                if raw_xb.numel() == 0:
+                    continue
+                xb = raw_xb.to(device=dev)
+                _, _, st = model(xb)
+                for g_idx, g_m in enumerate(model.groups):
+                    grp = cast(StatefulNeuralGroup, g_m)
+                    z_act = st.unit_z[g_idx].detach().float().abs().mean(dim=0)
+                    a_act = st.unit_a[g_idx].detach().float().abs().mean(dim=0)
+                    if int(z_act.numel()) == grp.n_units and int(a_act.numel()) == grp.n_units:
+                        sums[g_idx].add_(0.5 * (z_act + a_act))
+                n_batches += 1
+    finally:
+        model.train(was_training)
+    if n_batches <= 0:
+        return [
+            torch.ones((cast(StatefulNeuralGroup, g).n_units,), dtype=torch.float32, device=dev)
+            for g in model.groups
+        ]
+    return [s / float(n_batches) for s in sums]
 
 
 def save_growth_policy(path: str | Path, policy: NativeGrowthPolicy) -> None:
@@ -646,15 +686,25 @@ class NativeGrowthController:
         model: TaijiNativeCognitiveBackbone,
         *,
         eval_old_fn: Callable[[TaijiNativeCognitiveBackbone], float],
+        probe_inputs: Sequence[torch.Tensor] | None = None,
         outcome_router: OutcomeRouter | None = None,
     ) -> tuple[TaijiNativeCognitiveBackbone, dict[str, Any]]:
-        """Retire & compact low-contribution mature units iff retention drop <= policy cap."""
+        """Retire & compact weak/harmful mature units (base + grown equally) iff safe."""
+        valid_probes = [
+            xb for xb in (probe_inputs or ()) if isinstance(xb, torch.Tensor) and xb.numel() > 0
+        ]
+        activities = measure_group_unit_activity(model, valid_probes) if valid_probes else None
+        include_base = bool(getattr(self.policy, "recycle_include_base_units", True))
+        weak_ratio = float(getattr(self.policy, "recycle_weak_ratio", 0.0))
+        pool_quantile = float(getattr(self.policy, "recycle_pool_quantile", 0.0))
+
         candidates_by_group: dict[int, list[int]] = {}
         thresh = float(self.policy.recycle_activity_threshold)
         for g_idx, g_m in enumerate(model.groups):
             grp = cast(StatefulNeuralGroup, g_m)
             mature_mask = grp.unit_stage == STAGE_ID["mature"]
-            if int(mature_mask.sum().item()) == 0:
+            mature_idx = [j for j in range(grp.n_units) if bool(mature_mask[j].item())]
+            if not mature_idx:
                 continue
             max_removable = min(
                 int(self.policy.max_recycle_per_group),
@@ -662,33 +712,72 @@ class NativeGrowthController:
             )
             if max_removable <= 0:
                 continue
-            out_score = grp.unit_p.detach().float().norm(
+            out_norm = grp.unit_p.detach().float().norm(
                 dim=0
             ) + grp.unit_w_out.detach().float().norm(dim=0)
-            low_idx = [
+            if activities is not None and g_idx < len(activities):
+                act = (
+                    activities[g_idx]
+                    .to(device=out_norm.device, dtype=torch.float32)
+                    .clamp(min=1e-6)
+                )
+                utility = out_norm * act
+            else:
+                utility = out_norm
+
+            pool_idx = (
+                list(mature_idx)
+                if include_base
+                else [
+                    j
+                    for j in mature_idx
+                    if j < len(grp.unit_branches) and grp.unit_branches[j] != "base"
+                ]
+            )
+            selected: set[int] = {
                 j
-                for j in range(grp.n_units)
-                if bool(mature_mask[j].item()) and float(out_score[j].item()) <= thresh
-            ]
-            if not low_idx and float(self.policy.recycle_grown_quantile) > 0.0:
+                for j in mature_idx
+                if float(out_norm[j].item()) <= thresh or float(utility[j].item()) <= thresh
+            }
+            if pool_idx and (weak_ratio > 0.0 or pool_quantile > 0.0):
+                mature_utils = utility[mature_mask]
+                if weak_ratio > 0.0 and int(mature_utils.numel()) > 0:
+                    med_val = float(torch.median(mature_utils).item())
+                    cutoff = med_val * weak_ratio
+                    for j in pool_idx:
+                        if float(utility[j].item()) <= cutoff:
+                            selected.add(j)
+                if pool_quantile > 0.0 and int(mature_utils.numel()) > 0:
+                    q_val = float(
+                        torch.quantile(
+                            mature_utils,
+                            min(0.5, max(0.01, pool_quantile)),
+                        ).item()
+                    )
+                    for j in pool_idx:
+                        if float(utility[j].item()) <= q_val:
+                            selected.add(j)
+
+            if not selected and float(self.policy.recycle_grown_quantile) > 0.0:
                 grown_mature = [
                     j
-                    for j in range(grp.n_units)
-                    if bool(mature_mask[j].item())
-                    and j < len(grp.unit_branches)
-                    and grp.unit_branches[j] != "base"
+                    for j in mature_idx
+                    if j < len(grp.unit_branches) and grp.unit_branches[j] != "base"
                 ]
                 if grown_mature:
                     q_val = float(
                         torch.quantile(
-                            out_score[mature_mask],
+                            out_norm[mature_mask],
                             min(0.5, max(0.01, float(self.policy.recycle_grown_quantile))),
                         ).item()
                     )
-                    low_idx = [j for j in grown_mature if float(out_score[j].item()) <= q_val]
-            if low_idx:
-                low_idx.sort(key=lambda j: float(out_score[j].item()))
-                candidates_by_group[g_idx] = low_idx[:max_removable]
+                    for j in grown_mature:
+                        if float(out_norm[j].item()) <= q_val:
+                            selected.add(j)
+
+            if selected:
+                ordered = sorted(selected, key=lambda j: float(utility[j].item()))
+                candidates_by_group[g_idx] = ordered[:max_removable]
 
         if not candidates_by_group:
             return model, {
@@ -696,22 +785,90 @@ class NativeGrowthController:
                 "action": "no_recycle",
                 "accepted": False,
                 "reason": "no_low_contribution_units",
+                "retired_base_count": 0,
+                "retired_grown_count": 0,
+                "include_base_units": include_base,
+                "used_activity_probe": bool(activities is not None),
             }
 
         before_params = model.count_parameters()
         old_before = float(eval_old_fn(model))
-        shadow = copy.deepcopy(model)
-        recycle_events: list[dict[str, Any]] = []
-        total_recycled = 0
-        for g_idx, indices in candidates_by_group.items():
-            shadow.retire_(g_idx, indices)
-            ev = shadow.recycle_retired_(g_idx)
-            recycle_events.append(ev)
-            total_recycled += int(ev.get("recycled", 0))
 
-        all_finite = all(bool(torch.isfinite(p).all()) for p in shadow.parameters())
-        old_after = float(eval_old_fn(shadow))
-        retention_drop = round(max(0.0, old_before - old_after), 6)
+        def _try_shadow(
+            cand_map: dict[int, list[int]],
+        ) -> tuple[
+            TaijiNativeCognitiveBackbone, list[dict[str, Any]], int, bool, float, float, float
+        ]:
+            sh = copy.deepcopy(model)
+            evs: list[dict[str, Any]] = []
+            tot = 0
+            for gi, idxs in cand_map.items():
+                if not idxs:
+                    continue
+                sh.retire_(gi, idxs)
+                ev = sh.recycle_retired_(gi)
+                evs.append(ev)
+                tot += int(ev.get("recycled", 0))
+            fin = all(bool(torch.isfinite(p).all()) for p in sh.parameters())
+            oa = float(eval_old_fn(sh)) if fin and tot > 0 else old_before
+            rd = round(max(0.0, old_before - oa), 6)
+            ng = round(oa - old_before, 6)
+            return sh, evs, tot, fin, oa, rd, ng
+
+        committed_map = {gi: list(idxs) for gi, idxs in candidates_by_group.items() if idxs}
+        shadow, recycle_events, total_recycled, all_finite, old_after, retention_drop, net_gain = (
+            _try_shadow(committed_map)
+        )
+
+        # Per-group & half-batch harm isolation when combined pruning triggers retention breach.
+        if (
+            all_finite
+            and retention_drop > self.policy.max_retention_drop
+            and (len(committed_map) > 1 or any(len(v) > 1 for v in committed_map.values()))
+        ):
+            safe_scores: list[tuple[float, int, list[int]]] = []
+            for gi, idxs in committed_map.items():
+                _, _, tot_g, fin_g, _, rd_g, ng_g = _try_shadow({gi: idxs})
+                if fin_g and tot_g > 0 and rd_g <= self.policy.max_retention_drop:
+                    safe_scores.append((ng_g, gi, idxs))
+                elif len(idxs) > 1:
+                    half = idxs[: max(1, len(idxs) // 2)]
+                    _, _, tot_h, fin_h, _, rd_h, ng_h = _try_shadow({gi: half})
+                    if fin_h and tot_h > 0 and rd_h <= self.policy.max_retention_drop:
+                        safe_scores.append((ng_h, gi, half))
+            if safe_scores:
+                safe_scores.sort(key=lambda item: item[0], reverse=True)
+                iso_map = {gi: idxs for _, gi, idxs in safe_scores}
+                sh_i, evs_i, tot_i, fin_i, oa_i, rd_i, ng_i = _try_shadow(iso_map)
+                if fin_i and tot_i > 0 and rd_i <= self.policy.max_retention_drop:
+                    committed_map = iso_map
+                    (
+                        shadow,
+                        recycle_events,
+                        total_recycled,
+                        all_finite,
+                        old_after,
+                        retention_drop,
+                        net_gain,
+                    ) = (
+                        sh_i,
+                        evs_i,
+                        tot_i,
+                        fin_i,
+                        oa_i,
+                        rd_i,
+                        ng_i,
+                    )
+
+        retired_base_count = 0
+        retired_grown_count = 0
+        for gi, idxs in committed_map.items():
+            grp_orig = cast(StatefulNeuralGroup, model.groups[gi])
+            for j in idxs:
+                if j < len(grp_orig.unit_branches) and grp_orig.unit_branches[j] == "base":
+                    retired_base_count += 1
+                else:
+                    retired_grown_count += 1
 
         accepted = False
         reject_reason = ""
@@ -735,6 +892,12 @@ class NativeGrowthController:
             "accepted": accepted,
             "reject_reason": reject_reason,
             "recycled_total": total_recycled,
+            "retired_base_count": retired_base_count if accepted else 0,
+            "retired_grown_count": retired_grown_count if accepted else 0,
+            "include_base_units": include_base,
+            "used_activity_probe": bool(activities is not None),
+            "scoring_mode": "utility_norm_x_activity" if activities is not None else "weight_norm",
+            "net_gain": net_gain,
             "retention_drop": retention_drop,
             "before_params": before_params,
             "after_params": after_params,

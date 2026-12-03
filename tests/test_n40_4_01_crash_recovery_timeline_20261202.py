@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
+import stat
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import pytest
 import torch
@@ -15,7 +20,7 @@ from taiji.multimodal_adapter import physics_sensor_obs
 from taiji.native_cognitive_backbone import NATIVE_PRESETS
 from taiji.native_homeostasis import WakeupCondition
 from taiji.native_runtime import TaijiNativeRuntime
-from taiji.subject_timeline import COMMIT_CKPT_NAME
+from taiji.subject_timeline import COMMIT_CKPT_NAME, COMMIT_MANIFEST_NAME
 
 
 def test_four_boundary_crash_recovery_rpo_zero_and_zero_duplicate_execution(
@@ -288,13 +293,269 @@ def test_rng_and_optimizer_state_consistent_commit_and_tamper_detection(tmp_path
         rec_opt_state["state"][first_pid]["exp_avg_sq"],
     )
 
+    # A restored optimizer must train the returned model, not its original owner.
+    old_params = {name: p.detach().clone() for name, p in rt_fresh_tmp.backbone.named_parameters()}
+    rec_params = {name: p.detach().clone() for name, p in rt_rec.backbone.named_parameters()}
+    _, rec_loss, _ = rt_rec.backbone(x, labels=y)
+    assert rec_loss is not None
+    rec_loss.backward()
+    fresh_opt.step()
+    assert any(
+        not torch.equal(rec_params[name], p) for name, p in rt_rec.backbone.named_parameters()
+    )
+    assert all(
+        torch.equal(old_params[name], p) for name, p in rt_fresh_tmp.backbone.named_parameters()
+    )
+    assert {id(p) for group in fresh_opt.param_groups for p in group["params"]} == {
+        id(p) for p in rt_rec.backbone.parameters()
+    }
+
     # Tamper detection on commit checkpoint must fail closed.
-    ckpt_file = state_dir / COMMIT_CKPT_NAME
+    ckpt_file = state_dir / manifest.checkpoint_file
     raw_bytes = bytearray(ckpt_file.read_bytes())
     raw_bytes[-1] ^= 0xFF
     ckpt_file.write_bytes(bytes(raw_bytes))
     with pytest.raises(RuntimeError, match="checkpoint_sha256_mismatch"):
         TaijiNativeRuntime.recover_from_dir(state_dir)
+
+
+@pytest.mark.parametrize(
+    "failure_window",
+    ["after_checkpoint_replace", "before_manifest_replace", "after_manifest_replace"],
+)
+def test_commit_replace_failure_preserves_complete_generation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure_window: str
+) -> None:
+    rt = TaijiNativeRuntime.from_preset(NATIVE_PRESETS["native_byte_tiny"], state_dir=tmp_path)
+    first = rt.commit_timeline()
+    first_checkpoint = tmp_path / first.checkpoint_file
+    first_bytes = first_checkpoint.read_bytes()
+    original = next(rt.backbone.parameters()).detach().clone()
+    with torch.no_grad():
+        next(rt.backbone.parameters()).add_(0.25)
+    rt.clock.event_seq += 1
+    changed = next(rt.backbone.parameters()).detach().clone()
+    real_replace = os.replace
+
+    def interrupted_replace(src: Any, dst: Any) -> None:
+        is_manifest = Path(dst).name == COMMIT_MANIFEST_NAME
+        if is_manifest and failure_window == "before_manifest_replace":
+            raise OSError("injected_commit_failure")
+        real_replace(src, dst)
+        if (is_manifest and failure_window == "after_manifest_replace") or (
+            not is_manifest and failure_window == "after_checkpoint_replace"
+        ):
+            raise OSError("injected_commit_failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", interrupted_replace)
+        with pytest.raises(OSError, match="injected_commit_failure"):
+            rt.commit_timeline()
+    assert rt.commit_id == first.commit_id
+    recovered, report = TaijiNativeRuntime.recover_from_dir(tmp_path)
+    committed = failure_window == "after_manifest_replace"
+    assert report["commit_id"] == first.commit_id + int(committed)
+    assert recovered.clock.event_seq == first.committed_event_seq + int(committed)
+    assert torch.equal(next(recovered.backbone.parameters()), changed if committed else original)
+    assert first_checkpoint.read_bytes() == first_bytes
+
+    # Retrying the same commit ID must not overwrite even an unreferenced generation.
+    retained = {path.name: path.read_bytes() for path in tmp_path.glob("*.pt")}
+    rt.commit_id = recovered.commit_id
+    successful = rt.commit_timeline()
+    recovered_new, _ = TaijiNativeRuntime.recover_from_dir(tmp_path)
+    assert recovered_new.commit_id == successful.commit_id
+    assert successful.checkpoint_file not in retained
+    assert torch.equal(next(recovered_new.backbone.parameters()), changed)
+    for name, contents in retained.items():
+        assert (tmp_path / name).read_bytes() == contents
+
+
+def test_commit_flushes_checkpoint_and_manifest_before_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rt = TaijiNativeRuntime.from_preset(NATIVE_PRESETS["native_byte_tiny"], state_dir=tmp_path)
+    flushed_sizes: list[int] = []
+    real_fsync, real_replace = os.fsync, os.replace
+
+    def tracked_fsync(fd: int) -> None:
+        info = os.fstat(fd)
+        real_fsync(fd)
+        if stat.S_ISREG(info.st_mode):
+            flushed_sizes.append(info.st_size)
+
+    def checked_replace(src: Any, dst: Any) -> None:
+        expected_count = 2 if Path(dst).name == COMMIT_MANIFEST_NAME else 1
+        assert len(flushed_sizes) == expected_count
+        assert all(size > 0 for size in flushed_sizes)
+        real_replace(src, dst)
+
+    monkeypatch.setattr(os, "fsync", tracked_fsync)
+    monkeypatch.setattr(os, "replace", checked_replace)
+    rt.commit_timeline()
+    assert len(flushed_sizes) == 2
+
+
+@pytest.mark.parametrize("failed_flush", [1, 2])
+def test_commit_fsync_failure_keeps_previous_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failed_flush: int
+) -> None:
+    rt = TaijiNativeRuntime.from_preset(NATIVE_PRESETS["native_byte_tiny"], state_dir=tmp_path)
+    first = rt.commit_timeline()
+    manifest_bytes = (tmp_path / COMMIT_MANIFEST_NAME).read_bytes()
+    real_fsync = os.fsync
+    flushed_files = 0
+
+    def interrupted_fsync(fd: int) -> None:
+        nonlocal flushed_files
+        if stat.S_ISREG(os.fstat(fd).st_mode):
+            flushed_files += 1
+            if flushed_files == failed_flush:
+                raise OSError("injected_fsync_failure")
+        real_fsync(fd)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", interrupted_fsync)
+        with pytest.raises(OSError, match="injected_fsync_failure"):
+            rt.commit_timeline()
+    recovered, _ = TaijiNativeRuntime.recover_from_dir(tmp_path)
+    assert recovered.commit_id == rt.commit_id == first.commit_id
+    assert (tmp_path / COMMIT_MANIFEST_NAME).read_bytes() == manifest_bytes
+
+
+def test_checkpoint_generation_collision_does_not_overwrite(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("taiji.subject_timeline.uuid4", lambda: UUID(int=1))
+    rt = TaijiNativeRuntime.from_preset(NATIVE_PRESETS["native_byte_tiny"], state_dir=tmp_path)
+    first = rt.commit_timeline()
+    contents = (tmp_path / first.checkpoint_file).read_bytes()
+    other = TaijiNativeRuntime.from_preset(NATIVE_PRESETS["native_byte_tiny"], state_dir=tmp_path)
+    with pytest.raises(FileExistsError):
+        other.commit_timeline()
+    recovered, _ = TaijiNativeRuntime.recover_from_dir(tmp_path)
+    assert recovered.commit_id == first.commit_id
+    assert (tmp_path / first.checkpoint_file).read_bytes() == contents
+
+
+def test_recovery_cleans_only_timeline_temporary_files(tmp_path: Path) -> None:
+    rt = TaijiNativeRuntime.from_preset(NATIVE_PRESETS["native_byte_tiny"], state_dir=tmp_path)
+    rt.commit_timeline()
+    unrelated = [".other_writer.123.tmp", f".{COMMIT_CKPT_NAME}.notes.tmp", ".notes.4.tmp"]
+    for name in unrelated:
+        (tmp_path / name).write_bytes(b"not owned by subject timeline")
+    with pytest.raises(RuntimeError, match="simulated_crash_before_commit_replace"):
+        rt.commit_timeline(fail_before_replace=True)
+    _, report = TaijiNativeRuntime.recover_from_dir(tmp_path)
+    assert len(report["cleaned_tmp_files"]) == 1
+    for name in unrelated:
+        assert (tmp_path / name).read_bytes() == b"not owned by subject timeline"
+
+
+@pytest.mark.parametrize("multiple_groups", [False, True])
+def test_optimizer_restores_named_subsets_and_groups_to_recovered_backbone(
+    tmp_path: Path, multiple_groups: bool
+) -> None:
+    rt = TaijiNativeRuntime.from_preset(NATIVE_PRESETS["native_byte_tiny"], state_dir=tmp_path)
+    params = dict(rt.backbone.named_parameters())
+    names = list(params)
+    group_names = [[names[4], names[1]]]
+    if multiple_groups:
+        group_names.append([names[0]])
+    opt = torch.optim.AdamW(
+        [
+            {"params": [params[name] for name in group], "lr": 0.01 * (i + 1)}
+            for i, group in enumerate(group_names)
+        ]
+    )
+    for group in opt.param_groups:
+        for p in group["params"]:
+            p.grad = torch.ones_like(p)
+    opt.step()
+    opt.zero_grad(set_to_none=True)
+    manifest = rt.commit_timeline(optimizer=opt)
+    payload = torch.load(tmp_path / manifest.checkpoint_file, weights_only=True)
+    assert payload["optimizer_param_names"] == group_names
+
+    old_runtime = TaijiNativeRuntime.from_preset(NATIVE_PRESETS["native_byte_tiny"])
+    fresh_opt = torch.optim.AdamW(old_runtime.backbone.parameters(), lr=0.5)
+    old_params = {name: p.detach().clone() for name, p in old_runtime.backbone.named_parameters()}
+    recovered, _ = TaijiNativeRuntime.recover_from_dir(tmp_path, optimizer=fresh_opt)
+    rec_params = dict(recovered.backbone.named_parameters())
+    assert len(fresh_opt.param_groups) == len(group_names)
+    for i, group in enumerate(fresh_opt.param_groups):
+        assert group["lr"] == opt.param_groups[i]["lr"]
+        assert [id(p) for p in group["params"]] == [id(rec_params[name]) for name in group_names[i]]
+        for name, p in zip(group_names[i], group["params"], strict=True):
+            for key in ("step", "exp_avg", "exp_avg_sq"):
+                assert torch.equal(fresh_opt.state[p][key], opt.state[params[name]][key])
+            p.grad = torch.full_like(p, 2.0)
+            params[name].grad = torch.full_like(params[name], 2.0)
+    before_step = {name: p.detach().clone() for name, p in rec_params.items()}
+    fresh_opt.step()
+    opt.step()
+    selected = {name for group in group_names for name in group}
+    for name, p in rec_params.items():
+        assert torch.equal(p, params[name])
+        assert torch.equal(p, before_step[name]) == (name not in selected)
+    assert all(
+        torch.equal(old_params[name], p) for name, p in old_runtime.backbone.named_parameters()
+    )
+
+
+def test_commit_rejects_optimizer_parameters_outside_backbone(tmp_path: Path) -> None:
+    rt = TaijiNativeRuntime.from_preset(NATIVE_PRESETS["native_byte_tiny"], state_dir=tmp_path)
+    first = rt.commit_timeline()
+    opt = torch.optim.AdamW([next(rt.backbone.parameters()), torch.nn.Parameter(torch.ones(2))])
+    with pytest.raises(ValueError, match="optimizer_parameter_not_in_backbone"):
+        rt.commit_timeline(optimizer=opt)
+    recovered, _ = TaijiNativeRuntime.recover_from_dir(tmp_path)
+    assert rt.commit_id == recovered.commit_id == first.commit_id
+
+
+def test_optimizer_restore_requires_saved_optimizer_state(tmp_path: Path) -> None:
+    rt = TaijiNativeRuntime.from_preset(NATIVE_PRESETS["native_byte_tiny"], state_dir=tmp_path)
+    rt.commit_timeline()
+    opt = torch.optim.AdamW(rt.backbone.parameters())
+    original_groups, original_state = opt.param_groups, opt.state
+    with pytest.raises(ValueError, match="optimizer_state_missing_or_invalid"):
+        TaijiNativeRuntime.recover_from_dir(tmp_path, optimizer=opt)
+    assert opt.param_groups is original_groups
+    assert opt.state is original_state
+
+
+@pytest.mark.parametrize("invalid_names", ["missing", "unknown", "truncated", "duplicate"])
+def test_optimizer_mapping_is_validated_before_rebinding_legacy_checkpoint(
+    tmp_path: Path, invalid_names: str
+) -> None:
+    rt = TaijiNativeRuntime.from_preset(NATIVE_PRESETS["native_byte_tiny"], state_dir=tmp_path)
+    opt = torch.optim.AdamW(rt.backbone.parameters())
+    first = rt.commit_timeline(optimizer=opt)
+    payload = torch.load(tmp_path / first.checkpoint_file, weights_only=True)
+    if invalid_names == "missing":
+        del payload["optimizer_param_names"]
+    elif invalid_names == "unknown":
+        payload["optimizer_param_names"][0][-1] = "not_a_backbone_parameter"
+    elif invalid_names == "truncated":
+        payload["optimizer_param_names"][0].pop()
+    else:
+        payload["optimizer_param_names"][0][-1] = payload["optimizer_param_names"][0][0]
+    legacy_checkpoint = tmp_path / COMMIT_CKPT_NAME
+    torch.save(payload, legacy_checkpoint)
+    manifest = first.to_dict()
+    manifest["checkpoint_file"] = COMMIT_CKPT_NAME
+    manifest["checkpoint_sha256"] = hashlib.sha256(legacy_checkpoint.read_bytes()).hexdigest()
+    (tmp_path / COMMIT_MANIFEST_NAME).write_text(json.dumps(manifest), encoding="utf-8")
+
+    recovered, _ = TaijiNativeRuntime.recover_from_dir(tmp_path)
+    assert recovered.commit_id == first.commit_id
+    old_runtime = TaijiNativeRuntime.from_preset(NATIVE_PRESETS["native_byte_tiny"])
+    fresh_opt = torch.optim.AdamW(old_runtime.backbone.parameters())
+    original_groups, original_state = fresh_opt.param_groups, fresh_opt.state
+    with pytest.raises(ValueError, match="optimizer_param_names"):
+        TaijiNativeRuntime.recover_from_dir(tmp_path, optimizer=fresh_opt)
+    assert fresh_opt.param_groups is original_groups
+    assert fresh_opt.state is original_state
 
 
 def test_live_cloud_best_pt_full_timeline_commit_and_4_boundary_recovery(tmp_path: Path) -> None:

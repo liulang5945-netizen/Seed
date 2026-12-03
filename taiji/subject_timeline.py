@@ -1,19 +1,16 @@
-"""Consistent Subject Timeline Commit & 4-Boundary Crash Recovery (`taiji-subject-commit-v1`).
-
-Binds runtime state, `TriClock`, `HomeostaticDriveState`, goals, wakeups, `WakeSleepConsolidator`,
-`ActionLifecycleLedger`, `OutcomeRouter`, optional RNG state, and optional optimizer state into
-an atomic, SHA-256 verified commit manifest with zero half-commits and `RPO = 0` recovery.
-"""
+"""Atomic subject timeline recovery with immutable checkpoints and backbone-bound optimizer state."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import os
+import re
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from uuid import uuid4
 
 import torch
 
@@ -23,8 +20,12 @@ if TYPE_CHECKING:
     from taiji.native_runtime import TaijiNativeRuntime
 
 SCHEMA = "taiji-subject-commit-v1"
-COMMIT_CKPT_NAME = "runtime_commit.pt"
+COMMIT_CKPT_NAME = "runtime_commit.pt"  # Legacy basename; manifests locate versioned checkpoints.
 COMMIT_MANIFEST_NAME = "commit_manifest.json"
+_COMMIT_TMP_PATTERN = re.compile(
+    rf"\.(?:{re.escape(COMMIT_CKPT_NAME)}|{re.escape(COMMIT_MANIFEST_NAME)})"
+    r"\.[0-9]+(?:\.[0-9a-f]{32})?\.tmp"
+)
 
 
 def _sha256_file(path: Path) -> str:
@@ -63,6 +64,89 @@ def _clone_to_cpu(obj: Any) -> Any:
 
 def _move_optimizer_state_to_cpu(opt_state: dict[str, Any]) -> dict[str, Any]:
     return dict(_clone_to_cpu(opt_state))
+
+
+def _optimizer_param_names(
+    backbone: TaijiNativeCognitiveBackbone, optimizer: torch.optim.Optimizer
+) -> list[list[str]]:
+    names_by_id = {id(p): name for name, p in backbone.named_parameters()}
+    groups: list[list[str]] = []
+    seen: set[str] = set()
+    for group in optimizer.param_groups:
+        names: list[str] = []
+        for parameter in group["params"]:
+            name = names_by_id.get(id(parameter))
+            if name is None:
+                raise ValueError("optimizer_parameter_not_in_backbone")
+            if name in seen:
+                raise ValueError(f"optimizer_parameter_repeated: {name}")
+            seen.add(name)
+            names.append(name)
+        groups.append(names)
+    return groups
+
+
+def _restore_optimizer(
+    backbone: TaijiNativeCognitiveBackbone,
+    optimizer: torch.optim.Optimizer,
+    state: dict[str, Any],
+    param_names: Any,
+) -> None:
+    saved_groups = state.get("param_groups")
+    if (
+        not isinstance(saved_groups, list)
+        or not isinstance(param_names, list)
+        or len(saved_groups) != len(param_names)
+    ):
+        raise ValueError("optimizer_param_names_missing_or_invalid")
+    parameters = dict(backbone.named_parameters())
+    rebound_groups: list[dict[str, Any]] = []
+    seen_names: set[str] = set()
+    seen_ids: set[int] = set()
+    for group, names in zip(saved_groups, param_names, strict=True):
+        if (
+            not isinstance(group, dict)
+            or not isinstance(group.get("params"), list)
+            or not isinstance(names, list)
+            or len(group["params"]) != len(names)
+        ):
+            raise ValueError("optimizer_param_names_invalid_group")
+        rebound = []
+        for param_id, name in zip(group["params"], names, strict=True):
+            if (
+                not isinstance(name, str)
+                or name not in parameters
+                or name in seen_names
+                or not isinstance(param_id, int)
+                or param_id in seen_ids
+            ):
+                raise ValueError(f"optimizer_param_names_invalid_parameter: {name!r}")
+            seen_names.add(name)
+            seen_ids.add(param_id)
+            rebound.append(parameters[name])
+        rebound_groups.append({**group, "params": rebound})
+    if not isinstance(state.get("state"), dict) or not set(state["state"]).issubset(seen_ids):
+        raise ValueError("optimizer_state_invalid_parameters")
+
+    # Validate every group before replacing the caller's parameter references.
+    old_groups, old_state = optimizer.param_groups, optimizer.state
+    optimizer.param_groups = rebound_groups
+    try:
+        optimizer.load_state_dict(state)
+    except Exception:
+        optimizer.param_groups, optimizer.state = old_groups, old_state
+        raise
+
+
+def _fsync_directory(path: Path) -> None:
+    # Windows file fsync is supported, but directory descriptors are not.
+    if os.name == "nt":
+        return
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 @dataclass(frozen=True)
@@ -133,26 +217,39 @@ def commit_subject_timeline(
     target_dir.mkdir(parents=True, exist_ok=True)
 
     next_commit_id = int(runtime.commit_id) + 1
+    optimizer_names = (
+        _optimizer_param_names(runtime.backbone, optimizer) if optimizer is not None else None
+    )
     payload = runtime._build_save_payload(commit_id=next_commit_id)
     payload["rng_state"] = torch.get_rng_state().clone() if save_rng else None
     payload["optimizer_state"] = (
         _move_optimizer_state_to_cpu(optimizer.state_dict()) if optimizer is not None else None
     )
+    payload["optimizer_param_names"] = optimizer_names
 
-    tmp_ckpt = target_dir / f".{COMMIT_CKPT_NAME}.{os.getpid()}.tmp"
-    torch.save(payload, tmp_ckpt)
+    generation = uuid4().hex
+    tmp_suffix = f"{os.getpid()}.{generation}.tmp"
+    tmp_ckpt = target_dir / f".{COMMIT_CKPT_NAME}.{tmp_suffix}"
+    with tmp_ckpt.open("xb") as fh:
+        torch.save(payload, fh)
+        fh.flush()
+        os.fsync(fh.fileno())
     if fail_before_replace:
         raise RuntimeError("simulated_crash_before_commit_replace")
 
     ckpt_sha = _sha256_file(tmp_ckpt)
-    ckpt_path = target_dir / COMMIT_CKPT_NAME
+    ckpt_path = target_dir / f"{Path(COMMIT_CKPT_NAME).stem}.{next_commit_id}.{generation}.pt"
+    # Reserve a fresh name so even a generation collision cannot overwrite an old checkpoint.
+    with ckpt_path.open("xb"):
+        pass
     os.replace(tmp_ckpt, ckpt_path)
+    _fsync_directory(target_dir)
 
     manifest = SubjectCommitManifest(
         schema=SCHEMA,
         commit_id=next_commit_id,
         subject_id=runtime.subject_id,
-        checkpoint_file=COMMIT_CKPT_NAME,
+        checkpoint_file=ckpt_path.name,
         checkpoint_sha256=ckpt_sha,
         param_sha256=_compute_param_sha256(runtime.backbone),
         topology_summary=runtime.backbone.topology_summary(),
@@ -166,11 +263,14 @@ def commit_subject_timeline(
         ts_utc=datetime.now(UTC).isoformat(),
     )
     manifest_path = target_dir / COMMIT_MANIFEST_NAME
-    tmp_manifest = target_dir / f".{COMMIT_MANIFEST_NAME}.{os.getpid()}.tmp"
-    tmp_manifest.write_text(
-        json.dumps(manifest.to_dict(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    tmp_manifest = target_dir / f".{COMMIT_MANIFEST_NAME}.{tmp_suffix}"
+    with tmp_manifest.open("x", encoding="utf-8") as fh:
+        fh.write(json.dumps(manifest.to_dict(), ensure_ascii=False, indent=2) + "\n")
+        fh.flush()
+        os.fsync(fh.fileno())
+    # This is the only commit point; older checkpoint generations remain untouched.
     os.replace(tmp_manifest, manifest_path)
+    _fsync_directory(target_dir)
     runtime.commit_id = next_commit_id
     return manifest
 
@@ -186,8 +286,12 @@ def recover_subject_timeline(
     """Recover a continuous subject timeline, verifying SHA-256 and in-flight 4-boundary state."""
     target_dir = Path(state_dir)
     cleaned_tmp_files: list[str] = []
-    for candidate in sorted(target_dir.glob(".*.*.tmp")):
-        if candidate.is_file():
+    for candidate in sorted(target_dir.glob(".*.tmp")):
+        if (
+            _COMMIT_TMP_PATTERN.fullmatch(candidate.name)
+            and not candidate.is_symlink()
+            and candidate.is_file()
+        ):
             candidate.unlink()
             cleaned_tmp_files.append(candidate.name)
 
@@ -219,10 +323,17 @@ def recover_subject_timeline(
         )
 
     raw_payload = torch.load(ckpt_path, map_location="cpu", weights_only=True)
+    if optimizer is not None:
+        if not isinstance(raw_payload.get("optimizer_state"), dict):
+            raise ValueError("optimizer_state_missing_or_invalid")
+        _restore_optimizer(
+            runtime.backbone,
+            optimizer,
+            raw_payload["optimizer_state"],
+            raw_payload.get("optimizer_param_names"),
+        )
     if restore_rng and isinstance(raw_payload.get("rng_state"), torch.Tensor):
         torch.set_rng_state(raw_payload["rng_state"].cpu())
-    if optimizer is not None and isinstance(raw_payload.get("optimizer_state"), dict):
-        optimizer.load_state_dict(raw_payload["optimizer_state"])
 
     in_flight = runtime.action_ledger.recover_in_flight()
     unresolved_cnt = len(runtime.unresolved_action_ids())

@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable, Sequence
+from copy import deepcopy
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -452,6 +453,53 @@ def _all_params_finite(runtime: TaijiNativeRuntime) -> tuple[bool, str]:
     return True, ""
 
 
+def _prepare_optimizer_migration(
+    optimizer: torch.optim.Optimizer,
+    old_backbone: TaijiNativeCognitiveBackbone,
+    new_backbone: TaijiNativeCognitiveBackbone,
+    *,
+    same_version: bool,
+) -> tuple[list[list[torch.Tensor]], dict[torch.Tensor, Any], bool]:
+    """Stage name-based parameter rebinding, retaining moments only for identical versions/layouts."""
+    old_names = {param: name for name, param in old_backbone.named_parameters()}
+    new_params = dict(new_backbone.named_parameters())
+    param_map: dict[torch.Tensor, torch.Tensor] = {}
+    new_groups: list[list[torch.Tensor]] = []
+    seen_new: set[torch.Tensor] = set()
+    reset_state = not same_version
+    for group in optimizer.param_groups:
+        mapped_group: list[torch.Tensor] = []
+        for old_param in group["params"]:
+            name = old_names.get(old_param)
+            if name is None:
+                raise ValueError("optimizer_parameter_not_in_live_backbone")
+            new_param = new_params.get(name)
+            if new_param is None:
+                raise ValueError(f"optimizer_parameter_missing_in_candidate:{name}")
+            if old_param in param_map or new_param in seen_new:
+                raise ValueError(f"optimizer_parameter_mapping_not_unique:{name}")
+            param_map[old_param] = new_param
+            seen_new.add(new_param)
+            mapped_group.append(new_param)
+            if (
+                old_param.shape != new_param.shape
+                or old_param.device != new_param.device
+                or old_param.dtype != new_param.dtype
+            ):
+                reset_state = True
+        new_groups.append(mapped_group)
+
+    if any(param not in param_map for param in optimizer.state):
+        raise ValueError("optimizer_state_parameter_not_in_mapped_groups")
+    # Clone only the values: deepcopy of the full mapping would clone Parameter keys.
+    new_state = (
+        {}
+        if reset_state
+        else {param_map[param]: deepcopy(state) for param, state in optimizer.state.items()}
+    )
+    return new_groups, new_state, reset_state
+
+
 def upgrade_runtime_backbone(
     runtime: TaijiNativeRuntime,
     new_backbone: TaijiNativeCognitiveBackbone,
@@ -472,7 +520,7 @@ def upgrade_runtime_backbone(
     adapt_lr: float = 4e-4,
     adapt_steps: int = 8,
 ) -> BaseUpgradeReceipt:
-    """Upgrade a live runtime onto a new backbone via R1 compatibility check & shadow verification."""
+    """Apply guarded engineering migration; only an explicit task probe certifies task continuity."""
     prev_params = runtime.backbone.count_parameters()
     compat = adjudicate_backbone_compatibility(runtime, new_backbone, new_meta)
 
@@ -553,7 +601,12 @@ def upgrade_runtime_backbone(
                     ws_res.get("consolidated_record_ids", [])
                 )
                 if not online_replay["accepted"]:
-                    online_replay["reject_reason"] = str(ws_res.get("reject_reason", ""))
+                    online_replay["reject_reason"] = str(
+                        ws_res.get("reject_reason") or ws_res.get("reason") or "replay_rejected"
+                    )
+                    raise RuntimeError(
+                        f"online_learning_replay_failed:{online_replay['reject_reason']}"
+                    )
 
             anchors = list(candidate.reflex_distiller.basic_anchors)
             if anchors:
@@ -643,6 +696,14 @@ def upgrade_runtime_backbone(
                                 "distilled_patterns": list(dist_res.get("distilled_patterns", [])),
                                 "grown_unit_ids": list(dist_res.get("grown_unit_ids", [])),
                             }
+                            if not head_adapt["distillation"]["accepted"]:
+                                reason = str(
+                                    dist_res.get("reject_reason")
+                                    or dist_res.get("reason")
+                                    or "habit_migration_rejected"
+                                )
+                                head_adapt["distillation"]["reject_reason"] = reason
+                                raise RuntimeError(f"reflex_habit_migration_failed:{reason}")
                     else:
                         head_adapt["fast_reflex_status"] = (
                             "kept_unadapted_mismatch" if pre_acc < 0.90 else "kept_unadapted"
@@ -684,10 +745,21 @@ def upgrade_runtime_backbone(
                 candidate_verification={"passed": False, "reason": finite_err},
             )
 
-        cand_verify_meta: dict[str, Any] = {"passed": True}
+        task_verified = False
+        cand_verify_meta: dict[str, Any] = {
+            "passed": True,
+            "scope": "engineering_migration",
+            "task_verification_attempted": False,
+        }
         if candidate_verify_fn is not None:
             v_ok, v_info = candidate_verify_fn(candidate)
-            cand_verify_meta = {"passed": bool(v_ok), **dict(v_info)}
+            cand_verify_meta = {
+                **dict(v_info),
+                "passed": bool(v_ok),
+                "scope": "functional_task",
+                "task_verification_attempted": True,
+            }
+            task_verified = bool(v_ok)
             if not v_ok:
                 rej = str(v_info.get("reason", "candidate_verification_failed"))
                 runtime.action_ledger.record_model_rollback(f"base_upgrade_rejected:{rej}")
@@ -708,6 +780,19 @@ def upgrade_runtime_backbone(
                     optimizer_state_reset=False,
                     candidate_verification=cand_verify_meta,
                 )
+
+        # All mapping/allocation checks precede either live-model or optimizer mutation.
+        opt_reset = False
+        opt_groups: list[list[torch.Tensor]] = []
+        opt_state: dict[torch.Tensor, Any] = {}
+        if optimizer is not None:
+            opt_groups, opt_state, opt_reset = _prepare_optimizer_migration(
+                optimizer, runtime.backbone, candidate.backbone, same_version=compat.same_version
+            )
+        new_state = candidate.subject_state.detach()
+        fmem_saturation = HomeostaticDriveState.compute_fmem_saturation(
+            new_state.fast_memories, candidate.backbone.cfg.fast_radius
+        )
     except Exception as exc:
         err = f"upgrade_exception:{type(exc).__name__}:{exc}"
         runtime.action_ledger.record_model_rollback(f"base_upgrade_rejected:{err}")
@@ -732,7 +817,7 @@ def upgrade_runtime_backbone(
     # Atomic switch onto live runtime after candidate verification passes.
     runtime.backbone = candidate.backbone
     runtime._device_str = str(dev)
-    runtime.subject_state = candidate.subject_state.detach()
+    runtime.subject_state = new_state
     runtime.backbone_checkpoint_meta = dict(new_meta)
     runtime.fast_reflex_head = candidate.fast_reflex_head
     runtime.system1_reflex = candidate.system1_reflex
@@ -742,22 +827,20 @@ def upgrade_runtime_backbone(
     runtime.wake_sleep = candidate.wake_sleep
     runtime.reflex_distiller = candidate.reflex_distiller
     runtime.outcome_router.settled_event_ids.update(candidate.outcome_router.settled_event_ids)
-    runtime.drives.fast_memory_saturation = HomeostaticDriveState.compute_fmem_saturation(
-        runtime.subject_state.fast_memories,
-        runtime.backbone.cfg.fast_radius,
-    )
+    runtime.drives.fast_memory_saturation = fmem_saturation
 
-    opt_reset = False
-    if optimizer is not None and not compat.same_representation_basis:
+    if optimizer is not None:
+        for group, params in zip(optimizer.param_groups, opt_groups, strict=True):
+            group["params"] = params
         optimizer.state.clear()
-        opt_reset = True
+        optimizer.state.update(opt_state)
 
     verified_compat = BaseCompatibilityReport(
         schema=compat.schema,
         schema_readable=compat.schema_readable,
         topology_mappable=compat.topology_mappable,
         internal_state_continuable=compat.internal_state_continuable,
-        task_continuity_verified=True,
+        task_continuity_verified=task_verified,
         migration_mode=compat.migration_mode,
         same_version=compat.same_version,
         same_representation_basis=compat.same_representation_basis,

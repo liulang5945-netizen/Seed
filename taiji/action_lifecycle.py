@@ -66,6 +66,8 @@ class ActionRecord:
     receipt_id: str | None = None
     outcome_payload: dict[str, Any] | None = None
     settled_once: bool = False
+    learning_input: dict[str, Any] | None = None
+    learning_rejection: dict[str, Any] | None = None
     compensation_of: str | None = None
     reject_reason: str | None = None
     history: list[dict[str, Any]] = field(default_factory=list)
@@ -256,6 +258,24 @@ class ActionLifecycleLedger:
         rec.outcome_payload = dict(outcome_payload)
         self._persist()
         return rec
+
+    def record_learning_input(self, action_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        rec = self.records[action_id]
+        if rec.state not in ("proposed", "prepared", "observed", "settled"):
+            raise ActionLifecycleError("Cannot change learning input while an action is unresolved")
+        if rec.learning_input is None:
+            rec.learning_input = dict(payload)
+            self._persist()
+        return rec.learning_input
+
+    def record_learning_rejection(self, action_id: str, receipt: dict[str, Any]) -> None:
+        rec = self.records[action_id]
+        if not rec.settled_once or bool(receipt.get("accepted")):
+            raise ActionLifecycleError(
+                "A learning rejection requires a settled action and rejected receipt"
+            )
+        rec.learning_rejection = dict(receipt)
+        self._persist()
 
     def settle(self, action_id: str, reason: str = "settled") -> ActionRecord:
         rec = self.records[action_id]

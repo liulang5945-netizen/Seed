@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 
 import pytest
@@ -9,9 +10,213 @@ import torch
 
 from seed import Seed
 from taiji.event_contract import GoalRevisionState, TaijiEvent
-from taiji.native_cognitive_backbone import NATIVE_PRESETS
+from taiji.multimodal_adapter import physics_sensor_obs
+from taiji.native_cognitive_backbone import NATIVE_PRESETS, NativeBackboneConfig
 from taiji.native_homeostasis import HomeostaticDriveState
 from taiji.native_runtime import TaijiNativeRuntime
+
+
+def _boundary_runtime() -> TaijiNativeRuntime:
+    rt = TaijiNativeRuntime.from_preset(
+        NativeBackboneConfig(
+            d_model=32,
+            byte_emb_dim=8,
+            n_stages=2,
+            n_groups=2,
+            group_units=8,
+            rec_rank=4,
+            unit_gate_rank=4,
+            working_attn_heads=4,
+            working_attn_window=8,
+            fast_key_dim=4,
+            fast_val_dim=4,
+            psi_rank=4,
+            max_seq_bytes=32,
+        )
+    )
+    with torch.no_grad():
+        rt.backbone.byte_out.weight.zero_()
+        rt.backbone.byte_out.bias.fill_(-80)
+        rt.backbone.byte_out.bias[65] = 0
+    return rt
+
+
+@pytest.mark.parametrize(
+    ("source", "authorized", "revision"),
+    [
+        ("history_replay", False, 1),
+        ("imagined_rollout", True, 3),
+        ("real_observation", False, 3),
+        ("real_observation", True, 1),
+    ],
+)
+def test_replayed_or_older_goal_update_cannot_revive_cancelled_task(
+    source: str,
+    authorized: bool,
+    revision: int,
+) -> None:
+    rt = _boundary_runtime()
+    rt.upsert_goal(GoalRevisionState("g", goal_revision=2, active=False, cancelled=True))
+    rt.enqueue_event(
+        TaijiEvent(
+            "old",
+            1,
+            "goal_update",
+            source,
+            0.5,
+            authorized=authorized,
+            goal_id="g",
+            goal_revision=revision,
+        ),  # type: ignore[arg-type]
+        goal_update=GoalRevisionState("g", goal_revision=revision),
+    )
+    calls: list[str] = []
+    result = rt.advance_life_tick(1, goal_step_fn=lambda g: calls.append(g.goal_id))
+    assert rt.goals["g"].cancelled
+    assert rt.goals["g"].goal_revision == 2
+    assert calls == []
+    assert result["rejected_events"][0]["event_id"] == "old"
+
+
+def test_late_event_isolated_without_losing_later_valid_event() -> None:
+    rt = _boundary_runtime()
+    rt.advance_env_time(10)
+    rt.enqueue_event(TaijiEvent("late", 1, "observation", "real_observation", 9, authorized=True))
+    rt.enqueue_event(
+        TaijiEvent(
+            "good",
+            2,
+            "goal_update",
+            "real_observation",
+            11,
+            authorized=True,
+            goal_id="g",
+            goal_revision=1,
+        ),
+        goal_update=GoalRevisionState("g"),
+    )
+    result = rt.advance_life_tick(1)
+    assert rt.goals["g"].active
+    assert result["events_processed"] == 1
+    assert result["rejected_events"][0]["event_id"] == "late"
+    assert rt.clock.event_seq == 2
+    assert rt.clock.env_time_s == 11
+
+
+def test_failed_event_handler_preserves_unprocessed_queue(monkeypatch: pytest.MonkeyPatch) -> None:
+    rt = _boundary_runtime()
+    for seq in (1, 2):
+        rt.enqueue_event(
+            TaijiEvent(str(seq), seq, "observation", "real_observation", seq, authorized=True)
+        )
+    original = rt.record_event
+
+    def fail_first(event: TaijiEvent) -> TaijiEvent:
+        raise RuntimeError("handler_failed")
+
+    monkeypatch.setattr(rt, "record_event", fail_first)
+    with pytest.raises(RuntimeError, match="handler_failed"):
+        rt.advance_life_tick(2)
+    assert len(rt._event_queue) == 2
+    assert rt.clock.event_seq == 0
+    monkeypatch.setattr(rt, "record_event", original)
+    assert rt.advance_life_tick(2)["events_processed"] == 2
+
+
+def test_receipt_retries_do_not_stale_their_own_event_sequence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rt = _boundary_runtime()
+    rt.action_ledger.propose(
+        "a", idempotency_key="i", intent_digest="d", goal_revision=1, belief_revision=1
+    )
+    rt.action_ledger.prepare("a")
+    rt.action_ledger.dispatch("a")
+    rt.enqueue_event(
+        TaijiEvent("receipt", 1, "action_receipt", "external_receipt", 1, authorized=True),
+        receipt_data={"action_id": "a", "receipt_id": "r", "outcome_payload": {"ok": True}},
+    )
+    observe = rt.action_ledger.observe
+    monkeypatch.setattr(
+        rt.action_ledger,
+        "observe",
+        lambda *_a, **_kw: (_ for _ in ()).throw(RuntimeError("receipt_failed")),
+    )
+    for _ in range(2):
+        with pytest.raises(RuntimeError, match="receipt_failed"):
+            rt.advance_life_tick(1)
+        assert rt.clock.event_seq == 0
+        assert len(rt._event_queue) == 1
+    monkeypatch.setattr(rt.action_ledger, "observe", observe)
+    result = rt.advance_life_tick(1)
+    assert result["actions_settled"] == ["a"]
+    assert rt.clock.event_seq == 1
+
+
+def test_invalid_clock_update_leaves_event_sequence_unchanged() -> None:
+    rt = _boundary_runtime()
+    rt.advance_env_time(10)
+    with pytest.raises(ValueError, match="Non-monotonic"):
+        rt.record_event(TaijiEvent("late", 1, "observation", "real_observation", 9))
+    assert rt.clock.event_seq == 0
+    assert rt.clock.env_time_s == 10
+
+
+def test_observation_preempts_stream_without_overwriting_new_state() -> None:
+    rt = _boundary_runtime()
+    expected = copy.deepcopy(rt)
+    for runtime in (rt, expected):
+        runtime.start_streaming_response("abcdef", max_new_bytes=64, seed=11)
+        runtime.advance_life_tick(1, max_stream_chunk_bytes=8)
+    session = rt._active_stream
+    obs = physics_sensor_obs("sensor", temperature_c=45, force_n=4, env_time_s=1.5)
+    expected.cancel_active_stream(reason="new_observation")
+    expected.observe_multimodal(obs)
+    rt.enqueue_event(
+        TaijiEvent("obs", 1, "observation", "real_observation", 1.5, authorized=True),
+        multimodal_obs=obs,
+    )
+    result = rt.advance_life_tick(1, max_stream_chunk_bytes=8)
+    assert session is not None and session.cancelled
+    assert result["stream_cancelled"]
+    assert result["stream_chunk_text"] == ""
+    assert rt._active_stream is None
+    for actual, wanted in zip(
+        rt.subject_state.h_states, expected.subject_state.h_states, strict=True
+    ):
+        torch.testing.assert_close(actual, wanted)
+    for actual, wanted in zip(
+        rt.subject_state.fast_memories, expected.subject_state.fast_memories, strict=True
+    ):
+        torch.testing.assert_close(actual, wanted)
+
+
+def test_memory_reverification_blocks_automatic_work_and_new_external_actions() -> None:
+    rt = _boundary_runtime()
+    rt.upsert_goal(GoalRevisionState("g"))
+    rt.wake_sleep.requires_reverification = True
+    dispatched: list[str] = []
+    result = rt.advance_life_tick(1, goal_step_fn=lambda g: dispatched.append(g.goal_id))
+    assert result["activity"] == "await_memory_reverification"
+    assert dispatched == []
+    action = rt.propose_and_execute_action(
+        "a",
+        idempotency_key="i",
+        intent_digest="d",
+        executor_fn=lambda: dispatched.append("external") or {},
+    )
+    assert action["blocked_pending_reverification"]
+    assert dispatched == []
+
+
+def test_expired_goal_cancels_active_stream_before_another_chunk() -> None:
+    rt = _boundary_runtime()
+    rt.upsert_goal(GoalRevisionState("deadline", deadline_env_time_s=0.5))
+    session = rt.start_streaming_response("abcdef", goal_id="deadline", max_new_bytes=64, seed=11)
+    result = rt.advance_life_tick(1, max_stream_chunk_bytes=8)
+    assert result["stream_chunk_text"] == ""
+    assert result["stream_cancelled"]
+    assert session.cancelled
 
 
 def test_idle_vs_active_goal_no_prompt_and_strict_provenance(tmp_path: Path) -> None:

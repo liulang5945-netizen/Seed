@@ -1501,11 +1501,29 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                     growth_controller.refresh_policy(policy_path)
                     cg_runner.invalidate()
                     old_handles = raw_model.snapshot_param_handles()
+                    probe_bs = min(batch_size, 4)
+                    probe_stride = seq_bytes + 1
+                    probe_max_win = max(0, len(val_arr) - probe_stride)
+                    probe_xbs: list[torch.Tensor] = []
+                    for pb_i in range(2):
+                        p_xs = []
+                        p_base = (pb_i * probe_stride * probe_bs) % max(
+                            1, len(val_arr) - probe_stride * probe_bs - 4
+                        )
+                        for pk in range(probe_bs):
+                            pst = _align_utf8_start(
+                                val_arr,
+                                min(p_base + pk * probe_stride, probe_max_win),
+                                probe_max_win,
+                            )
+                            p_xs.append(val_arr[pst : pst + seq_bytes].astype(np.int64))
+                        probe_xbs.append(torch.from_numpy(np.stack(p_xs)).to(device=device))
                     recycled_model, r_receipt = growth_controller.run_shadow_recycle_cycle(
                         raw_model,
                         eval_old_fn=lambda m: _eval_slice_neg_loss(
                             m, val_arr, seq_bytes, batch_size, use_bf16, start_batch=0, n_batches=2
                         ),
+                        probe_inputs=probe_xbs,
                         outcome_router=outcome_router,
                     )
                     if r_receipt.get("action") != "no_recycle":
