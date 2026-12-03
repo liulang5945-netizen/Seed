@@ -26,7 +26,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-CUR = ROOT / "data" / "taiji_curated_v1"
+CUR = ROOT / "data" / "taiji_curated_v1_clean"
 DEFAULT_OUT = ROOT / "reports" / "corpus_budget_20261202.json"
 
 SPLITS = ("train", "val")
@@ -105,12 +105,23 @@ def _scan(path: Path, seen: set[int], out: dict) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", default=str(DEFAULT_OUT))
+    parser.add_argument(
+        "--root", default=str(CUR), help="corpus root; buckets are read from <root>/<bucket>/"
+    )
+    parser.add_argument(
+        "--buckets", default=",".join(BUCKETS), help="comma-separated bucket dirs to measure"
+    )
     args = parser.parse_args()
 
-    files = [CUR / b / f"{s}.jsonl" for b in BUCKETS for s in SPLITS]
+    root = Path(args.root).resolve()
+    buckets = [b.strip() for b in args.buckets.split(",") if b.strip()]
+    files = [root / b / f"{s}.jsonl" for b in buckets for s in SPLITS]
     files = [p for p in files if p.is_file()]
     if not files:
-        print(f"no corpus files under {CUR}", file=sys.stderr)
+        # fall back to every *.jsonl directly under the root (e.g. a cleaned shard dir)
+        files = sorted(root.glob("*.jsonl"))
+    if not files:
+        print(f"no corpus files under {root}", file=sys.stderr)
         return 1
 
     started = time.process_time()
@@ -138,7 +149,7 @@ def main() -> int:
     report = {
         "schema": "taiji-corpus-budget-v1",
         "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "root": CUR.relative_to(ROOT).as_posix(),
+        "root": root.relative_to(ROOT).as_posix() if root.is_relative_to(ROOT) else str(root),
         "unit": "utf-8 bytes of concatenated text/messages content (byte-level model -> bytes == tokens)",
         "files": per_file,
         "total": total,
@@ -146,7 +157,7 @@ def main() -> int:
         "val_bytes": val,
         "cpu_seconds": round(time.process_time() - started, 1),
     }
-    out = Path(args.out)
+    out = Path(args.out).resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 

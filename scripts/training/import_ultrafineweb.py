@@ -40,7 +40,7 @@ import pyarrow.parquet as pq
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_ZHS = ROOT / "data" / "raw" / "ultrafineweb_zh"
 OUT_ROOT = ROOT / "data" / "clean_ultrafineweb"
-REPORT = ROOT / "reports" / "ultrafineweb_import_20261202.json"
+REPORT_DIR = ROOT / "reports"
 
 CJK_RE = re.compile(r"[\u3400-\u9fff]")
 URL_RE = re.compile(r"https?://\S+|www\.\S+")
@@ -268,6 +268,7 @@ def main() -> int:
         action="store_false",
         help="skip the content-type filter (keeps verse/lyrics/market tables)",
     )
+    parser.add_argument("--report", default="", help="report path (default: per-corpus name)")
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args()
 
@@ -320,15 +321,20 @@ def main() -> int:
         "failures": failures,
         "wall_seconds": round(time.time() - started, 1),
     }
-    REPORT.parent.mkdir(parents=True, exist_ok=True)
-    REPORT.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    report = (
+        Path(args.report)
+        if args.report
+        else REPORT_DIR / f"ultrafineweb_import_{out_dir.name}_20261202.json"
+    )
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     keep_rate = stats["records_out"] / max(stats["records_in"], 1)
     print(
         f"\nkept {stats['records_out']:,} / {stats['records_in']:,} "
         f"({keep_rate:.1%})   {stats['bytes_out'] / 1e9:.2f} GB bytes   "
         f"{stats.get('wall_seconds', '')}"
-        f"report: {REPORT}",
+        f"report: {report}",
         flush=True,
     )
     return 0 if failures == 0 else 1

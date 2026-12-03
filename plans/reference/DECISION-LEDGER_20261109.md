@@ -10732,3 +10732,28 @@ eports/n33_1_01_sim.json；CPU 0.02/20。
 **1. 范围**：删除 `data/ultradata`（UltraData 开源下载，56.74 GB；已策展出 zh/en/mixed/agent 全部产物）。保留 `data/simple_zh`（1.79 GB）与 `p3b`（0.62 GB）——体量小且可能为项目自建/合成，未确认可再获取，暂不删。
 **2. 结果**：E 盘可用 **371.0 GB → 427.7 GB**（本步释放 56.7 GB；三轮清理累计约 146.7 GB）。当前依赖：训练改用 `--train-bin-path data/colab_l4_bundle/train_v6_curated.bin`；重跑清洗/策展需先从来源重新下载 ultradata。
 **3. 记录**：[CORPUS-CLEANING](CORPUS-CLEANING_20261201.md)、[CORPUS-CURATION](CORPUS-CURATION_20261201.md)、[CORPUS-AGENT-CURATION](CORPUS-AGENT-CURATION_20261201.md) 均已加注。
+
+### D-20261203-697 `N42.1.01` 探索级口径定性、相对门槛认可、封存续冻与 `N43` 先修后确认排序
+
+**1. Owner 裁决（2026-12-03）**：
+- **D1=(a)**：`N42.1.01`（[RESULT-N42-1-01](RESULT-N42-1-01_CLOUD_BASE_HOTSWAP_JOINT_CONFIRMATION_20261202.md)）仅按**探索级通过**记账（单主体单组种子，且包含学习率/种子调整），不作为正式确认收官；独立多种子确认单开确认卡（承接排入 [`N43.1.90`](PLAN-N43_REFLEX_ROBUSTNESS_AND_CONFIRMATION_20261203.md)）。
+- **D2 认可**：认可 [test_n41_3_01](../../tests/test_n41_3_01_dual_reflex_arenas_20261202.py) 中 `native_byte_tiny` 慢链路对照组使用与硬件主频解耦的相对门槛（`> 25 ms` 硬截止线且 `>= 10x full_reflex mean`），替代原绝对 `>= 100 ms` 下限；`p95 < 5 ms`、突发存活率与零误伤门槛保持不变。
+- **D3 续冻**：**`check / final` 继续冻结**，本轮 `0` 读取；待 `N43` 先完成缺陷修复并跑过确认级多主体/多种子门禁后，再另行审批解冻。
+
+**2. 调整顺序（先修后确认）依据**：实测暴露两项真实稳健性缺口——（a）`FastReflexHead` 在 `step=10750` 上的再适应与蒸馏对 `reflex_lr` / 种子敏感（最终通过测试将再适应与蒸馏种子从 `4213` 改用 `421`）；（b）`group 0` 实时隐状态跨语境漂移及蒸馏保持门仅测干净初态考卷而漏检闭环滚动态的盲区。若直接用确认级配额去确认已知带缺陷版本，会浪费有限确认种子并无法通过严格门禁，故改为 **先修（`N43.1.01` + `N43.1.02`）→ 后确认（`N43.1.90`）**。详见 [PLAN-N43](PLAN-N43_REFLEX_ROBUSTNESS_AND_CONFIRMATION_20261203.md)。
+
+### D-20261203-698 彻底废除一切蒸馏（含内部 KL）、以自生长与退役替代＋双线并行语料重构 `train_v7_clean.bin`
+
+**1. Owner 裁决（2026-12-03）**：
+- **全面去蒸馏**：owner 明确反对任何形式的蒸馏（不仅禁外部大模型蒸馏，连 `FastReflexHead` 内部的 `F.kl_div` 教师–学生蒸馏及 `N43` 的"教师 KL 热启动"一并移除），确立**态极原生机制「中性自生长（`grow_*`）＋ 退役回收（`retire_*` / `recycle_retired_*`）」本身就是用来直接承载新习惯并精准遗忘错误源的，无需蒸馏近似**。
+- **双线并行授权**：
+  - **线 1（结构与稳健性修复 `N43.1.01 + N43.1.02`）**：移除 `taiji/` 下全部 `F.kl_div` 蒸馏逻辑，改用 `FastReflexHead` **零扰动中性新增习惯单元**（出生 `w_out == 0.0`）+ 冻结既有单元局部训练 + 来源撤销时直接结构退役回收；同步通过感官门控投影与多语境残余态增强修复 `group 0` 跨语境漂移，并在再适应/习惯生长保持门中强制加入闭环双靶场回放与 5 种子稳健性门槛。
+  - **线 2（本地语料清洗重构与自编核心包 `N43.2.01`）**：针对 `step=10750` 中文实测暴露的 `\n\n` 双空行格式冗余与旧词/儿童故事腔过重问题，严格清理本地存量语料（零读取 `holdout / check / final`），彻底移除 `\n\n` 与字面 `\\n`、剔除低龄剧本腔/网文套话/外部模型身份词、优先筛选高密度百科/理工/史地/推理/纯代码，并由当前智能体**直接编写高密度中文核心知识–推理–安全–代码包**（`authored_core_zh.jsonl`）混入训练分布，重建输出干净 `data/colab_l4_bundle/train_v7_clean.bin` 与 `val_v7_clean.bin` 供下一轮云端 `N38` 续训/重训使用。
+
+### D-20261203-699 `N43.1.90` 多种子确认签批与 `6/6 confirm_positive` 验收归档（`check/final` 继续冻结＋D6 本地提交授权）
+
+**1. Owner 签批（2026-12-03）**：在 `N43.1.01 / N43.1.02`（[RESULT-N43-1-01_02](RESULT-N43-1-01_02_GROWTH_DRIFT_AND_GATE_20261203.md)）与 `N43.2.01`（[RESULT-CORPUS-V7](RESULT-CORPUS-V7-RECONSTRUCTION_20261203.md)）完成关闸后，owner 批准立即启动 **`N43.1.90`（`3` 独立确认种子 × `2` 独立主体多种子确认级全轴测试）** 与 **D6 本地 Git 提交**；`check / final` 继续严守冻结、`0` 读取。
+**2. 过程诚实披露与种子作废规则执行**：
+- 首轮预注册脚本运行发现两处纯测试桩工程 bug（`Axis 4` 在抢占发生后检查 `not sess.done`；`Axis 5a` 撤回尾批导致 `clean_pending=[]` 却断言 `redistilled_accepted=True`），`taiji/` 源码、`0.95 / 0.02 / 5ms` 门禁及固定超参零改动；按确认铁律，首轮种子 `[20264301, 20264302, 20264303]` 当即作废记入 `prior_burned_engineering_failure_seeds`。
+- 修正测试桩顺序后重新冻结 [`reports/n43_1_90_contract_20261203.json`](../../reports/n43_1_90_contract_20261203.json)（`criteria_sha256 = cebeb782f01e94a06bea1e3cfb2486caa826a68a146dbb3b4002815b544084eb`），启用全新未用确认种子 **`[20264304, 20264305, 20264306]`** × `2` 主体执行完毕：[`reports/n43_1_90_confirmation_report_20261203.json`](../../reports/n43_1_90_confirmation_report_20261203.json) 录得 **`status = "confirm_positive"`、`6/6` 全数通过**（双靶场全 `1.0 / 0.0 / 0.0`、日间 `h0` 残余 `10.31..11.99` 下 14-tick 稳态 `p95 = 0.8749..2.6049 ms`、`F.kl_div == 0`、`RPO=0`、`check_final_reads = 0`），记录卡见 [RESULT-N43-1-90](RESULT-N43-1-90_MULTISEED_JOINT_CONFIRMATION_20261203.md)。
+**3. 收口状态与后续边界**：`N43` 全卡（`N43.1.01 / N43.1.02 / N43.1.90 / N43.2.01`）闭合；阶段 C（是否解冻 `check / final`）与 `v7` 语料上云续训继续等待 owner 另行授权；本地仓库仅提交源码/脚本/测试/文档/JSON 报告（严格排除 `.bin / .pt / .jsonl` 等大数据产物与禁止目录），暂不 `git push`。

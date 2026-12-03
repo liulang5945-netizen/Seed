@@ -546,6 +546,22 @@ class BytePatchEncoder(nn.Module):
         h3 = h2[:, :, 8:] + F.silu(self.conv3(self._chan_scale_floor_norm(h2)))  # (B, D, 1)
         return h3.squeeze(-1)
 
+    def forward_local_reflex_feature(self, tail_ids: torch.Tensor) -> torch.Tensor:
+        """Compute O(1) bottom-layer causal `conv1` byte feature (`<= 3` bytes) for `< 5 ms` System-1."""
+        if int(tail_ids.shape[1]) == 0:
+            dev = self.byte_emb.weight.device
+            return torch.zeros(
+                (int(tail_ids.shape[0]), self.d_model),
+                device=dev,
+                dtype=self.conv1.weight.dtype,
+            )
+        tail3 = tail_ids[:, -3:]
+        x = self._embed_symbols(tail3).transpose(1, 2)
+        seq_len = int(tail3.shape[1])
+        if seq_len < 3:
+            x = F.pad(x, (3 - seq_len, 0))
+        return cast(torch.Tensor, F.silu(self.conv1(x)).squeeze(-1))
+
     def forward(self, byte_ids: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Return strictly causal per-byte features `(B, T, D)` and patch embeddings `(B, P, D)`."""
         x = self._embed_symbols(byte_ids).transpose(1, 2)  # (B, E, T)
@@ -3125,6 +3141,129 @@ class TaijiNativeCognitiveBackbone(nn.Module):
             )
 
         return logits, loss, next_state
+
+    def inject_bus_pulses(
+        self,
+        pulses: torch.Tensor,
+        state: NativeSubjectState | None = None,
+        *,
+        p_allowed: float = 1.0,
+        use_batched_fast_path: bool = True,
+    ) -> tuple[torch.Tensor, NativeSubjectState]:
+        """Inject non-text `(B, P, d_model)` pulse embeddings directly into cognitive bus `u_cur`."""
+        if pulses.ndim != 3 or int(pulses.shape[-1]) != self.cfg.d_model:
+            raise ValueError(
+                f"Expected pulses shape (B, P, {self.cfg.d_model}), got {tuple(pulses.shape)}"
+            )
+        bsz = int(pulses.shape[0])
+        dt = pulses.dtype
+        cur_state = (
+            state if state is not None else self.init_state(bsz, device=pulses.device, dtype=dt)
+        )
+        u_out, next_state, _ = self._advance_patches(
+            pulses,
+            cur_state,
+            patch_has_eos=None,
+            p_allowed=p_allowed,
+            use_batched_fast_path=use_batched_fast_path,
+        )
+        return u_out, next_state
+
+    def prepare_group0_reflex_cache(self, dtype: torch.dtype) -> dict[str, Any]:
+        """Pre-fuse `group 0` live projections into a single BLAS GEMV (zero dead message columns)."""
+        grp0 = cast(StatefulNeuralGroup, self.groups[0])
+        d = grp0.d_model
+
+        def _drop_msg(w: torch.Tensor) -> torch.Tensor:
+            return torch.cat([w[:, : 2 * d], w[:, 3 * d :]], dim=-1)
+
+        w_ugi = _drop_msg(grp0.unit_gate_in.weight.to(dtype=dtype))
+        w_r = _drop_msg(grp0.unit_r.to(dtype=dtype))
+        w_ws = _drop_msg(grp0.w_slow.weight.to(dtype=dtype))
+        w_ep = _drop_msg(grp0.ell_proj.weight.to(dtype=dtype))
+        w_pv = _drop_msg(grp0.psi_v.t().to(dtype=dtype))
+        fused_w = torch.cat([w_ugi, w_r, w_ws, w_ep, w_pv], dim=0).contiguous()
+        splits = (
+            int(w_ugi.shape[0]),
+            int(w_r.shape[0]),
+            int(w_ws.shape[0]),
+            int(w_ep.shape[0]),
+            int(w_pv.shape[0]),
+        )
+        alive = grp0.alive_mask(dtype)
+        c_bias, eta, b = grp0.unit_coefficients(dtype)
+        base_ell = grp0.current_base_ell()
+        ell_bias = torch.log(base_ell / (1.0 - base_ell)).to(dtype=dtype)
+        return {
+            "fused_w": fused_w,
+            "splits": splits,
+            "alive": alive,
+            "c_bias": c_bias,
+            "eta": eta,
+            "b": b,
+            "ugu_dt": grp0.unit_gate_u.to(dtype=dtype),
+            "w_out_dt": grp0.unit_w_out.to(dtype=dtype),
+            "w_in_dt": grp0.unit_w_in.to(dtype=dtype),
+            "pu_t": grp0.psi_u.to(dtype=dtype).t().contiguous(),
+            "p_dt": grp0.unit_p.to(dtype=dtype),
+            "ell_bias": ell_bias,
+        }
+
+    def step_fast_group0_reflex(
+        self,
+        local_feat: torch.Tensor,
+        state: NativeSubjectState,
+        *,
+        tick_cache: dict[str, Any] | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Single-step fastest-timescale group 0 bypass (skips slow groups, working_attn & decoder)."""
+        if local_feat.ndim != 2 or int(local_feat.shape[-1]) != self.cfg.d_model:
+            raise ValueError(
+                f"Expected local_feat shape (B, {self.cfg.d_model}), got {tuple(local_feat.shape)}"
+            )
+        grp0 = cast(StatefulNeuralGroup, self.groups[0])
+        h0 = state.h_states[0]
+        z0 = state.unit_z[0]
+        a0 = state.unit_a[0]
+        f0 = state.fast_memories[0]
+        u_in = local_feat.to(device=h0.device, dtype=h0.dtype)
+        r_fast = grp0.read_fast(h0, u_in, f0)
+        if tick_cache is not None and "fused_w" in tick_cache:
+            x_3d = torch.cat([scale_floor_norm(h0), u_in, r_fast], dim=-1)
+            g_lat, x_r, x_ws, x_ep, x_pv = F.linear(x_3d, tick_cache["fused_w"]).split(
+                tick_cache["splits"], dim=-1
+            )
+            alive = tick_cache["alive"]
+            eta = tick_cache["eta"]
+            c = 0.999 * torch.sigmoid(tick_cache["c_bias"] + F.linear(g_lat, tick_cache["ugu_dt"]))
+            z_lat = F.linear(z0 * alive, tick_cache["w_out_dt"])
+            v_rec = F.linear(z_lat, tick_cache["w_in_dt"])
+            v = x_r + v_rec - tick_cache["b"] * a0
+            z_next = (c * z0 + (1.0 - c) * torch.tanh(v)) * alive
+            a_next = ((1.0 - eta) * a0 + eta * z_next) * alive
+            psi_out = x_pv @ tick_cache["pu_t"]
+            unit_out = F.linear(z_next * alive, tick_cache["p_dt"])
+            pre_act = x_ws + psi_out + unit_out
+            ell = torch.sigmoid(tick_cache["ell_bias"] + x_ep)
+            h_next = (1.0 - ell) * h0 + ell * torch.tanh(pre_act)
+            return h_next, z_next, a_next
+        zero_msg = torch.zeros_like(u_in)
+        if tick_cache is not None:
+            x_dyn = torch.cat([scale_floor_norm(h0), zero_msg, r_fast], dim=-1)
+            return grp0.step_tick_cached(
+                x_dyn,
+                F.linear(u_in, tick_cache["r_e"]),
+                F.linear(u_in, tick_cache["ugi_e"]),
+                F.linear(u_in, tick_cache["ws_e"]),
+                F.linear(u_in, tick_cache["ep_e"]),
+                u_in @ tick_cache["pv_e"],
+                h0,
+                z0,
+                a0,
+                tick_cache,
+            )
+        x_g = torch.cat([scale_floor_norm(h0), u_in, zero_msg, r_fast], dim=-1)
+        return grp0.step_tick(x_g, h0, z0, a0)
 
     def _last_stage_fast_mean(self, st: NativeSubjectState) -> torch.Tensor | None:
         if not self.cfg.use_fast_memory or not self._stage_ranges:

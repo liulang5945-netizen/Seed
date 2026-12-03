@@ -11,7 +11,7 @@ Enforces `GOV-LEARN` & `TAIJI_NATIVE_ARCHITECTURE_V1 §6.3`:
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -92,6 +92,7 @@ class OutcomeRouter:
         apply_fn: Callable[[list[str]], Any],
         eval_old_fn: Callable[[], float],
         eval_new_fn: Callable[[], float],
+        target_planes: Sequence[str] | None = None,
     ) -> LearningReceipt:
         rid = f"lr_{len(self.receipts) + 1}"
         if event.event_id in self.settled_event_ids:
@@ -139,7 +140,12 @@ class OutcomeRouter:
             self.receipts.append(rec)
             return rec
 
-        planes = self.policy.allowed_planes()
+        allowed = self.policy.allowed_planes()
+        if target_planes is not None:
+            target_set = set(target_planes)
+            planes = [p for p in allowed if p in target_set]
+        else:
+            planes = allowed
         old_before = float(eval_old_fn())
         new_before = float(eval_new_fn())
 

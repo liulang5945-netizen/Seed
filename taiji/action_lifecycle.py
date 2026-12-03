@@ -180,6 +180,54 @@ class ActionLifecycleLedger:
         self._persist()
         return rec
 
+    def propose_and_reject(
+        self,
+        action_id: str,
+        *,
+        idempotency_key: str,
+        intent_digest: str,
+        goal_revision: int,
+        belief_revision: int,
+        reason: str,
+    ) -> ActionRecord:
+        """Atomically propose and immediately reject a blocked action without overwriting settled history."""
+        existing_id = self.by_idempotency.get(idempotency_key)
+        if existing_id is not None:
+            rec = self.records[existing_id]
+            if rec.state in ("proposed", "prepared"):
+                rec.reject_reason = reason
+                self._transition(rec, "rejected", reason)
+                self._persist()
+            return rec
+        now_iso = datetime.now(UTC).isoformat()
+        rec = ActionRecord(
+            action_id=action_id,
+            idempotency_key=idempotency_key,
+            intent_digest=intent_digest,
+            goal_revision=int(goal_revision),
+            belief_revision=int(belief_revision),
+            state="rejected",
+            reject_reason=reason,
+            history=[
+                {
+                    "ts_utc": now_iso,
+                    "from": None,
+                    "to": "proposed",
+                    "reason": "proposed",
+                },
+                {
+                    "ts_utc": now_iso,
+                    "from": "proposed",
+                    "to": "rejected",
+                    "reason": reason,
+                },
+            ],
+        )
+        self.records[action_id] = rec
+        self.by_idempotency[idempotency_key] = action_id
+        self._persist()
+        return rec
+
     def dispatch(self, action_id: str, reason: str = "dispatched") -> ActionRecord:
         rec = self.records[action_id]
         self._transition(rec, "dispatched", reason)

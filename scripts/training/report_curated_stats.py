@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-CUR = ROOT / "data" / "taiji_curated_v1"
+CUR = ROOT / "data" / "taiji_curated_v1_clean"
 OUT_JSON = ROOT / "reports" / "taiji_curated_stats_20261201.json"
 OUT_MD = ROOT / "reports" / "taiji_curated_stats_20261201.md"
 

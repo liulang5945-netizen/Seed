@@ -56,15 +56,39 @@ _META_PHRASES = (
     "这是一道需综合运用",
     "选项如下：",
 )
+_EXTERNAL_PERSONA_PATTERNS = (
+    "You are Codex",
+    "based on GPT",
+    "ChatGPT",
+    "OpenAI",
+    "Anthropic",
+    "DeepSeek",
+    "通义千问",
+    "文心一言",
+    "【系统】You are",
+    "You are Claude",
+    "I am Claude",
+    "as an AI language model",
+    "作为一个人工智能助手",
+)
 
 
-def _clean_pretrain_text(txt: str) -> str | None:
-    """Normalize prose newlines/boilerplate and reject Markdown/template/MCQ documents."""
-    normalized = txt.replace("\r\n", "\n").replace("\r", "\n")
+def _clean_pretrain_text(txt: str, *, single_newline: bool = True) -> str | None:
+    """Normalize prose newlines/boilerplate and reject Markdown/template/MCQ/persona docs."""
+    normalized = (
+        txt.replace("\\r\\n", "\n")
+        .replace("\\n", "\n")
+        .replace("\\r", "\n")
+        .replace("\r\n", "\n")
+        .replace("\r", "\n")
+    )
     lines = [ln.rstrip() for ln in normalized.split("\n")]
     while lines and (not lines[0].strip() or _BOILERPLATE_LINE_RE.match(lines[0].strip())):
         lines.pop(0)
-    cleaned = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    if single_newline:
+        cleaned = re.sub(r"\n+", "\n", "\n".join(ln for ln in lines if ln.strip())).strip()
+    else:
+        cleaned = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
     if len(cleaned) < 32:
         return None
     if _MD_HEADING_RE.search(cleaned) or cleaned.count("**") >= 2:
@@ -74,6 +98,8 @@ def _clean_pretrain_text(txt: str) -> str | None:
     if _MCQ_A_RE.search(cleaned) and _MCQ_B_RE.search(cleaned) and _MCQ_C_RE.search(cleaned):
         return None
     if any(phrase in cleaned for phrase in _META_PHRASES):
+        return None
+    if any(pat in cleaned for pat in _EXTERNAL_PERSONA_PATTERNS):
         return None
 
     non_empty = [ln.lstrip() for ln in cleaned.split("\n") if ln.strip()]
@@ -95,6 +121,8 @@ def _pack_clean_val_bytes(
     source_specs: Sequence[tuple[Path, float]],
     min_zh_ratio: float,
     clean_pretrain: bool,
+    single_newline: bool = True,
+    already_val_split: bool = False,
 ) -> np.ndarray:
     """Pack whole UTF-8 validation docs from `val_split=True` with optional clean filter."""
     out_val.parent.mkdir(parents=True, exist_ok=True)
@@ -110,11 +138,11 @@ def _pack_clean_val_bytes(
         src_docs: list[list[int]] = []
         src_bytes = 0
         for raw_txt in _iter_source_texts(
-            src, val_split=True, loop=False, min_zh_ratio=min_zh_ratio
+            src, val_split=not already_val_split, loop=False, min_zh_ratio=min_zh_ratio
         ):
             txt: str | None = raw_txt
             if clean_pretrain:
-                txt = _clean_pretrain_text(raw_txt)
+                txt = _clean_pretrain_text(raw_txt, single_newline=single_newline)
                 if txt is None or (min_zh_ratio > 0.0 and _cjk_ratio(txt) < min_zh_ratio):
                     continue
             assert txt is not None
@@ -159,9 +187,13 @@ def _pack_clean_val_bytes(
     if len(buf) < max_bytes:
         for src, _ in specs:
             for raw_txt in _iter_source_texts(
-                src, val_split=True, loop=False, min_zh_ratio=min_zh_ratio
+                src, val_split=not already_val_split, loop=False, min_zh_ratio=min_zh_ratio
             ):
-                txt = _clean_pretrain_text(raw_txt) if clean_pretrain else raw_txt
+                txt = (
+                    _clean_pretrain_text(raw_txt, single_newline=single_newline)
+                    if clean_pretrain
+                    else raw_txt
+                )
                 if txt is None or (min_zh_ratio > 0.0 and _cjk_ratio(txt) < min_zh_ratio):
                     continue
                 dig = _text_digest16(txt)
@@ -188,12 +220,14 @@ def pack_native_zh_bin(
     out_train: Path,
     *,
     source_specs: Sequence[tuple[Path, float]] | None = None,
+    val_source_specs: Sequence[tuple[Path, float]] | None = None,
     min_zh_ratio: float = 0.5,
     max_train_mb: float = 256.0,
     seed: int = 20261201,
     out_val: Path | None = None,
     max_val_bytes: int = 1_000_000,
     clean_pretrain: bool = False,
+    single_newline: bool = True,
 ) -> dict[str, Any]:
     """Pack curated UTF-8 JSONL corpora into a `uint16` training binary (+ optional val binary)."""
     parsed_defaults = _parse_source_specs(DEFAULT_STAGE2_PACK_SPECS) or []
@@ -219,6 +253,8 @@ def pack_native_zh_bin(
     total_docs = 0
     bad_utf8_docs = 0
     filtered_template_docs = 0
+    lf_count = 0
+    lf2_count = 0
     per_source_docs = [0] * len(specs)
     per_source_tokens = [0] * len(specs)
 
@@ -242,7 +278,7 @@ def pack_native_zh_bin(
                         raw_cand = next(iters[src_idx])
                         cand: str | None = raw_cand
                         if clean_pretrain:
-                            cand = _clean_pretrain_text(raw_cand)
+                            cand = _clean_pretrain_text(raw_cand, single_newline=single_newline)
                             if cand is None or (
                                 min_zh_ratio > 0.0 and _cjk_ratio(cand) < min_zh_ratio
                             ):
@@ -283,6 +319,8 @@ def pack_native_zh_bin(
                 buf.extend(doc_tokens)
                 total_tokens += len(doc_tokens)
                 total_docs += 1
+                lf_count += picked_txt.count("\n")
+                lf2_count += picked_txt.count("\n\n")
                 per_source_docs[src_idx] += 1
                 per_source_tokens[src_idx] += len(doc_tokens)
 
@@ -306,22 +344,39 @@ def pack_native_zh_bin(
     if out_val is not None:
         if out_val.exists():
             out_val.unlink()
+        val_specs = (
+            [
+                (p, float(w))
+                for p, w in val_source_specs
+                if _expand_source_files(p) and float(w) > 0.0
+            ]
+            if val_source_specs is not None
+            else specs
+        )
         if clean_pretrain:
             val_arr = _pack_clean_val_bytes(
                 out_val,
                 max_bytes=int(max_val_bytes),
-                source_specs=specs,
+                source_specs=val_specs,
                 min_zh_ratio=min_zh_ratio,
                 clean_pretrain=True,
+                single_newline=single_newline,
+                already_val_split=val_source_specs is not None,
             )
         else:
             val_arr = _ensure_val_bytes(
                 out_val,
                 max_bytes=int(max_val_bytes),
-                source_specs=specs,
+                source_specs=val_specs,
                 min_zh_ratio=min_zh_ratio,
             )
-        val_info = {"path": str(out_val), "tokens": int(val_arr.size)}
+        val_bs = bytes(int(x) for x in val_arr.tolist() if int(x) < 256)
+        val_info = {
+            "path": str(out_val),
+            "tokens": int(val_arr.size),
+            "lf_count": val_bs.count(10),
+            "lf2_count": val_bs.count(b"\n\n"),
+        }
 
     meta: dict[str, Any] = {
         "schema": "taiji-n38-native-packed-bin-v1",
@@ -331,6 +386,9 @@ def pack_native_zh_bin(
         "docs": total_docs,
         "bad_utf8_docs": bad_utf8_docs,
         "clean_pretrain": bool(clean_pretrain),
+        "single_newline": bool(single_newline),
+        "lf_count": lf_count,
+        "lf2_count": lf2_count,
         "filtered_template_docs": filtered_template_docs,
         "min_zh_ratio": float(min_zh_ratio),
         "seed": int(seed),
@@ -356,6 +414,7 @@ def main() -> int:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
     ap = argparse.ArgumentParser(description="Pack UTF-8 JSONL corpora into uint16 memmap .bin")
     ap.add_argument("--source-spec", action="append", default=[])
+    ap.add_argument("--val-source-spec", action="append", default=[])
     ap.add_argument("--min-zh-ratio", type=float, default=0.5)
     ap.add_argument(
         "--out-train",
@@ -365,21 +424,25 @@ def main() -> int:
     ap.add_argument("--max-train-mb", type=float, default=256.0)
     ap.add_argument("--max-val-bytes", type=int, default=1_000_000)
     ap.add_argument("--clean-pretrain", action="store_true")
+    ap.add_argument("--keep-double-newline", action="store_true")
     ap.add_argument("--seed", type=int, default=20261201)
     args = ap.parse_args()
 
     raw_specs = args.source_spec or DEFAULT_STAGE2_PACK_SPECS
     specs = _parse_source_specs(raw_specs)
+    val_specs = _parse_source_specs(args.val_source_spec) if args.val_source_spec else None
     out_val = Path(args.out_val) if str(args.out_val).strip() else None
     meta = pack_native_zh_bin(
         Path(args.out_train),
         source_specs=specs,
+        val_source_specs=val_specs,
         min_zh_ratio=float(args.min_zh_ratio),
         max_train_mb=float(args.max_train_mb),
         seed=int(args.seed),
         out_val=out_val,
         max_val_bytes=int(args.max_val_bytes),
         clean_pretrain=bool(args.clean_pretrain),
+        single_newline=not bool(args.keep_double_newline),
     )
     print(json.dumps(meta, ensure_ascii=False, indent=2))
     return 0

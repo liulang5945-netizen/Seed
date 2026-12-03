@@ -1,0 +1,70 @@
+{
+  "schema": "taiji-n43-1-90-contract-v1",
+  "criteria": {
+    "card_id": "N43.1.90",
+    "scope": "simulation_non_embodied",
+    "check_final_reads": 0,
+    "old_ckpt": "data/n38_native_zh_v4_l4/checkpoints/best.pt",
+    "old_ckpt_sha256": "8e68a415009b24f161c4482a582d105b196fc32e5432e65f59c1eea99cf1d272",
+    "new_ckpt": "data/n38_native_zh_v4_l4/checkpoints/best_step10750.pt",
+    "new_ckpt_sha256": "443e12e2711818bfc963d6f7e2caaae08c9c607ff7f484192d944e3eb365a309",
+    "confirmation_seeds": [
+      20264304,
+      20264305,
+      20264306
+    ],
+    "prior_burned_engineering_failure_seeds": [
+      20264301,
+      20264302,
+      20264303
+    ],
+    "subjects_per_seed": 2,
+    "subject_offsets": [
+      0,
+      1000
+    ],
+    "fixed_hyperparams": {
+      "init_reflex_epochs": 200,
+      "init_reflex_lr": 0.006,
+      "init_reflex_weight_decay": 0.002,
+      "swap_reflex_epochs": 200,
+      "swap_reflex_lr": 0.006,
+      "sleep_consolidate_lr": 0.0004,
+      "sleep_consolidate_steps": 8,
+      "sleep_grow_min_occurrences": 3,
+      "sleep_grow_epochs": 200,
+      "value_head_epochs": 90,
+      "value_head_lr": 0.004,
+      "value_head_calib_steps": 80
+    },
+    "gates": {
+      "zero_kl_div_files": [
+        "taiji/fast_reflex.py",
+        "taiji/reflex_distillation.py",
+        "taiji/base_upgrade.py",
+        "taiji/native_runtime.py"
+      ],
+      "index_shifts_detected": 24,
+      "post_adapt_basic_acc_min": 0.95,
+      "sleep_retention_drop_max": 0.02,
+      "value_ece_max": 0.08,
+      "value_brier_max": 0.15,
+      "value_net_utility_min": 0.05,
+      "preempt_cutoff_ms_max": 1.0,
+      "habit_retention_drop_max": 0.02,
+      "drift_h0_norm_min": 1.0,
+      "drift_consecutive_ticks": 14,
+      "drift_p95_ms_max": 5.0,
+      "desk_full_survival_min": 1.0,
+      "desk_gain_over_slow_min": 0.3,
+      "desk_fp_max": 0.0,
+      "os_full_survival_min": 1.0,
+      "os_gain_over_slow_min": 0.3,
+      "os_fp_max": 0.0,
+      "replay_external_side_effects": 0,
+      "rpo_zero_verified": true
+    }
+  },
+  "criteria_sha256": "cebeb782f01e94a06bea1e3cfb2486caa826a68a146dbb3b4002815b544084eb",
+  "created_utc": "2026-12-03T07:17:19.472778+00:00"
+}
