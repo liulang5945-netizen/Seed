@@ -17,6 +17,10 @@
 4. R2 训练运行期间，本机一切 pytest/python 消耗的宿主 CPU 秒**计入训练账本**
    （psutil host 口径）——先查
    `reports/*aggregate_cpu_ledger.latest.json` 的预留余量，一次跑全，不反复小跑。
+5. **新增或改动 `plans/reference/PLAN-*.md` 时，推送前必须跑**
+   `pytest tests/taiji_native/test_prereg_wording_corpus_ratchet_contract.py -q`。
+   这一条已第三次被违反（run 40024125106 / 40166946185 / 47085843629），
+   前两次只在 §2.2 写了义务，没有写进推送前清单，所以复发了。
 
 ## 1. 新测试的平台纪律
 
@@ -51,7 +55,9 @@
    `test_prereg_wording_corpus_ratchet_contract.py` 的 `FROZEN_INVISIBLE`
    并在注释里留理由。
    （事故：run 40024125106 预注册棘轮红；run 40166946185 又红——3 份新
-   R2 收口文档未处理。）
+   R2 收口文档未处理；run 47085843629 第三次红——
+   `PLAN-N43_REFLEX_ROBUSTNESS_AND_CONFIRMATION_20261203.md` 的 §4 标题
+   不含「判据/出口/验收」，已改为「出口与停止条件」，见 §0.5。）
 3. **文档引用 `reports/*.json`**：引用已入库读数时确保该文件在 git 里；
    「计划产出」引用按 n5_38 census 的 planned_output 口径书写。
 
