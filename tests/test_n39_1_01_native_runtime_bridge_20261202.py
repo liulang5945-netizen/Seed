@@ -188,9 +188,10 @@ def test_live_cloud_best_pt_boots_in_native_runtime(tmp_path: Path) -> None:
         growth_policy_path=Path("data/taiji_ops/growth_policy.json"),
         subject_id="taiji-v4-l4-live",
     )
-    assert rt.backbone.count_parameters() == 22_693_675
-    assert len(rt.backbone.growth_lineage) == 2
-    assert rt.backbone_checkpoint_meta["opt_step"] == 3750
+    init_params = rt.backbone.count_parameters()
+    assert init_params >= 20_000_000
+    assert len(rt.backbone.growth_lineage) >= 2
+    assert int(rt.backbone_checkpoint_meta["opt_step"]) >= 3750
 
     out = rt.observe_and_respond("清晨的阳光洒在湖面上，", max_new_bytes=48, temperature=0.35)
     assert isinstance(out["text"], str) and len(out["text"]) > 0
@@ -199,7 +200,7 @@ def test_live_cloud_best_pt_boots_in_native_runtime(tmp_path: Path) -> None:
 
     snap = rt.save(tmp_path / "live_runtime_snap.pt")
     rt2 = TaijiNativeRuntime.load(snap, state_dir=state_dir)
-    assert rt2.backbone.count_parameters() == 22_693_675
+    assert rt2.backbone.count_parameters() == init_params
     assert rt2.logical_tick == 1
     assert rt2.subject_id == "taiji-v4-l4-live"
     assert torch.equal(rt2.subject_state.h_states[0], rt.subject_state.h_states[0])

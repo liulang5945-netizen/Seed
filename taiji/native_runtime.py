@@ -2449,6 +2449,11 @@ class TaijiNativeRuntime:
                 alive=self.subject_state.wb_cache.alive.detach().to(device=dev),
             )
         self.subject_state = fresh.detach()
+        if hasattr(self, "system1_reflex") and self.system1_reflex is not None:
+            self.system1_reflex.backbone = new_backbone
+            self.system1_reflex._tick_cache = None
+            self.system1_reflex._cached_grp0 = None
+            self.system1_reflex._cached_key = None
 
     def governed_growth_step(
         self,
