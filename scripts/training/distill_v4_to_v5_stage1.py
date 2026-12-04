@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import shutil
 import time
 from pathlib import Path
 from typing import Any
@@ -98,12 +99,15 @@ def main() -> None:
         "--val-bin", type=Path, default=Path("data/colab_l4_bundle/val_v7_1_clean.bin")
     )
     parser.add_argument("--out-dir", type=Path, default=Path("data/v5_stage1_distill"))
+    parser.add_argument("--sync-dir", type=Path, default=None)
     parser.add_argument("--resume", type=Path, default=None)
     parser.add_argument("--steps", type=int, default=200)
     parser.add_argument("--total-anneal-steps", type=int, default=2000)
     parser.add_argument("--batch-size", type=int, default=4)
     parser.add_argument("--seq-len", type=int, default=256)
     parser.add_argument("--lr", type=float, default=6e-4)
+    parser.add_argument("--min-lr", type=float, default=6e-5)
+    parser.add_argument("--warmup-steps", type=int, default=200)
     parser.add_argument("--weight-decay", type=float, default=0.01)
     parser.add_argument("--alpha-start", type=float, default=0.5)
     parser.add_argument("--anneal-end-frac", type=float, default=0.5)
@@ -173,6 +177,20 @@ def main() -> None:
 
     for local_idx in range(1, args.steps + 1):
         step = start_step + local_idx
+        if args.warmup_steps > 0 and step <= args.warmup_steps:
+            cur_lr = args.lr * (step / float(args.warmup_steps))
+        else:
+            prog = min(
+                1.0,
+                max(
+                    0.0,
+                    (step - args.warmup_steps)
+                    / max(1.0, float(start_step + args.steps - args.warmup_steps)),
+                ),
+            )
+            cur_lr = args.min_lr + 0.5 * (args.lr - args.min_lr) * (1.0 + math.cos(math.pi * prog))
+        for pg in optimizer.param_groups:
+            pg["lr"] = cur_lr
         alpha = annealed_distill_alpha(
             step,
             args.total_anneal_steps,
@@ -232,8 +250,8 @@ def main() -> None:
             }
             print(
                 f"[v5_stage1] step={step} bps={bps:.1f} elapsed={elapsed:.1f}s "
-                f"ce={rec['ce_loss']:.4f} kl={rec['kl_loss']:.4f} val={val_loss:.4f} "
-                f"bpb={val_bpb:.4f} alpha={alpha:.3f}",
+                f"lr={cur_lr:.2e} ce={rec['ce_loss']:.4f} kl={rec['kl_loss']:.4f} "
+                f"val={val_loss:.4f} bpb={val_bpb:.4f} alpha={alpha:.3f}",
                 flush=True,
             )
             with metrics_path.open("a", encoding="utf-8") as fh:
@@ -261,6 +279,12 @@ def main() -> None:
             if val_loss < best_val:
                 best_val = val_loss
                 torch.save(ckpt_payload, args.out_dir / "best_v5.pt")
+            if args.sync_dir is not None:
+                args.sync_dir.mkdir(parents=True, exist_ok=True)
+                for fname in ("latest_v5.pt", "best_v5.pt", "metrics.jsonl"):
+                    src_f = args.out_dir / fname
+                    if src_f.is_file():
+                        shutil.copy2(src_f, args.sync_dir / fname)
 
 
 if __name__ == "__main__":
