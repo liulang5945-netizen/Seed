@@ -234,6 +234,7 @@ class V5SubjectState:
     w_work: list[torch.Tensor]
     expr_state: V5ExpressionState
     res_h: list[torch.Tensor] = field(default_factory=list)
+    obj_slots: torch.Tensor | None = None
     contributions: list[V5EvidenceContribution] = field(default_factory=list)
     work_buffer: list[torch.Tensor] = field(default_factory=list)
     work_buffer_sources: list[tuple[str, ...]] = field(default_factory=list)
@@ -259,6 +260,7 @@ class V5SubjectState:
             w_work=[t.detach().clone() for t in self.w_work],
             expr_state=self.expr_state.clone_detached(),
             res_h=[t.detach().clone() for t in self.res_h],
+            obj_slots=None if self.obj_slots is None else self.obj_slots.detach().clone(),
             contributions=copy.deepcopy(self.contributions),
             work_buffer=[t.detach().clone() for t in self.work_buffer],
             work_buffer_sources=[tuple(s) for s in self.work_buffer_sources],
@@ -286,6 +288,7 @@ class V5SubjectState:
             "w_work": [t.detach().cpu() for t in self.w_work],
             "expr_state": self.expr_state.to_dict(),
             "res_h": [t.detach().cpu() for t in self.res_h],
+            "obj_slots": None if self.obj_slots is None else self.obj_slots.detach().cpu(),
             "contributions": [c.to_dict() for c in self.contributions],
             "work_buffer": [t.detach().cpu() for t in self.work_buffer],
             "work_buffer_sources": [list(s) for s in self.work_buffer_sources],
@@ -318,6 +321,11 @@ class V5SubjectState:
             w_work=_mv(data["w_work"]),
             expr_state=V5ExpressionState.from_dict(data["expr_state"], device=device, dtype=dtype),
             res_h=_mv(data.get("res_h", [])),
+            obj_slots=(
+                None
+                if data.get("obj_slots") is None
+                else cast(torch.Tensor, data["obj_slots"]).to(device=device, dtype=dtype)
+            ),
             contributions=[
                 V5EvidenceContribution.from_dict(c, device=device, dtype=dtype)
                 for c in data.get("contributions", [])
@@ -801,6 +809,7 @@ class TaijiEventGraphV5(nn.Module):
             w_work=w_work,
             expr_state=expr,
             res_h=res_h,
+            obj_slots=self.obj_slot_init.detach().clone(),
         )
 
     # =========================================================================
@@ -1074,9 +1083,13 @@ class TaijiEventGraphV5(nn.Module):
         time_emb: torch.Tensor,
         source_emb: torch.Tensor,
         drives: torch.Tensor,
+        allowed_scopes: set[str] | None = None,
     ) -> V5SubjectState:
         """Synchronous observation jump using pre-jump `h^-` snapshot (`ell_g` independent of `dt`)."""
-        r_e = self.read_evidence(state, goal_n)
+        r_e = self.read_evidence(state, goal_n, allowed_scopes=allowed_scopes)
+        next_obj_slots, _ = self.bind_objects(state.obj_slots, u_n.unsqueeze(0))
+        obj_rel = self.read_object_relations(next_obj_slots, goal_n)
+        r_e = r_e + obj_rel
         h_prev_norm = [scale_floor_norm(h_g) for h_g in state.h]
         K_stack = torch.stack(
             [
@@ -1153,6 +1166,7 @@ class TaijiEventGraphV5(nn.Module):
             w_work=state.w_work,
             expr_state=state.expr_state,
             res_h=new_res_h,
+            obj_slots=next_obj_slots,
             contributions=state.contributions,
             work_buffer=state.work_buffer,
             work_buffer_sources=state.work_buffer_sources,
@@ -1174,10 +1188,11 @@ class TaijiEventGraphV5(nn.Module):
         source_mode: torch.Tensor,
         n_microsteps: int = 2,
         dep_sources: tuple[str, ...] = (),
+        allowed_scopes: set[str] | None = None,
     ) -> V5SubjectState:
         """Goal-conditioned GRU microsteps on `W`; strictly zero mutation to `H/Z/A/M_E/t_env`."""
         nxt = state.clone_detached()
-        r_e = self.read_evidence(nxt, goal).detach()
+        r_e = self.read_evidence(nxt, goal, allowed_scopes=allowed_scopes).detach()
         for _ in range(max(0, int(n_microsteps))):
             buf_vec = (
                 torch.stack(nxt.work_buffer[-self.cfg.work_buffer_cap :], dim=0).mean(dim=0)
@@ -1214,10 +1229,14 @@ class TaijiEventGraphV5(nn.Module):
         time_remaining: float = 1.0,
         uncertainty: float = 0.0,
         memory_pressure: float = 0.0,
+        goal: torch.Tensor | None = None,
     ) -> dict[str, torch.Tensor]:
         """Select legal option via conditioned policy `pi(o|s)`, value `V(s)`, termination `beta`."""
-        h_agg = torch.stack(state.h, dim=0).mean(dim=0)
-        w_agg = torch.stack(state.w_work, dim=0).mean(dim=0)
+        h_agg = self.common_group_readout(state.h, goal)
+        if state.obj_slots is not None:
+            g_q = goal if goal is not None else torch.zeros_like(h_agg)
+            h_agg = h_agg + self.read_object_relations(state.obj_slots, g_q)
+        w_agg = self.common_group_readout(state.w_work, goal)
         scalars = torch.tensor(
             [float(time_remaining), float(uncertainty), float(memory_pressure)],
             device=h_agg.device,
@@ -1293,7 +1312,9 @@ class TaijiEventGraphV5(nn.Module):
     def predict_world(
         self, state: V5SubjectState, goal: torch.Tensor, action: torch.Tensor, dt: float
     ) -> dict[str, torch.Tensor]:
-        h_agg = torch.stack(state.h, dim=0).mean(dim=0)
+        h_agg = self.common_group_readout(state.h, goal)
+        if state.obj_slots is not None:
+            h_agg = h_agg + self.read_object_relations(state.obj_slots, goal)
         dt_feat = torch.tensor([math.log1p(max(0.0, dt))], device=h_agg.device, dtype=h_agg.dtype)
         inp = torch.cat([h_agg, goal, action, dt_feat], dim=-1)
         d = self.cfg.d_model
@@ -1363,8 +1384,10 @@ class TaijiEventGraphV5(nn.Module):
         self, state: V5SubjectState, prev_byte_id: int, goal: torch.Tensor
     ) -> tuple[torch.Tensor, V5ExpressionState]:
         """Single byte step on independent expression plane `D` (zero mutation to `H/M_E`)."""
-        h_agg = torch.stack(state.h, dim=0).mean(dim=0)
-        w_agg = torch.stack(state.w_work, dim=0).mean(dim=0)
+        h_agg = self.common_group_readout(state.h, goal)
+        if state.obj_slots is not None:
+            h_agg = h_agg + self.read_object_relations(state.obj_slots, goal)
+        w_agg = self.common_group_readout(state.w_work, goal)
         b_emb = self.expr_byte_emb(
             torch.tensor(int(prev_byte_id), device=h_agg.device, dtype=torch.long)
         )

@@ -162,7 +162,13 @@ def main() -> None:
             "optimizer_state_dict"
         )
         if isinstance(ck_opt, dict):
-            optimizer.load_state_dict(ck_opt)
+            try:
+                optimizer.load_state_dict(ck_opt)
+            except ValueError:
+                print(
+                    "[v5_stage1] optimizer state skipped due to neutral module expansion; fresh AdamW initialized",
+                    flush=True,
+                )
 
     print(
         f"[v5_stage1] start device={device} bf16={use_bf16} preset={args.preset} "
