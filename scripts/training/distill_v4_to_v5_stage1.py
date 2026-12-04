@@ -118,6 +118,12 @@ def main() -> None:
     parser.add_argument("--bf16", action="store_true")
     parser.add_argument("--threads", type=int, default=12)
     parser.add_argument("--seed", type=int, default=20261204)
+    parser.add_argument("--no-auto-grow", action="store_true")
+    parser.add_argument("--grow-patience", type=int, default=5)
+    parser.add_argument("--grow-cooldown", type=int, default=4)
+    parser.add_argument("--grow-min-gain", type=float, default=0.0005)
+    parser.add_argument("--grow-delta-units", type=int, default=16)
+    parser.add_argument("--grow-max-params", type=int, default=36000000)
     args = parser.parse_args()
 
     if args.device == "auto":
@@ -178,8 +184,12 @@ def main() -> None:
     )
 
     metrics_path = args.out_dir / "metrics.jsonl"
+    growth_receipts_path = args.out_dir / "growth_receipts.jsonl"
     t0 = time.perf_counter()
     bytes_done = 0
+    no_improve_evals = 0
+    grow_cooldown_rem = 0
+    last_best_for_grow = best_val
 
     for local_idx in range(1, args.steps + 1):
         step = start_step + local_idx
@@ -285,9 +295,59 @@ def main() -> None:
             if val_loss < best_val:
                 best_val = val_loss
                 torch.save(ckpt_payload, args.out_dir / "best_v5.pt")
+
+            # Strict pressure-gated double-neutral v5 growth (zero trigger during rapid descent)
+            if not args.no_auto_grow and local_idx > 1:
+                if val_loss <= last_best_for_grow - args.grow_min_gain:
+                    last_best_for_grow = val_loss
+                    no_improve_evals = 0
+                else:
+                    no_improve_evals += 1
+                if grow_cooldown_rem > 0:
+                    grow_cooldown_rem -= 1
+                elif (
+                    no_improve_evals >= args.grow_patience
+                    and model.count_parameters() < args.grow_max_params
+                    and cur_lr >= 0.25 * args.lr
+                ):
+                    before_p = model.count_parameters()
+                    evs = [
+                        model.grow_units_v5_neutral_(
+                            g_i, args.grow_delta_units, seed=args.seed + step + g_i
+                        )
+                        for g_i in range(model.cfg.n_groups)
+                    ]
+                    after_p = model.count_parameters()
+                    optimizer = torch.optim.AdamW(
+                        model.parameters(), lr=cur_lr, weight_decay=args.weight_decay
+                    )
+                    no_improve_evals = 0
+                    grow_cooldown_rem = args.grow_cooldown
+                    g_rec = {
+                        "step": step,
+                        "val_loss": round(val_loss, 4),
+                        "val_bpb": round(val_bpb, 4),
+                        "before_params": before_p,
+                        "after_params": after_p,
+                        "delta_units_per_group": args.grow_delta_units,
+                        "events": len(evs),
+                    }
+                    print(
+                        f"[v5_stage1] PRESSURE_GROWTH step={step} params={before_p}->{after_p} "
+                        f"(+{args.grow_delta_units} units/group, zero-perturbation)",
+                        flush=True,
+                    )
+                    with growth_receipts_path.open("a", encoding="utf-8") as gh:
+                        gh.write(json.dumps(g_rec, ensure_ascii=False) + "\n")
+
             if args.sync_dir is not None:
                 args.sync_dir.mkdir(parents=True, exist_ok=True)
-                for fname in ("latest_v5.pt", "best_v5.pt", "metrics.jsonl"):
+                for fname in (
+                    "latest_v5.pt",
+                    "best_v5.pt",
+                    "metrics.jsonl",
+                    "growth_receipts.jsonl",
+                ):
                     src_f = args.out_dir / fname
                     if src_f.is_file():
                         shutil.copy2(src_f, args.sync_dir / fname)
