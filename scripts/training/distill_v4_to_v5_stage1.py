@@ -183,15 +183,15 @@ def main() -> None:
 
     for local_idx in range(1, args.steps + 1):
         step = start_step + local_idx
-        if args.warmup_steps > 0 and step <= args.warmup_steps:
-            cur_lr = args.lr * (step / float(args.warmup_steps))
+        if args.warmup_steps > 0 and local_idx <= args.warmup_steps:
+            cur_lr = args.lr * (local_idx / float(args.warmup_steps))
         else:
             prog = min(
                 1.0,
                 max(
                     0.0,
-                    (step - args.warmup_steps)
-                    / max(1.0, float(start_step + args.steps - args.warmup_steps)),
+                    (local_idx - args.warmup_steps)
+                    / max(1.0, float(args.steps - args.warmup_steps)),
                 ),
             )
             cur_lr = args.min_lr + 0.5 * (args.lr - args.min_lr) * (1.0 + math.cos(math.pi * prog))
