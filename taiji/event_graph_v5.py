@@ -676,6 +676,14 @@ class TaijiEventGraphV5(nn.Module):
         self.obj_rel_out = nn.Linear(c.d_model, c.d_model, bias=False, dtype=dtype)
         nn.init.zeros_(self.obj_rel_out.weight)
 
+        # §41.6: 64-segment causal sliding-window multi-head work_buffer attention (zero-out neutral)
+        self.wb_n_heads = 4
+        self.wb_q = nn.Linear(c.d_model, c.d_model, bias=False, dtype=dtype)
+        self.wb_k = nn.Linear(c.d_model, c.d_model, bias=False, dtype=dtype)
+        self.wb_v = nn.Linear(c.d_model, c.d_model, bias=False, dtype=dtype)
+        self.wb_out = nn.Linear(c.d_model, c.d_model, bias=False, dtype=dtype)
+        nn.init.zeros_(self.wb_out.weight)
+
         self.growth_lineage: list[dict[str, Any]] = []
         self._last_enc_digest: str = self.encoder_param_digest()
 
@@ -1547,12 +1555,27 @@ class TaijiEventGraphV5(nn.Module):
                 h_list, z_list, a_list = new_h, new_z, new_a
                 h_agg_steps.append(torch.stack(h_list, dim=1).mean(dim=1))
 
-        # 3. Strictly causal shift: patch `p` bytes only see completed patch `p - 1` state
+        # 3. Strictly causal shift + §41.6 64-segment causal sliding-window work_buffer attention
         h_seq = torch.stack(h_agg_steps, dim=1)  # (B, N_p, d)
         h_shifted = torch.cat(
             [torch.zeros(bsz, 1, d, device=dev, dtype=dt), h_seq[:, :-1, :]], dim=1
         )
-        h_per_byte = h_shifted.repeat_interleave(p_sz, dim=1)[:, :seq_len, :]  # (B, T, d)
+        nh = self.wb_n_heads
+        hd = d // nh
+        h_wb_in = scale_floor_norm(h_shifted)
+        q_wb = self.wb_q(h_wb_in).reshape(bsz, n_patches, nh, hd).transpose(1, 2)
+        k_wb = self.wb_k(h_wb_in).reshape(bsz, n_patches, nh, hd).transpose(1, 2)
+        v_wb = self.wb_v(h_wb_in).reshape(bsz, n_patches, nh, hd).transpose(1, 2)
+        idx = torch.arange(n_patches, device=dev)
+        diff = idx.unsqueeze(1) - idx.unsqueeze(0)  # i - j
+        wb_mask = (diff >= 0) & (diff < c.work_buffer_cap)  # Strict causal <= 64-patch window
+        wb_ctx = (
+            F.scaled_dot_product_attention(q_wb, k_wb, v_wb, attn_mask=wb_mask)
+            .transpose(1, 2)
+            .reshape(bsz, n_patches, d)
+        )
+        h_enriched = h_shifted + self.wb_out(wb_ctx)
+        h_per_byte = h_enriched.repeat_interleave(p_sz, dim=1)[:, :seq_len, :]  # (B, T, d)
 
         # 4. Fused cuDNN/native GRU sharing exact `self.expr_gru` weights (20x-40x faster on GPU)
         b_embs = self.expr_byte_emb(byte_ids)  # (B, T, d)
