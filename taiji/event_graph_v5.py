@@ -21,6 +21,7 @@ Plus:
 from __future__ import annotations
 
 import copy
+import hashlib
 import math
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -138,6 +139,9 @@ class V5EvidenceContribution:
     t_i: float
     dependencies: tuple[str, ...] = ()
     active: bool = True
+    access_scope: str = "public"
+    origin_source_id: str = ""
+    superseded_by: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -152,6 +156,9 @@ class V5EvidenceContribution:
             "t_i": float(self.t_i),
             "dependencies": list(self.dependencies),
             "active": bool(self.active),
+            "access_scope": self.access_scope,
+            "origin_source_id": self.origin_source_id,
+            "superseded_by": self.superseded_by,
         }
 
     @classmethod
@@ -170,6 +177,9 @@ class V5EvidenceContribution:
             t_i=float(data["t_i"]),
             dependencies=tuple(str(x) for x in data.get("dependencies", ())),
             active=bool(data.get("active", True)),
+            access_scope=str(data.get("access_scope", "public")),
+            origin_source_id=str(data.get("origin_source_id", "")),
+            superseded_by=str(data.get("superseded_by", "")),
         )
 
 
@@ -640,7 +650,112 @@ class TaijiEventGraphV5(nn.Module):
         self.expr_gru = nn.GRUCell(3 * c.d_model, c.d_model, dtype=dtype)
         self.expr_lm_head = nn.Linear(c.d_model, c.vocab_size, dtype=dtype)
 
+        # §41.16 #1: Group-count-invariant common readout (uniform + identity neutral init)
+        self.readout_q = nn.Linear(2 * c.d_model, c.d_model, dtype=dtype)
+        self.readout_v = nn.Linear(c.d_model, 1, bias=False, dtype=dtype)
+        nn.init.zeros_(self.readout_v.weight)
+
+        # §41.16 #2: Learnable Object Slot Binding & Relation Bank (zero-out neutral init)
+        self.n_obj_slots = 8
+        self.obj_slot_init = nn.Parameter(
+            torch.randn(self.n_obj_slots, c.d_model, dtype=dtype) * (1.0 / math.sqrt(c.d_model))
+        )
+        self.obj_k = nn.Linear(c.d_model, c.d_model, bias=False, dtype=dtype)
+        self.obj_q = nn.Linear(c.d_model, c.d_model, bias=False, dtype=dtype)
+        self.obj_v = nn.Linear(c.d_model, c.d_model, bias=False, dtype=dtype)
+        self.obj_gru = nn.GRUCell(c.d_model, c.d_model, dtype=dtype)
+        self.obj_rel_q = nn.Linear(c.d_model, c.d_model, bias=False, dtype=dtype)
+        self.obj_rel_out = nn.Linear(c.d_model, c.d_model, bias=False, dtype=dtype)
+        nn.init.zeros_(self.obj_rel_out.weight)
+
         self.growth_lineage: list[dict[str, Any]] = []
+        self._last_enc_digest: str = self.encoder_param_digest()
+
+    # =========================================================================
+    # §41.16 #1 Common Readout, #2 Object Binding, #13 enc_rev & #14 Scaling
+    # =========================================================================
+    def common_group_readout(
+        self, h_list: list[torch.Tensor], goal: torch.Tensor | None = None
+    ) -> torch.Tensor:
+        """#1: Group-count-invariant readout; returns explicit zero vector on empty `h_list`."""
+        dev, dt = self.device, self.lambdas.dtype
+        if not h_list:
+            return torch.zeros(self.cfg.d_model, device=dev, dtype=dt)
+        H = torch.stack(h_list, dim=0)  # (G, d)
+        g_vec = goal if goal is not None else torch.zeros(self.cfg.d_model, device=dev, dtype=dt)
+        g_rep = g_vec.unsqueeze(0).expand(H.shape[0], -1)
+        scores = self.readout_v(torch.tanh(self.readout_q(torch.cat([H, g_rep], dim=-1)))).squeeze(
+            -1
+        )
+        weights = F.softmax(scores, dim=0)
+        return cast(torch.Tensor, (weights.unsqueeze(-1) * H).sum(dim=0))
+
+    def bind_objects(
+        self,
+        slots: torch.Tensor | None,
+        entity_obs: torch.Tensor,
+    ) -> tuple[torch.Tensor, dict[str, Any]]:
+        """#2: Competitive slot attention binding (`entity_obs`: `(N, d)` -> updated `(K_obj, d)`)."""
+        S = self.obj_slot_init if slots is None else slots
+        K = self.obj_k(entity_obs)  # (N, d)
+        Q = self.obj_q(S)  # (K_obj, d)
+        V = self.obj_v(entity_obs)  # (N, d)
+        attn_logits = (Q @ K.T) / math.sqrt(self.cfg.d_model)  # (K_obj, N)
+        # Competition across slots so distinct entities bind to distinct slots
+        slot_probs = F.softmax(attn_logits, dim=0)  # (K_obj, N)
+        denom = slot_probs.sum(dim=-1, keepdim=True).clamp(min=1e-6)
+        updates = (slot_probs @ V) / denom  # (K_obj, d)
+        next_slots = self.obj_gru(updates, S)
+        # Identity uncertainty via normalized slot assignment entropy
+        ent = -(slot_probs * (slot_probs.clamp(min=1e-9)).log()).sum(dim=0).mean()
+        max_ent = math.log(max(2, self.n_obj_slots))
+        norm_ent = float(ent.item()) / max_ent
+        return next_slots, {
+            "slot_probs": slot_probs,
+            "identity_entropy_norm": norm_ent,
+            "identity_uncertain": norm_ent > 0.85,
+        }
+
+    def read_object_relations(self, slots: torch.Tensor, query: torch.Tensor) -> torch.Tensor:
+        """#2: Query-conditioned relation readout from bound object slots (zero-init neutral)."""
+        q = self.obj_rel_q(query)  # (d,)
+        w = F.softmax((slots @ q) / math.sqrt(self.cfg.d_model), dim=0)
+        pooled = (w.unsqueeze(-1) * slots).sum(dim=0)
+        return cast(torch.Tensor, self.obj_rel_out(pooled))
+
+    def encoder_param_names(self) -> list[str]:
+        """#13: Exhaustive list of parameters whose update invalidates `enc_rev`."""
+        prefixes = ("text_organ.", "phi_enc.", "K_heads.", "V_heads.", "write_heads.", "lambdas")
+        return sorted(name for name, _ in self.named_parameters() if name.startswith(prefixes))
+
+    def encoder_param_digest(self) -> str:
+        """#13: Cryptographic digest of all `enc_rev`-bound parameters."""
+        h = hashlib.sha256()
+        sd = dict(self.named_parameters())
+        for name in self.encoder_param_names():
+            h.update(name.encode("utf-8"))
+            h.update(sd[name].detach().cpu().float().numpy().tobytes())
+        return h.hexdigest()[:16]
+
+    def check_and_bump_enc_rev_(self, state: V5SubjectState) -> bool:
+        """#13: Detect any update to `enc_rev` parameter set and bump `state.enc_rev`."""
+        cur = self.encoder_param_digest()
+        if cur != self._last_enc_digest:
+            self._last_enc_digest = cur
+            state.enc_rev += 1
+            return True
+        return False
+
+    def policy_chain_digest(self, *, legal_mask_version: str = "v5-mask-1") -> str:
+        """#19: Full decision-chain digest covering encoder, groups, readout, slots, work, policy."""
+        h = hashlib.sha256()
+        h.update(legal_mask_version.encode("utf-8"))
+        h.update(str([cast(V5EventGroup, g).u_g for g in self.groups]).encode("utf-8"))
+        h.update(str(len(self.residual_groups)).encode("utf-8"))
+        for name, p in sorted(self.named_parameters()):
+            h.update(name.encode("utf-8"))
+            h.update(p.detach().cpu().float().numpy().tobytes())
+        return h.hexdigest()[:16]
 
     @property
     def device(self) -> torch.device:
@@ -752,7 +867,7 @@ class TaijiEventGraphV5(nn.Module):
         self,
         state: V5SubjectState,
         *,
-        action: Literal["add", "revoke", "reweight"],
+        action: Literal["add", "revoke", "reweight", "fact_update", "delete"],
         record_id: str = "",
         revision: int = 1,
         source_kind: str = "external_observation",
@@ -760,19 +875,38 @@ class TaijiEventGraphV5(nn.Module):
         confidence: float = 1.0,
         dependencies: tuple[str, ...] = (),
         new_weight_scale: float = 1.0,
+        access_scope: str = "public",
+        origin_source_id: str = "",
+        supersedes_record_id: str = "",
     ) -> tuple[V5SubjectState, dict[str, Any]]:
-        """Transactional evidence edit: add, exact revoke (idempotent), or reweight."""
+        """Transactional evidence edit: add, fact_update, revoke, delete, reweight (§41.16 #9/#11/#12)."""
         nxt = state.clone_detached()
-        if action == "add":
+        if action in ("add", "fact_update"):
             if raw_vec is None:
-                raise ValueError("raw_vec is required for action='add'")
+                raise ValueError(f"raw_vec is required for action='{action}'")
             key = (str(record_id), int(revision))
             if key in nxt.seen_event_keys:
-                return nxt, {"op": "add", "deduplicated": True}
+                return nxt, {"op": action, "deduplicated": True}
+            # #11: Same-origin repost / self-summary / history replay gets 0.0 extra weight
+            origin = origin_source_id or record_id
+            is_repost = source_kind in ("self_summary", "history_replay") or any(
+                c.active and c.origin_source_id == origin and c.record_id != record_id
+                for c in nxt.contributions
+            )
+            if action == "fact_update" and supersedes_record_id:
+                for c in nxt.contributions:
+                    if c.active and c.record_id == supersedes_record_id:
+                        dt_i = max(0.0, nxt.t_env - c.t_i)
+                        w_now = c.w * math.exp(-self.deltas[c.head_id] * dt_i)
+                        nxt.A[c.head_id] = nxt.A[c.head_id] - w_now * torch.outer(c.k, c.k)
+                        nxt.B[c.head_id] = nxt.B[c.head_id] - w_now * torch.outer(c.k, c.v)
+                        c.active = False
+                        c.superseded_by = str(record_id)
             nxt.seen_event_keys.add(key)
             ks, vs, ws = self.encode_record(raw_vec)
-            for j in range(self.cfg.n_evidence_heads):
-                w_val = float(max(0.0, confidence) * ws[j].detach().item())
+            eff_conf = 0.0 if is_repost else max(0.0, float(confidence))
+            for j in range(len(self.K_heads)):
+                w_val = float(eff_conf * ws[j].detach().item())
                 kd, vd = ks[j].detach(), vs[j].detach()
                 nxt.A[j] = nxt.A[j] + w_val * torch.outer(kd, kd)
                 nxt.B[j] = nxt.B[j] + w_val * torch.outer(kd, vd)
@@ -789,24 +923,48 @@ class TaijiEventGraphV5(nn.Module):
                         t_i=nxt.t_env,
                         dependencies=tuple(dependencies),
                         active=True,
+                        access_scope=str(access_scope),
+                        origin_source_id=str(origin),
                     )
                 )
-            return nxt, {"op": "add", "deduplicated": False, "record_id": record_id}
+            return nxt, {
+                "op": action,
+                "deduplicated": False,
+                "repost_suppressed": is_repost,
+                "record_id": record_id,
+            }
 
-        if action == "revoke":
+        if action in ("revoke", "delete"):
             revoked_count = 0
+            remaining_contribs: list[V5EvidenceContribution] = []
             for c in nxt.contributions:
-                if c.active and (
+                matched = (
                     (source_kind and c.source_kind == source_kind)
                     or (record_id and (c.record_id == record_id or record_id in c.dependencies))
-                ):
-                    dt_i = max(0.0, nxt.t_env - c.t_i)
-                    w_now = c.w * math.exp(-self.deltas[c.head_id] * dt_i)
-                    nxt.A[c.head_id] = nxt.A[c.head_id] - w_now * torch.outer(c.k, c.k)
-                    nxt.B[c.head_id] = nxt.B[c.head_id] - w_now * torch.outer(c.k, c.v)
-                    c.active = False
-                    revoked_count += 1
-            # Invalidate dependent work_buffer entries (§41.6)
+                    or (
+                        access_scope
+                        and action == "revoke"
+                        and c.access_scope == access_scope
+                        and not source_kind
+                        and not record_id
+                    )
+                )
+                if matched:
+                    if c.active:
+                        dt_i = max(0.0, nxt.t_env - c.t_i)
+                        w_now = c.w * math.exp(-self.deltas[c.head_id] * dt_i)
+                        nxt.A[c.head_id] = nxt.A[c.head_id] - w_now * torch.outer(c.k, c.k)
+                        nxt.B[c.head_id] = nxt.B[c.head_id] - w_now * torch.outer(c.k, c.v)
+                        c.active = False
+                        revoked_count += 1
+                    if action == "delete":
+                        # #12: Hard delete erases vector & contribution completely (never retained)
+                        c.k.zero_()
+                        c.v.zero_()
+                        continue
+                remaining_contribs.append(c)
+            nxt.contributions = remaining_contribs
+
             kept_buf, kept_src = [], []
             for bv, srcs in zip(nxt.work_buffer, nxt.work_buffer_sources, strict=True):
                 if (source_kind and source_kind in srcs) or (record_id and record_id in srcs):
@@ -817,14 +975,14 @@ class TaijiEventGraphV5(nn.Module):
             nxt.work_buffer_sources = kept_src
 
             rebuilt = False
-            for j in range(self.cfg.n_evidence_heads):
+            for j in range(len(self.K_heads)):
                 try:
                     self.solve_F(nxt.A[j], nxt.B[j], j)
                 except RuntimeError:
                     self._rebuild_evidence_stats_(nxt)
                     rebuilt = True
                     break
-            return nxt, {"op": "revoke", "revoked_contributions": revoked_count, "rebuilt": rebuilt}
+            return nxt, {"op": action, "revoked_contributions": revoked_count, "rebuilt": rebuilt}
 
         if action == "reweight":
             reweighted = 0
@@ -845,10 +1003,29 @@ class TaijiEventGraphV5(nn.Module):
 
         raise ValueError(f"Unknown evidence action: {action}")
 
-    def read_evidence(self, state: V5SubjectState, query: torch.Tensor) -> torch.Tensor:
+    def read_evidence(
+        self,
+        state: V5SubjectState,
+        query: torch.Tensor,
+        *,
+        allowed_scopes: set[str] | None = None,
+    ) -> torch.Tensor:
+        """#9: Scope-isolated evidence read; when `allowed_scopes` is set, builds stats strictly from authorized scopes."""
+        dev, dt = self.device, self.lambdas.dtype
         reads = []
-        for j in range(self.cfg.n_evidence_heads):
-            F_j = self.solve_F(state.A[j], state.B[j], j)
+        for j in range(len(self.K_heads)):
+            if allowed_scopes is None:
+                A_j, B_j = state.A[j], state.B[j]
+            else:
+                A_j = torch.zeros(self.cfg.mem_k, self.cfg.mem_k, device=dev, dtype=dt)
+                B_j = torch.zeros(self.cfg.mem_k, self.cfg.mem_v, device=dev, dtype=dt)
+                for c in state.contributions:
+                    if c.active and c.head_id == j and c.access_scope in allowed_scopes:
+                        dt_i = max(0.0, state.t_env - c.t_i)
+                        w_now = c.w * math.exp(-self.deltas[j] * dt_i)
+                        A_j = A_j + w_now * torch.outer(c.k, c.k)
+                        B_j = B_j + w_now * torch.outer(c.k, c.v)
+            F_j = self.solve_F(A_j, B_j, j)
             q_j = bound_vec(self.Q_heads[j](query))
             reads.append(F_j.T @ q_j)
         return cast(torch.Tensor, self.r_e_out(torch.cat(reads, dim=-1)))
@@ -1059,9 +1236,37 @@ class TaijiEventGraphV5(nn.Module):
             qs.append(out[1])
             risks.append(out[2])
         logit_vec = torch.stack(logits)
+        val = self.value_head(s).squeeze(-1)
+        # #8: Never call softmax on all -inf; return explicit safe fallback exit (`wait`)
+        if not bool(legal_mask.any().item()):
+            wait_idx = V5_OPTION_KINDS.index("wait")
+            probs = torch.zeros_like(logit_vec)
+            probs[wait_idx] = 1.0
+            beta_term = torch.sigmoid(
+                self.term_head(
+                    torch.cat(
+                        [
+                            s,
+                            self.opt_emb(
+                                torch.tensor(wait_idx, device=h_agg.device, dtype=torch.long)
+                            ),
+                        ],
+                        dim=-1,
+                    )
+                )
+            ).squeeze(-1)
+            return {
+                "probs": probs,
+                "logits": logit_vec,
+                "value": val,
+                "beta_term": beta_term,
+                "q": torch.stack(qs),
+                "risk": torch.stack(risks),
+                "chosen_idx": torch.tensor(wait_idx, device=h_agg.device, dtype=torch.long),
+                "all_illegal_fallback": torch.tensor(True, device=h_agg.device),
+            }
         masked_logits = logit_vec.masked_fill(~legal_mask, float("-inf"))
         probs = F.softmax(masked_logits, dim=-1)
-        val = self.value_head(s).squeeze(-1)
         chosen = int(torch.argmax(probs).item())
         beta_term = torch.sigmoid(
             self.term_head(
@@ -1079,6 +1284,7 @@ class TaijiEventGraphV5(nn.Module):
             "q": torch.stack(qs),
             "risk": torch.stack(risks),
             "chosen_idx": torch.tensor(chosen, device=h_agg.device, dtype=torch.long),
+            "all_illegal_fallback": torch.tensor(False, device=h_agg.device),
         }
 
     # =========================================================================
@@ -1361,9 +1567,39 @@ class TaijiEventGraphV5(nn.Module):
                 grp.unit_ids = list(cap["group_unit_ids"][i])
         for _ in range(int(cap.get("n_residual_groups", 0))):
             model.grow_residual_group_neutral_()
-        model.load_state_dict(cap["state_dict"], strict=True)
+        # Neutral backward-compatible load (`strict=False` lets older v5 checkpoints inherit zero-init #1/#2 extensions)
+        model.load_state_dict(cap["state_dict"], strict=False)
         model.growth_lineage = copy.deepcopy(cap.get("growth_lineage", []))
         return model
+
+    @torch.no_grad()
+    def grow_evidence_head_neutral_(self, *, delta_init: float = 0.0) -> dict[str, Any]:
+        """#21: Append a new evidence head with zero-init `r_e_out` cols (zero perturbation + nonzero grad)."""
+        dev, dt = self.device, self.lambdas.dtype
+        c = self.cfg
+        before_params = self.count_parameters()
+        self.K_heads.append(nn.Linear(c.d_model, c.mem_k, bias=False, dtype=dt).to(dev))
+        self.V_heads.append(nn.Linear(c.d_model, c.mem_v, bias=False, dtype=dt).to(dev))
+        self.Q_heads.append(nn.Linear(c.d_model, c.mem_k, bias=False, dtype=dt).to(dev))
+        self.write_heads.append(nn.Linear(c.d_model, 1, dtype=dt).to(dev))
+        new_lam = torch.cat([self.lambdas.detach(), torch.tensor([0.25], device=dev, dtype=dt)])
+        self.lambdas = nn.Parameter(new_lam)
+        self.deltas = (*self.deltas, float(delta_init))
+        old_in = self.r_e_out.in_features
+        new_in = old_in + c.mem_v
+        new_out = nn.Linear(new_in, c.d_model, dtype=dt).to(dev)
+        new_out.weight.zero_()
+        new_out.weight[:, :old_in].copy_(self.r_e_out.weight.detach())
+        new_out.bias.copy_(self.r_e_out.bias.detach())
+        self.r_e_out = new_out
+        ev = {
+            "op": "grow_evidence_head_neutral",
+            "n_evidence_heads": len(self.K_heads),
+            "before_params": before_params,
+            "after_params": self.count_parameters(),
+        }
+        self.growth_lineage.append(ev)
+        return ev
 
     def save_subject(self, path: str | Path, state: V5SubjectState) -> Path:
         p = Path(path)
@@ -1455,3 +1691,93 @@ def compute_stage1_annealed_byte_distill_loss(
     a = float(min(max(alpha, 0.0), 1.0))
     total = (1.0 - a) * ce + a * kl.to(dtype=ce.dtype)
     return {"loss": total, "ce_loss": ce, "kl_loss": kl.to(dtype=ce.dtype)}
+
+
+# =============================================================================
+# §41.16 #7, #14, #16, #21: Duration Domain, Ridge Scaling, Option Losses & Credit
+# =============================================================================
+def world_duration_target_and_loss(
+    pred_log1p_duration: torch.Tensor,
+    true_duration_s: float,
+    *,
+    time_unit_s: float = 1.0,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """#7: Domain-safe duration regression `log1p(max(0, duration) / time_unit)` (valid at 0s)."""
+    target_val = math.log1p(max(0.0, float(true_duration_s)) / max(1e-6, float(time_unit_s)))
+    target = torch.tensor(
+        target_val, device=pred_log1p_duration.device, dtype=pred_log1p_duration.dtype
+    )
+    return target, F.smooth_l1_loss(pred_log1p_duration, target)
+
+
+def scale_ridge_stats(
+    A_j: torch.Tensor, B_j: torch.Tensor, lam: torch.Tensor, alpha: float
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """#14: Equation-preserving ridge scaling `(alpha*A, alpha*B, alpha*lam)` keeps `F` invariant."""
+    a = max(1e-9, float(alpha))
+    return A_j * a, B_j * a, lam * a
+
+
+def ridge_condition_number(A_j: torch.Tensor, lam: torch.Tensor) -> float:
+    """#14: Monitor condition number of `(lam * I + A_j)` to detect numerical ill-conditioning."""
+    eye = torch.eye(A_j.shape[0], device=A_j.device, dtype=A_j.dtype)
+    return float(torch.linalg.cond(lam * eye + A_j).item())
+
+
+def compute_v5_option_losses(
+    *,
+    opt_out: dict[str, torch.Tensor],
+    chosen_idx: int,
+    td_target_detached: torch.Tensor,
+    failed_within_horizon: float,
+    term_action: float,
+    cont_return_detached: torch.Tensor,
+    entropy_coef: float = 0.01,
+) -> dict[str, torch.Tensor]:
+    """#16: Closed computational graph for `V(s)`, `Q_chosen`, `risk` (BCE), `pi`, and `A_term`."""
+    v_curr = opt_out["value"]
+    td_tgt = td_target_detached.detach()
+    adv = td_tgt - v_curr
+    l_value = adv.pow(2)
+    l_q = (opt_out["q"][chosen_idx] - td_tgt).pow(2)
+    risk_target = torch.tensor(
+        float(failed_within_horizon), device=v_curr.device, dtype=v_curr.dtype
+    )
+    l_risk = F.binary_cross_entropy_with_logits(opt_out["risk"][chosen_idx], risk_target)
+    probs = opt_out["probs"].clamp(min=1e-9)
+    ent = -(probs * probs.log()).sum()
+    l_policy = -torch.log(probs[chosen_idx]) * adv.detach() - float(entropy_coef) * ent
+    a_term = cont_return_detached.detach() - v_curr.detach()
+    b_t = torch.tensor(float(term_action), device=v_curr.device, dtype=v_curr.dtype)
+    beta = opt_out["beta_term"].clamp(min=1e-6, max=1.0 - 1e-6)
+    log_bern = b_t * torch.log(beta) + (1.0 - b_t) * torch.log(1.0 - beta)
+    l_term = -log_bern * a_term
+    total = l_value + l_q + l_risk + l_policy + l_term
+    return {
+        "loss": total,
+        "l_value": l_value,
+        "l_q": l_q,
+        "l_risk": l_risk,
+        "l_policy": l_policy,
+        "l_term": l_term,
+    }
+
+
+def compute_group_growth_credit(
+    deltas: torch.Tensor,
+    inputs: torch.Tensor,
+    *,
+    energy_threshold: float = 0.85,
+    max_rank: int = 16,
+) -> dict[str, Any]:
+    """#21: Explicit growth credit `C_g = sum_n delta_gn x_gn^T` and SVD rank budget allocation."""
+    c_mat = deltas.T @ inputs  # (d, x_dim)
+    u, s, _ = torch.linalg.svd(c_mat.float(), full_matrices=False)
+    energy = s.pow(2)
+    total = float(energy.sum().item())
+    if total <= 1e-12:
+        return {"credit_matrix": c_mat, "allocated_rank": 0, "directions": u[:, :0]}
+    cum = torch.cumsum(energy, dim=0) / total
+    hit = int((cum < energy_threshold).sum().item()) + 1
+    rank = min(max(1, hit), max_rank, int(u.shape[1]))
+    return {"credit_matrix": c_mat, "allocated_rank": rank, "directions": u[:, :rank]}
