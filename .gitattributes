@@ -20,6 +20,16 @@
 # Scoped to reports/*.json because that is where the byte-exact seals live.  The blobs
 # are already LF, so this introduces no content change -- only reproducibility.
 reports/*.json text eol=lf
+
+# 2026-12-04（历史报告归档）：≤2026-10 的报告按月份移入
+# `reports/archive/legacy_n1_n30/by-month/<YYYY-MM>/` 后，上面这些**根级**钉法不再覆盖
+# 子目录（gitattributes 的 `*` 不跨目录）。逐条镜像到归档子树；否则一次 Windows 检出就会
+# 改变这些件的字节，`sha256` 迁移清单与后续密封断言会在干净 clone 上对不上。
+reports/archive/**/*.json text eol=lf
+reports/archive/**/taiji_core_algorithm_v11_prior_art_20261031.md text eol=lf
+reports/archive/**/taiji_core_algorithm_v11_protocol_review_20261031.md text eol=lf
+reports/archive/**/*.tar.gz binary
+reports/archive/**/*.json.gz binary
 # PLAN76 v5 is sealed as exact LF bytes; training shards are binary gzip.
 plans/manifests/n1_fresh_confirmation_v5_20261016.json text eol=lf
 reports/taiji_n1_fresh_paired_train_20261016_s*.json.gz binary

@@ -46,6 +46,32 @@ def test_legacy_report_migration_preserves_evidence():
         assert hashlib.sha256(payload).hexdigest() == entry["lf_sha256"]
 
 
+def test_reports_archive_migration_20261204_is_recoverable():
+    """2026-12-04 归档迁移：清单里的新路径都在盘上，且 LF 字节与记录逐一对得上。
+
+    迁移只移动**没有任何 tests/scripts 代码引用**的历史报告（冻结字节守卫把历史脚本的
+    字节钉死，改脚本不可行）；被代码引用的仍留在 reports/ 根，由台账说明。
+    """
+
+    manifest = json.loads(
+        (REPO / "plans/reference/PROJECT_LAYOUT_MIGRATION_20261204.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    entries = manifest["entries"]
+    assert len(entries) >= 490, f"迁移清单条目过少：{len(entries)}"
+    assert manifest["counts"]["entries"] == len(entries)
+    for entry in entries:
+        assert entry["new_path"].startswith("reports/archive/legacy_n1_n30/by-month/")
+        target = REPO / entry["new_path"]
+        assert target.is_file(), f"归档件缺失：{entry['new_path']}"
+        payload = target.read_bytes().replace(b"\r\n", b"\n")
+        assert len(payload) == entry["lf_bytes"], entry["new_path"]
+        assert hashlib.sha256(payload).hexdigest() == entry["lf_sha256"], entry["new_path"]
+        # 旧路径必须确实已经让位（同名的根级件不应再存在）
+        assert not (REPO / entry["old_path"]).is_file(), f"旧路径仍存在：{entry['old_path']}"
+
+
 def test_tracked_machine_reports_have_one_home():
     tracked = subprocess.check_output(
         ["git", "ls-files", "--", "artifacts", "output", "outputs"],

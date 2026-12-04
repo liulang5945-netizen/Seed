@@ -40902,5 +40902,15 @@
   "deleted_dup": 1,
   "failed": 0,
   "report": "reports/REPORTS_TRIAGE_20261204.md"
+ },
+ "archive_executed_20261204": {
+  "archived_total": 491,
+  "first_batch_zero_ref": 183,
+  "second_batch_code_free_subset": 308,
+  "archive_root": "reports/archive/legacy_n1_n30/by-month/",
+  "migration_manifest": "plans/reference/PROJECT_LAYOUT_MIGRATION_20261204.json",
+  "remaining_at_root_code_referenced": 1158,
+  "blocker": "冻结字节守卫把历史脚本字节钉死；搬迁须先引入 report_path 间接层并重取守卫期望值",
+  "report": "reports/REPORTS_ARCHIVE_MIGRATION_20261204.md"
  }
 }

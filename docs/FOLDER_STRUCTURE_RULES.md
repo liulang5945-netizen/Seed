@@ -156,14 +156,17 @@ git 不跟踪空目录，所以**空目录不可能有版本价值**。运行时
 - `docs/`：治理与规范文档（`REPO_HYGIENE_RULES.md`、本文件）
 - `plans/`：活动计划随项目现状重编，维护当前职责、依赖、证据与唯一队首；冻结合同、原始结案与失败证据按各自冻结纪律保留，重复历史按 S9 蒸馏并登记精确恢复身份，不把逐轮对话持续追加到活动正文。
 - `reports/`：活跃 `N31–N38` 验收证据与报告；`_gate_*.log` 白名单随仓库走；`≤N30` 历史报告归入 `reports/archive/legacy_n1_n30/` 与 `reports/legacy/`
-  - **2026-12-04 分诊结果**：`reports/` 根 2529 个文件逐一定档（台账 `plans/manifests/reports_triage_20261204.json`）：
-    846 个 N31+ 证据与 2 个 `_gate_*.log` 留根；**183 个 ≤2026-10 且零引用的历史报告已入库**
-    `reports/archive/legacy_n1_n30/by-month/2026-10/`（移动+台账，正文不改写）；
-    12 个未跟踪运行日志与 1 个字节重复件已删。
-  - **仍待专门迁移轮次**：1466 个 ≤2026-10 报告被 7152 处引用（`plans/manifests` 1961 次、
-    `scripts/training` 1066 次、`plans/reference` 与 35 个 `tests/` 按路径读取），
-    须先建分桶+迁移清单（旧路径→新路径+blob SHA）再改引用并跑回归；在那之前它们留在根，
-    按"新报告唯一入口 + 旧引用不动"处理。**新报告仍只进 `reports/` 根。**
+  - **2026-12-04 分诊与归档结果**：`reports/` 根 2529 个文件逐一定档（台账 `plans/manifests/reports_triage_20261204.json`）：
+    **491 个已归档** `reports/archive/legacy_n1_n30/by-month/<YYYY-MM>/`（183 个零引用 + 308 个只被
+    `plans/` 文档引用、无 tests/scripts 代码引用；文件名与字节不变，逐条哈希见
+    `plans/reference/PROJECT_LAYOUT_MIGRATION_20261204.json`，守卫测试逐条核验）；
+    12 个未跟踪运行日志与 1 个字节重复件已删。根目录降到 2026 个文件。
+  - **仍留在根的 1158 个 ≤2026-10 报告**：被 `tests/`/`scripts/` 代码引用。实测把它们搬走必须批量
+    改写历史脚本的路径字面量，而仓库的**冻结字节守卫**（`test_frozen_marker_formatter_conflict_contract`
+    等）把历史脚本字节钉死，改脚本等于篡改冻结证据（S9 禁止）⇒ 该批保持原位。
+    下一轮若要搬，必须先在生产侧引入 `report_path(name)` 路径间接层并做一次“守卫期望值重取”的
+    评审事件；见 `reports/REPORTS_ARCHIVE_MIGRATION_20261204.md`。
+  - **新报告仍只进 `reports/` 根**；归档只做"移动 + 台账"，不改写正文；冻结记录里的旧路径由迁移清单解析。
 - `design/`：设计稿与候选方案（如 `logo-candidates/`），选定后原候选保留作决策记录
 - `taiji-harness/`：dsh fork，自成 pnpm workspace（`apps/`、`packages/`、`vendor/` 等）；
   其内部约定见该目录的 `AGENTS.md` 与 `CONTRIBUTING.md`，根仓规则不越界管它
@@ -233,8 +236,9 @@ owner 当场批准「垃圾清理 + 权限修复 + 报告目录重整」三档�
 4. **报告与工具归位**：`output/` 根 3 个评测脚本 + 4 个训练 notebook 迁入 `scripts/training/`
    （notebook 单独入 `scripts/training/colab/`）；`reports/` 根 30 份未入库证据入库
    （14 份已被台账引用、16 份 N43 语料机器报告），16 份一次性探针/样本转储删除。
-   `reports/` 扁平堆另行分诊（见 S8 与 `plans/manifests/reports_triage_20261204.json`）：
-   183 个零引用历史报告已归档、12 个运行日志与 1 个字节重复件已删、1466 个被引用报告待专门迁移轮次。
+   `reports/` 扁平堆另行分诊与归档（见 S8、`plans/manifests/reports_triage_20261204.json`、
+   `plans/reference/PROJECT_LAYOUT_MIGRATION_20261204.json`）：491 个历史报告已归档、
+   12 个运行日志与 1 个字节重复件已删；1158 个被代码引用的报告留在根（冻结字节守卫阻断搬迁）。
 5. **未动项（owner 未批或超出本轮）**：`.fork-sync/`、`.local/`、`.dsh-sbx/`（外部工具落点）；
    `scripts/training/` 中 564 个 N≤30 旧脚本与 `scripts/archive/legacy_n1_n30/` 中 27 个 N31/N32 脚本的
    台账倒挂；`plans/` 四份巨型只追加日志切卷；`taiji-harness/.agents/` 3559 个跟踪文件。
