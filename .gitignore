@@ -338,7 +338,14 @@ focused-before.xml
 # 而它两此前 `git check-ignore` 报 NOT_IGNORED ⇒ 那条守卫长期红，"常红的门等于没有门"。
 # 只放行忽略规则，不动目录内容，也不删任何人的落点（删除属不可逆动作，归 owner 自己排期）。
 /.fork-sync/
-/.workbuddy/
+/.workbuddy/*
+
+# 2026-12-04（整理批次）：`/.workbuddy/` 会**排除整个目录**（git 不会下探），因此
+# 第 254–255 行 `!.workbuddy/memory/` 的放行永远不生效——2026-10-09 之后的 15 个 memory
+# 文件既被忽略、又没进版本库，与 S2「memory 随仓库保留」直接矛盾。
+# 改为只忽略目录下第一层（`/.workbuddy/*`，仍覆盖 tmp/），再把 memory/ 放行回来。
+!/.workbuddy/memory/
+!/.workbuddy/memory/**
 
 # Local continuation source records bind absolute workspace paths.
 reports/taiji_r2_daily_dialogue_recovery_v2_20261021_extension_v1_source_revision_v1_*.json

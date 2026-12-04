@@ -1,0 +1,14 @@
+{
+  "schema": "taiji-corpus-cross-dedup-v1",
+  "created_utc": "2026-12-02T12:46:08Z",
+  "new_dir": "data/clean_ultrafineweb/en",
+  "out_dir": "data/clean_ultrafineweb/en_dedup",
+  "reference": "data/taiji_curated_v1",
+  "stats": {
+    "reference_records": 3610298,
+    "new_records": 3577472,
+    "kept": 3577471,
+    "drop_prefix": 1
+  },
+  "wall_seconds": 538.7
+}

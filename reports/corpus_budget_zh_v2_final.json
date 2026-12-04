@@ -1,0 +1,43 @@
+{
+  "schema": "taiji-corpus-budget-v1",
+  "created_utc": "2026-12-02T17:01:54Z",
+  "root": "data/clean_ultrafineweb/zh_v2",
+  "unit": "utf-8 bytes of concatenated text/messages content (byte-level model -> bytes == tokens)",
+  "files": {
+    "data/clean_ultrafineweb/zh_v2/train.jsonl": {
+      "records": 3491790,
+      "chars": 5497167362,
+      "bytes": 14234218400,
+      "cjk_chars": 4102257507,
+      "ascii_chars": 1121868797,
+      "other_chars": 273041058,
+      "dup_exact": 0,
+      "empty_or_bad": 0,
+      "bytes_per_char": 2.5894
+    },
+    "data/clean_ultrafineweb/zh_v2/val.jsonl": {
+      "records": 71432,
+      "chars": 112048265,
+      "bytes": 290242983,
+      "cjk_chars": 83667044,
+      "ascii_chars": 22820730,
+      "other_chars": 5560491,
+      "dup_exact": 0,
+      "empty_or_bad": 0,
+      "bytes_per_char": 2.5903
+    }
+  },
+  "total": {
+    "records": 3563222,
+    "chars": 5609215627,
+    "bytes": 14524461383,
+    "cjk_chars": 4185924551,
+    "ascii_chars": 1144689527,
+    "other_chars": 278601549,
+    "dup_exact": 0,
+    "empty_or_bad": 0
+  },
+  "train_bytes": 14234218400,
+  "val_bytes": 290242983,
+  "cpu_seconds": 346.2
+}

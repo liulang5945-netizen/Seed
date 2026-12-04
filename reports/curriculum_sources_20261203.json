@@ -1,0 +1,23 @@
+{
+  "schema": "taiji-curriculum-sources-v1",
+  "created_utc": "2026-12-03T09:22:44Z",
+  "out": "data\\curriculum_v1\\curriculum_sources.jsonl",
+  "license": "CC-BY-SA-4.0",
+  "stats": {
+    "requests": 76,
+    "records": 69,
+    "chars": 702584,
+    "site:zh.wikisource.org": 2,
+    "rejected_length": 2,
+    "missing": 5,
+    "site:zh.wikipedia.org": 44,
+    "site:simple.wikipedia.org": 23
+  },
+  "missing_titles": [
+    "zh.wikisource.org/千字文",
+    "zh.wikisource.org/百家姓",
+    "zh.wikisource.org/声律启蒙",
+    "zh.wikisource.org/千家诗",
+    "zh.wikisource.org/孟子"
+  ]
+}

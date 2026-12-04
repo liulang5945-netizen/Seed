@@ -1,0 +1,17 @@
+{
+  "schema": "taiji-curriculum-grade-review-v1",
+  "created_utc": "2026-12-03T10:47:54Z",
+  "reviewed_titles": 252,
+  "stats": {
+    "approved": 251,
+    "approved:G1": 31,
+    "passthrough_non_zh_or_curated": 23,
+    "approved:G3": 66,
+    "approved:G5": 95,
+    "approved:G7": 54,
+    "approved:K": 5,
+    "rejected": 1,
+    "reason:not_selected": 1
+  },
+  "policy": "manual whitelist only; category traversal provides candidates, humans decide"
+}

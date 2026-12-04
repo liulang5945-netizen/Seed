@@ -1,0 +1,145 @@
+{
+  "schema": "taiji-wikisource-classics-v1",
+  "created_utc": "2026-12-03T12:29:09Z",
+  "out": "data\\curriculum_v2\\classics.jsonl",
+  "stats": {
+    "works": 21,
+    "records": 689,
+    "chars": 2708998,
+    "grade:K": 3,
+    "grade:G1": 1,
+    "grade:G3": 10,
+    "grade:G5": 342,
+    "rejected_length": 84,
+    "grade:G7": 333,
+    "dup": 1
+  },
+  "works": [
+    {
+      "root": "重訂三字經",
+      "mode": "page",
+      "grade": "K",
+      "cap": 1
+    },
+    {
+      "root": "千字文",
+      "mode": "page",
+      "grade": "K",
+      "cap": 1
+    },
+    {
+      "root": "百家姓",
+      "mode": "page",
+      "grade": "K",
+      "cap": 1
+    },
+    {
+      "root": "弟子規",
+      "mode": "page",
+      "grade": "G1",
+      "cap": 1
+    },
+    {
+      "root": "聲律啟蒙",
+      "mode": "page",
+      "grade": "G3",
+      "cap": 1
+    },
+    {
+      "root": "笠翁對韻",
+      "mode": "page",
+      "grade": "G3",
+      "cap": 1
+    },
+    {
+      "root": "幼學瓊林",
+      "mode": "subpages",
+      "grade": "G3",
+      "cap": 60
+    },
+    {
+      "root": "增廣賢文",
+      "mode": "page",
+      "grade": "G5",
+      "cap": 1
+    },
+    {
+      "root": "千家詩",
+      "mode": "subpages",
+      "grade": "G3",
+      "cap": 40
+    },
+    {
+      "root": "唐詩三百首",
+      "mode": "links",
+      "grade": "G5",
+      "cap": 330
+    },
+    {
+      "root": "論語",
+      "mode": "subpages",
+      "grade": "G7",
+      "cap": 40
+    },
+    {
+      "root": "孟子",
+      "mode": "subpages",
+      "grade": "G7",
+      "cap": 30
+    },
+    {
+      "root": "大學",
+      "mode": "page",
+      "grade": "G7",
+      "cap": 1
+    },
+    {
+      "root": "中庸",
+      "mode": "page",
+      "grade": "G7",
+      "cap": 1
+    },
+    {
+      "root": "道德經",
+      "mode": "page",
+      "grade": "G7",
+      "cap": 1
+    },
+    {
+      "root": "詩經",
+      "mode": "subpages",
+      "grade": "G7",
+      "cap": 40
+    },
+    {
+      "root": "古文觀止",
+      "mode": "subpages",
+      "grade": "G7",
+      "cap": 150
+    },
+    {
+      "root": "西遊記",
+      "mode": "subpages",
+      "grade": "G5",
+      "cap": 130
+    },
+    {
+      "root": "三國演義",
+      "mode": "subpages",
+      "grade": "G7",
+      "cap": 130
+    },
+    {
+      "root": "水滸傳",
+      "mode": "subpages",
+      "grade": "G7",
+      "cap": 130
+    },
+    {
+      "root": "紅樓夢",
+      "mode": "subpages",
+      "grade": "G7",
+      "cap": 130
+    }
+  ]
+}

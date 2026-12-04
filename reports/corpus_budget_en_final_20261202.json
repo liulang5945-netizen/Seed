@@ -1,0 +1,241 @@
+{
+  "schema": "taiji-corpus-budget-v1",
+  "created_utc": "2026-12-02T13:13:14Z",
+  "root": "data/clean_ultrafineweb/en_dedup",
+  "unit": "utf-8 bytes of concatenated text/messages content (byte-level model -> bytes == tokens)",
+  "files": {
+    "data/clean_ultrafineweb/en_dedup/ultrafineweb-en-part-0001-of-2048.clean.jsonl": {
+      "records": 191646,
+      "chars": 575223979,
+      "bytes": 577547656,
+      "cjk_chars": 17677,
+      "ascii_chars": 573971308,
+      "other_chars": 1234994,
+      "dup_exact": 0,
+      "empty_or_bad": 0,
+      "bytes_per_char": 1.004
+    },
+    "data/clean_ultrafineweb/en_dedup/ultrafineweb-en-part-0002-of-2048.clean.jsonl": {
+      "records": 188936,
+      "chars": 564178147,
+      "bytes": 566486146,
+      "cjk_chars": 16578,
+      "ascii_chars": 562920608,
+      "other_chars": 1240961,
+      "dup_exact": 0,
+      "empty_or_bad": 0,
+      "bytes_per_char": 1.0041
+    },
+    "data/clean_ultrafineweb/en_dedup/ultrafineweb-en-part-0003-of-2048.clean.jsonl": {
+      "records": 187232,
+      "chars": 561610575,
+      "bytes": 563889646,
+      "cjk_chars": 14974,
+      "ascii_chars": 560378368,
+      "other_chars": 1217233,
+      "dup_exact": 0,
+      "empty_or_bad": 0,
+      "bytes_per_char": 1.0041
+    },
+    "data/clean_ultrafineweb/en_dedup/ultrafineweb-en-part-0004-of-2048.clean.jsonl": {
+      "records": 185424,
+      "chars": 557253441,
+      "bytes": 559504660,
+      "cjk_chars": 14001,
+      "ascii_chars": 556035530,
+      "other_chars": 1203910,
+      "dup_exact": 0,
+      "empty_or_bad": 0,
+      "bytes_per_char": 1.004
+    },
+    "data/clean_ultrafineweb/en_dedup/ultrafineweb-en-part-0005-of-2048.clean.jsonl": {
+      "records": 184333,
+      "chars": 552157276,
+      "bytes": 554378632,
+      "cjk_chars": 13005,
+      "ascii_chars": 550955729,
+      "other_chars": 1188542,
+      "dup_exact": 0,
+      "empty_or_bad": 0,
+      "bytes_per_char": 1.004
+    },
+    "data/clean_ultrafineweb/en_dedup/ultrafineweb-en-part-0006-of-2048.clean.jsonl": {
+      "records": 183333,
+      "chars": 547222486,
+      "bytes": 549443569,
+      "cjk_chars": 15298,
+      "ascii_chars": 546014095,
+      "other_chars": 1193093,
+      "dup_exact": 0,
+      "empty_or_bad": 0,
+      "bytes_per_char": 1.0041
+    },
+    "data/clean_ultrafineweb/en_dedup/ultrafineweb-en-part-0007-of-2048.clean.jsonl": {
+      "records": 182466,
+      "chars": 546448692,
+      "bytes": 548669397,
+      "cjk_chars": 13885,
+      "ascii_chars": 545243014,
+      "other_chars": 1191793,
+      "dup_exact": 0,
+      "empty_or_bad": 0,
+      "bytes_per_char": 1.0041
+    },
+    "data/clean_ultrafineweb/en_dedup/ultrafineweb-en-part-0008-of-2048.clean.jsonl": {
+      "records": 181394,
+      "chars": 544315076,
+      "bytes": 546522340,
+      "cjk_chars": 11664,
+      "ascii_chars": 543117594,
+      "other_chars": 1185818,
+      "dup_exact": 0,
+      "empty_or_bad": 0,
+      "bytes_per_char": 1.0041
+    },
+    "data/clean_ultrafineweb/en_dedup/ultrafineweb-en-part-0009-of-2048.clean.jsonl": {
+      "records": 180669,
+      "chars": 539138250,
+      "bytes": 541320518,
+      "cjk_chars": 14901,
+      "ascii_chars": 537950613,
+      "other_chars": 1172736,
+      "dup_exact": 0,
+      "empty_or_bad": 0,
+      "bytes_per_char": 1.004
+    },
+    "data/clean_ultrafineweb/en_dedup/ultrafineweb-en-part-0010-of-2048.clean.jsonl": {
+      "records": 178603,
+      "chars": 535561660,
+      "bytes": 537761383,
+      "cjk_chars": 15977,
+      "ascii_chars": 534360063,
+      "other_chars": 1185620,
+      "dup_exact": 0,
+      "empty_or_bad": 0,
+      "bytes_per_char": 1.0041
+    },
+    "data/clean_ultrafineweb/en_dedup/ultrafineweb-en-part-0011-of-2048.clean.jsonl": {
+      "records": 177819,
+      "chars": 532588633,
+      "bytes": 534760318,
+      "cjk_chars": 14765,
+      "ascii_chars": 531407245,
+      "other_chars": 1166623,
+      "dup_exact": 0,
+      "empty_or_bad": 0,
+      "bytes_per_char": 1.0041
+    },
+    "data/clean_ultrafineweb/en_dedup/ultrafineweb-en-part-0012-of-2048.clean.jsonl": {
+      "records": 176895,
+      "chars": 527165861,
+      "bytes": 529305929,
+      "cjk_chars": 13681,
+      "ascii_chars": 526005259,
+      "other_chars": 1146921,
+      "dup_exact": 0,
+      "empty_or_bad": 0,
+      "bytes_per_char": 1.0041
+    },
+    "data/clean_ultrafineweb/en_dedup/ultrafineweb-en-part-0013-of-2048.clean.jsonl": {
+      "records": 175664,
+      "chars": 524430093,
+      "bytes": 526553356,
+      "cjk_chars": 11936,
+      "ascii_chars": 523278223,
+      "other_chars": 1139934,
+      "dup_exact": 0,
+      "empty_or_bad": 0,
+      "bytes_per_char": 1.004
+    },
+    "data/clean_ultrafineweb/en_dedup/ultrafineweb-en-part-0014-of-2048.clean.jsonl": {
+      "records": 174876,
+      "chars": 521423921,
+      "bytes": 523551701,
+      "cjk_chars": 16236,
+      "ascii_chars": 520266271,
+      "other_chars": 1141414,
+      "dup_exact": 0,
+      "empty_or_bad": 0,
+      "bytes_per_char": 1.0041
+    },
+    "data/clean_ultrafineweb/en_dedup/ultrafineweb-en-part-0015-of-2048.clean.jsonl": {
+      "records": 174102,
+      "chars": 521990353,
+      "bytes": 524107621,
+      "cjk_chars": 16805,
+      "ascii_chars": 520841303,
+      "other_chars": 1132245,
+      "dup_exact": 0,
+      "empty_or_bad": 0,
+      "bytes_per_char": 1.0041
+    },
+    "data/clean_ultrafineweb/en_dedup/ultrafineweb-en-part-0016-of-2048.clean.jsonl": {
+      "records": 172314,
+      "chars": 514043670,
+      "bytes": 516143020,
+      "cjk_chars": 14364,
+      "ascii_chars": 512899181,
+      "other_chars": 1130125,
+      "dup_exact": 0,
+      "empty_or_bad": 0,
+      "bytes_per_char": 1.0041
+    },
+    "data/clean_ultrafineweb/en_dedup/ultrafineweb-en-part-0017-of-2048.clean.jsonl": {
+      "records": 171928,
+      "chars": 514442510,
+      "bytes": 516531802,
+      "cjk_chars": 11864,
+      "ascii_chars": 513301960,
+      "other_chars": 1128686,
+      "dup_exact": 0,
+      "empty_or_bad": 0,
+      "bytes_per_char": 1.0041
+    },
+    "data/clean_ultrafineweb/en_dedup/ultrafineweb-en-part-0018-of-2048.clean.jsonl": {
+      "records": 171040,
+      "chars": 510553672,
+      "bytes": 512608112,
+      "cjk_chars": 13558,
+      "ascii_chars": 509443299,
+      "other_chars": 1096815,
+      "dup_exact": 0,
+      "empty_or_bad": 0,
+      "bytes_per_char": 1.004
+    },
+    "data/clean_ultrafineweb/en_dedup/ultrafineweb-en-part-0019-of-2048.clean.jsonl": {
+      "records": 169503,
+      "chars": 507045643,
+      "bytes": 509084990,
+      "cjk_chars": 11898,
+      "ascii_chars": 505940517,
+      "other_chars": 1093228,
+      "dup_exact": 0,
+      "empty_or_bad": 0,
+      "bytes_per_char": 1.004
+    },
+    "data/clean_ultrafineweb/en_dedup/ultrafineweb-en-part-0020-of-2048.clean.jsonl": {
+      "records": 169294,
+      "chars": 505831048,
+      "bytes": 507894157,
+      "cjk_chars": 12558,
+      "ascii_chars": 504704116,
+      "other_chars": 1114374,
+      "dup_exact": 0,
+      "empty_or_bad": 0,
+      "bytes_per_char": 1.0041
+    }
+  },
+  "total": {
+    "records": 3577471,
+    "chars": 10702624986,
+    "bytes": 10746064953,
+    "cjk_chars": 285625,
+    "ascii_chars": 10679034296,
+    "other_chars": 23305065,
+    "dup_exact": 0,
+    "empty_or_bad": 0
+  },
+  "train_bytes": 0,
+  "val_bytes": 0,
+  "cpu_seconds": 116.1
+}

@@ -1,0 +1,27 @@
+{
+  "schema": "taiji-legacy-clean-v1",
+  "created_utc": "2026-12-03T03:01:36Z",
+  "input": "data/taiji_curated_v1",
+  "output": "data/taiji_curated_v1_clean",
+  "policy": "delete-only: html entities decoded, common markup tags, comments and invisible chars",
+  "stats": {
+    "chars_in": 12705767095,
+    "chars_out": 12699125510,
+    "records": 3610298,
+    "records_invisible_stripped": 2114,
+    "invisible_chars_removed": 6749,
+    "records_tag_stripped": 45955,
+    "tag_chars_removed": 5860231,
+    "records_entity_decoded": 32135,
+    "entity_chars_removed": 774605
+  },
+  "verdict": "PASS",
+  "tag_samples": [
+    "<h1>",
+    "<h1>",
+    "<img src=\"https://i.imgur.com/LjQ2PqI.png\" alt=\"drawing\" width=\"200\"/>",
+    "<br>",
+    "<pre>"
+  ],
+  "wall_seconds": 537.3
+}

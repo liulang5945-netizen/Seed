@@ -1,0 +1,36 @@
+{
+  "schema": "taiji-ultrafineweb-import-v1",
+  "provenance": "reconstructed from the en run's stdout after the zh run overwrote the shared report path (pre --report fix); values transcribed verbatim from that output, content bytes re-measured by measure_corpus_budget.py",
+  "created_utc": "2026-12-02T19:35:00Z",
+  "input": "data/raw/ultrafineweb_en",
+  "output": "data/clean_ultrafineweb/en",
+  "params": {
+    "expect_lang": "en",
+    "min_score": 0.85,
+    "min_chars": 600,
+    "max_chars": 20000,
+    "limit": 0,
+    "stage2": true
+  },
+  "stats": {
+    "records_in": 11320366,
+    "records_out": 3577472,
+    "chars_out": 10702626464,
+    "bytes_out": 10746066447,
+    "drop_low_score": 6868620,
+    "drop_too_short": 475873,
+    "drop_exact_dup": 227104,
+    "drop_near_dup": 87232,
+    "drop_too_long": 74117,
+    "drop_repeat_segment": 4973,
+    "drop_char_run": 1906,
+    "drop_fffd": 1710,
+    "drop_html": 769,
+    "drop_lang_mismatch": 562,
+    "drop_repeat_lines": 16,
+    "drop_symbols": 12,
+    "shards_done": 20,
+    "shards_skipped": 0
+  },
+  "failures": 0
+}

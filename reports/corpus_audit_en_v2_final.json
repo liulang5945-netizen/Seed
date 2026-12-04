@@ -1,0 +1,101 @@
+{
+  "schema": "taiji-corpus-audit-v2",
+  "created_utc": "2026-12-02T16:21:25Z",
+  "corpora": {
+    "en_v2": {
+      "files": 2,
+      "records_audited": 200000,
+      "chars_audited": 598387777,
+      "flags": {
+        "true_truncation": 39316,
+        "wechat_funnel": 7769,
+        "contact_info": 1800,
+        "trailing_junk": 1262,
+        "noise_ratio": 972,
+        "trailing_nav": 402,
+        "short_after_clean": 394,
+        "md_residue": 202,
+        "punct_only_line": 50,
+        "html_tag": 27,
+        "dup_line_ratio": 6,
+        "link_line": 1
+      },
+      "flag_pct": {
+        "true_truncation": 19.66,
+        "wechat_funnel": 3.88,
+        "contact_info": 0.9,
+        "trailing_junk": 0.63,
+        "noise_ratio": 0.49,
+        "trailing_nav": 0.2,
+        "short_after_clean": 0.2,
+        "md_residue": 0.1,
+        "punct_only_line": 0.03,
+        "html_tag": 0.01,
+        "dup_line_ratio": 0.0,
+        "link_line": 0.0
+      },
+      "ratio": {
+        "noise": {
+          "p50": 0.0,
+          "p90": 0.0,
+          "p99": 0.167
+        },
+        "dup_line": {
+          "p50": 0.0,
+          "p90": 0.0,
+          "p99": 0.024
+        },
+        "cleaned_len": {
+          "p50": 1990,
+          "p90": 6291,
+          "p99": 15040
+        }
+      },
+      "samples": {
+        "true_truncation": [
+          "ng company, external environment of direct impact, external environment of indirect impact, PEST-analysis, SWOT-analysis",
+          "hese issues and prolong the lifespan of your roof.⏎Why Roofing Contractors Overlook The Importance of Attic Ventilation:",
+          "gating kindergarten: a guide for parents. Check out this kindergarten reading list: Summer Reading list for Kindergarten",
+          ", MentalToughness, Motivation, nutrition, pace, race, Recovery, rest, running, shoes, stretching, Success, trainingTweet",
+          "⏎- Compressed Knitted Mesh Gasket⏎- Catalytic Converter Mesh Wraps⏎- Knitted Wire Muffler⏎- Knitted Mesh Engine Breather"
+        ],
+        "md_residue": [
+          "many from fully matured grapes without the addition of extra sugar.⏎- [New Eng.](chiefly Rhode Island and Southern Massachusetts). a milk shake made with ice cream.⏎- [Archaic.]a small room.⏎- [Obs.]",
+          "format: input dictionary with keys consisting of⏎- text modeling:⏎List[str](pre-tokenized sequence, aka whitespace-tokenized sequence) ,⏎tokenizer.encodeand requiring padding or truncation).⏎- batched tex",
+          "ome may look like, though recent research points to the fact that the [specific biochemical functions](http://www.cell.com/cell-host-microbe/abstract/S1931-3128(1500021-9) that different bacteria can carry out are more important than the spe",
+          "me.⏎- (used to express wish or prayer): May you live to an old age.⏎- [Archaic.](used to express ability or power.) Cf. might1 .⏎Gardengar•den (gär′dn),USA pronunciation n.⏎- a plot of ",
+          "w! [Informal.]certainly! you bet!: Am I happy? And how!⏎- Here's how, [Informal.](used as a toast).⏎- how come? [Informal.]how is it that? why?: How come you never visi"
+        ],
+        "short_after_clean": [
+          "Author(s): Tan Q, Huang GH, Cai YP⏎Abstract The existing inexact optimization methods based on interval-parameter linear programming can har",
+          "The absolutely necessary cookies are essential for the proper operation of the website. These cookies allow you to browse and use the functi",
+          "A sunfleck is basically a bright spot or dapple of light. The term is frequently used in an ecological context to describe bright spots of l",
+          "Analytic characterizations of Mazur's intersection property via convex functions⏎- 数学科学－已发表论文⏎In this paper, we present analytical character",
+          "Tips for Teaching with CALL: Practical Approaches to Computer-Assisted Language Learning, by Carol A. Chapelle and Joan Jamieson, introduces"
+        ],
+        "trailing_nav": [
+          "The absolutely necessary cookies are essential for the proper operation of the website. These cookies allow you to browse and use the functi",
+          "Back2Back Ministries places a high value on sharing trauma-competent caregiving training with other like-minded agencies, organizations and/",
+          "Journal of Social Studies and Applied Sociology is dedicated to analysis monographs. Since 1957 offers monographic subjects which combine th",
+          "We followed that advice most of the words in this Word Bank have only six letters. Choose one to complete each sentence below. Notice that o",
+          "- How September 11th Changed the World Forever: A Reflection on the Lasting ImpactIntroduction: Understanding the Significance of September "
+        ],
+        "trailing_junk": [
+          "information on sleeping click below!It might interest you...",
+          " Locke's anthology, The New Negro: an Interpretation (1925)]",
+          "wn and Plymouth had come more than just a ragged group of...",
+          "t the brand name Staropramen has roughly the same meaning...",
+          "imming curves can be successfully treated.⏎Second, when p..."
+        ],
+        "html_tag": [
+          "sis -- called also true bug 2 :⏎an unexpected mistake or imperfection <a bug⏎in a computer program>3 :⏎a disease-producing germ; also :⏎a disease caused by it4 : 3FAN⏎<a",
+          "ity that the model of an atom kept evolving and became more accurate.⏎<a href=\"http://www.wordle.net/show/wrdl/2530981/rutherfords_gold_foil_experiment\" title=\"Wordle: rutherfords gold foil experiment\"><img src=\"http://www.wordle.net/thumb/wrdl/2530981/rutherfords_gold_fo",
+          "me=path_to_html_file)⏎Now d is like the $ in jquery:⏎>>> d(\"#hello\") [<p#hello.hello>] >>> p = d(\"#hello\") >>> print(p.html()) Hello world ! >>> p.html(\"yo",
+          " correct an error, explain why it was an error and how to correct it.⏎<span=”s1″>In short, every time you give feedback, you are helping your student t",
+          "f horse riders due to its strength despite its relatively small size.⏎<A painting by Kim Hong Do shows a seonbi (an intellectual from the Joseon Dynasty) using a bow and arrow during the 18th century Joseon period.>⏎Traditional Korean bows can be classified into the following categori"
+        ]
+      },
+      "wall_seconds": 332.6
+    }
+  }
+}

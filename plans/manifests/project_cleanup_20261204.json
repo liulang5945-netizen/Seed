@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "batch": "project_cleanup_20261204",
+  "generated_at": "2026-12-04T19:15:00+08:00",
+  "owner_authorization": "2026-12-04 会话内 owner 批准 A（垃圾清理）/ B（权限修复与 git 清零）/ C（报告目录重整），并确认删除过期实验权重（D）；未批准 E（脚本/计划目录重排）与 F（外部工具落点清理）",
+  "tool": "scripts/clean_worktree.py --apply（默认 dry-run；每项断言 git ls-files 为空）",
+  "measured_reclaim": {
+    "total_gb": 30.1,
+    "files": 259041,
+    "breakdown_gb": {
+      "junk_delete": 21.8,
+      "seed_test_tmp_residuals": 2.19,
+      "expired_weights": 6.11
+    }
+  },
+  "deletions": [
+    {"path": ".workbuddy/tmp", "class": "C/F", "files": 179533, "mb": 14105.1, "reason": "2026-10-26 一次性 CI 镜像副本（12 份 cimirror-* ~1.4GB/份）与 CRLF 探针", "recoverable": false},
+    {"path": "taiji-harness/apps/desktop/.desktop-build", "class": "D", "files": 35884, "mb": 6802.8, "reason": "harness 桌面打包工作区，含 3 份重复 win-x64 安装包；由打包链重建", "recoverable": true},
+    {"path": ".mimosa", "class": "E", "files": 25393, "mb": 302.0, "reason": "编码工具 hook 遥测与会话基线", "recoverable": true},
+    {"path": "taiji-harness/.mimosa", "class": "E", "files": 11332, "mb": 154.1, "reason": "同上（fork 内一份）", "recoverable": true},
+    {"path": "taiji-harness/.artifacts", "class": "E", "files": 767, "mb": 55.6, "reason": "harness 本机构建/评测遗留", "recoverable": true},
+    {"path": "output/ci_verify", "class": "C", "files": 50, "mb": 204.5, "reason": ".gitignore:200 明示运行产物，可重跑", "recoverable": true},
+    {"path": "output/a_pixel_*, a_parent_package_*, a_readout_repair_*, a_gate_*, s2_*, taiji_selection_routing_18_1_smoke, taiji_selection_routing_17_2r_price", "class": "C", "files": 138, "mb": 171.0, "reason": "A-pixel/S2 探针落点与脚本默认输出，无冻结读数引用", "recoverable": true},
+    {"path": "outputs/project-audit-20260914", "class": "C", "files": 230, "mb": 3.3, "reason": "零引用旧审计快照", "recoverable": false},
+    {"path": "artifacts/diag_ckpt, artifacts/verify", "class": "C", "files": 2, "mb": 3.3, "reason": "零引用诊断探针与已迁移空壳", "recoverable": false},
+    {"path": "**/__pycache__/", "class": "E", "dirs": 239, "mb": 112.1, "reason": "字节码缓存，解释器重建", "recoverable": true},
+    {"path": ".seed_test_tmp/{final_check,n42-fix-*,n42-review-*,publish-*,torchinductor_*}", "class": "F", "dirs": 16, "mb": 2190.0, "reason": "2026-12-02/03 测试临时残留，仅 .pt/.json，无源码 overlay", "recoverable": false},
+    {"path": "output/taiji_training_window_v2_checkpoints", "class": "C", "files": 32, "mb": 2367.5, "reason": "2026-11-08 旧实验训练权重；报告与冻结读数保留", "recoverable": false},
+    {"path": "output/taiji_package20_4c_r2_checkpoints", "class": "C", "files": 32, "mb": 2366.4, "reason": "2026-11-06 旧实验权重，已被 20261107 superseded 清单标记", "recoverable": false},
+    {"path": "reports/**/*.pt（未入库）", "class": "C", "files": 394, "mb": 1223.2, "reason": ".pt 不入库且不可复算；报告 JSON 与证据保留", "recoverable": false},
+    {"path": "outputs/taiji-m2-f1f5-foundation-seed{11,29,47}", "class": "C", "files": 9, "mb": 154.5, "reason": "legacy_asset_retirement_20261031.json 记为已退役资产", "recoverable": false}
+  ],
+  "acl_repairs": {
+    "backup": ".acl-recovery/inherit-repair-20261204/sddl-before.json",
+    "backup_nested": ".acl-recovery/inherit-repair-20261204/sddl-before-nested.json",
+    "method": "icacls <dir> /inheritance:e（逐目录，仅恢复继承；SDDL 原文先备份）",
+    "targets": [
+      "output/pytest_n118_22be7ac4369d47cd83de174b44796bdc",
+      "output/pytest_n118_3be38ed224334a01a31b9a9778330a8b",
+      "output/pytest_n118_db9065ad124e46fa819511cbc546b549",
+      "output/pytest_n120_786cc8b006a64d37b51af6ab7c53f18d",
+      "output/pytest_n120_83b177089ff24b7e9939a1adaa4013a8",
+      "reports/taiji_n1_plan175_v3_review_20261026"
+    ],
+    "effect": "修复后 git 里 9 条 ' D ' 假删除消失；只有 4 条 M（owner 进行中的 N43 语料编辑）与新增证据文件"
+  },
+  "moves": [
+    {"from": "output/bench_v4_1to5.py", "to": "scripts/training/bench_v4_1to5.py"},
+    {"from": "output/eval_v7_1_step16500.py", "to": "scripts/training/eval_v7_1_step16500.py"},
+    {"from": "output/verify_v5_math_and_closed_loop.py", "to": "scripts/training/verify_v5_math_and_closed_loop.py"},
+    {"from": "output/taiji_v4_colab_l4.ipynb", "to": "scripts/training/colab/taiji_v4_colab_l4.ipynb"},
+    {"from": "output/taiji_v4_l4_clean.ipynb", "to": "scripts/training/colab/taiji_v4_l4_clean.ipynb"},
+    {"from": "output/taiji_v4_l4_cudagraph_12h.ipynb", "to": "scripts/training/colab/taiji_v4_l4_cudagraph_12h.ipynb"},
+    {"from": "output/taiji_v4_l4_v7_1_16h.ipynb", "to": "scripts/training/colab/taiji_v4_l4_v7_1_16h.ipynb"}
+  ],
+  "evidence_intake": {
+    "reports_root": [
+      "corpus_audit_v2_samples.md", "corpus_repair_safety_en_20261202.json",
+      "corpus_repair_safety_zh_20261202.json", "curriculum_difficulty_20261203.json",
+      "curriculum_merge_20261203.json", "curriculum_seed_20261203.json",
+      "curriculum_sources_20261203.json", "en_inline_strip_probe_20261202.md",
+      "legacy_clean_20261203.json", "legacy_clean_verify.txt", "mojibake_probe2_20261202.txt",
+      "repair_edge_policy_check_20261202.md", "wikipedia_categories_20261203.json",
+      "zh_inline_strip_probe_20261202.md", "corpus_audit_en_v2_final.json",
+      "corpus_audit_legacy.json", "corpus_audit_v2_sample.json", "corpus_audit_zh_v2_final.json",
+      "corpus_audit_zh_v2_post.json", "corpus_budget_en_final_20261202.json",
+      "corpus_budget_en_v2_final.json", "corpus_budget_zh_final_20261202.json",
+      "corpus_budget_zh_v2_final.json", "corpus_cross_dedup_en_dedup_20261202.json",
+      "corpus_cross_dedup_zh_dedup_20261202.json", "corpus_repair_en_20261202.json",
+      "corpus_repair_zh_20261202.json", "curriculum_grade_review_20261203.json",
+      "ultrafineweb_import_en_20261202.json", "wikisource_classics_20261203.json"
+    ],
+    "deleted_probe_dumps": [
+      "category_probe.txt", "classics_samples.txt", "curriculum_cat_samples.txt",
+      "curriculum_v0_samples.txt", "curriculum_v1_final_samples.txt", "curriculum_v1_samples.txt",
+      "curriculum_sensitive_scan.txt", "escape_artifact_scan.txt", "furniture_drop_audit.md",
+      "legacy_schema_check.txt", "legacy_tag_strip_exposure.txt", "legacy_truncation_severity.txt",
+      "literal_escape_probe.txt", "repair_before_after_table.md", "sanzijing_probe.txt",
+      "wikisource_probe.txt"
+    ]
+  },
+  "deferred": [
+    {"item": "reports/ 根 8–10 月历史报告 1593 个 / 445MB 整体归档", "reason": "1409 个被 7152 处引用（含 35 个测试按路径读取），需专门迁移轮次：迁移清单 + 引用改写 + 测试回归", "status": "blocked_pending_dedicated_migration"},
+    {"item": "scripts/training/ 与 archive/legacy_n1_n30/ 的 N 台账倒挂（564 + 27 个）", "reason": "未获 owner 批准（E 档）；改动面大需逐条修引用", "status": "owner_not_selected"},
+    {"item": ".fork-sync/ 88MB、.local/ 52MB、.dsh-sbx/ 2MB", "reason": "未获 owner 批准（F 档）；台账记为外部工具落点/所有者裁定", "status": "owner_not_selected"},
+    {"item": "plans/ 四份巨型只追加日志切卷", "reason": "未获 owner 批准（E 档）", "status": "owner_not_selected"},
+    {"item": "taiji-harness/.agents/ 3559 个跟踪文件、.oxlintrc.staged.json", "reason": "疑似误提交，需 owner 判断是否入库", "status": "needs_owner_decision"}
+  ],
+  "verification": [
+    "python scripts/clean_worktree.py --apply（exit 0，未删 0 项、失败 0 项）",
+    "git status --porcelain（' D ' 条目 0 条）",
+    "python -m pytest tests/test_folder_structure_guard.py -q"
+  ]
+}

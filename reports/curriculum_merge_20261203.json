@@ -1,0 +1,30 @@
+{
+  "schema": "taiji-curriculum-merge-v1",
+  "created_utc": "2026-12-03T12:32:51Z",
+  "out": "data\\curriculum_v2",
+  "reference": "zh_v2,en_v2",
+  "stats": {
+    "ref_read:zh_v2": 3491790,
+    "ref_read:en_v2": 3495433,
+    "read:sourced": 274,
+    "kept": 16410,
+    "bytes": 11203689,
+    "grade:G1": 3022,
+    "subject:geography": 33,
+    "provenance:sourced_public": 959,
+    "grade:G3": 4091,
+    "subject:science": 183,
+    "grade:G5": 4628,
+    "dup_cross_reference": 4,
+    "grade:K": 164,
+    "subject:math": 15396,
+    "grade:G7": 4505,
+    "subject:chinese": 733,
+    "subject:history": 5,
+    "read:generated": 17028,
+    "provenance:generated_verified": 15451,
+    "dup_exact": 1577,
+    "subject:english": 60,
+    "read:classics": 689
+  }
+}

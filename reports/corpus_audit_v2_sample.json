@@ -1,0 +1,264 @@
+{
+  "schema": "taiji-corpus-audit-v2",
+  "created_utc": "2026-12-02T13:38:37Z",
+  "corpora": {
+    "zh": {
+      "files": 40,
+      "records_audited": 200000,
+      "chars_audited": 321175167,
+      "flags": {
+        "wechat_funnel": 41890,
+        "punct_only_line": 28036,
+        "true_truncation": 22718,
+        "contact_info": 19618,
+        "promo_line": 5830,
+        "trailing_nav": 3665,
+        "noise_ratio": 3662,
+        "md_residue": 3407,
+        "link_line": 3269,
+        "tab_or_double_ws": 3183,
+        "trailing_junk": 2321,
+        "dup_line_ratio": 2279,
+        "short_after_clean": 2065,
+        "long_run": 1432,
+        "html_entity": 598,
+        "mojibake_pua": 543,
+        "html_tag": 213,
+        "mojibake_gbk": 146,
+        "zw_chars": 97,
+        "ctrl_chars": 12
+      },
+      "flag_pct": {
+        "wechat_funnel": 20.95,
+        "punct_only_line": 14.02,
+        "true_truncation": 11.36,
+        "contact_info": 9.81,
+        "promo_line": 2.92,
+        "trailing_nav": 1.83,
+        "noise_ratio": 1.83,
+        "md_residue": 1.7,
+        "link_line": 1.63,
+        "tab_or_double_ws": 1.59,
+        "trailing_junk": 1.16,
+        "dup_line_ratio": 1.14,
+        "short_after_clean": 1.03,
+        "long_run": 0.72,
+        "html_entity": 0.3,
+        "mojibake_pua": 0.27,
+        "html_tag": 0.11,
+        "mojibake_gbk": 0.07,
+        "zw_chars": 0.05,
+        "ctrl_chars": 0.01
+      },
+      "ratio": {
+        "noise": {
+          "p50": 0.0,
+          "p90": 0.088,
+          "p99": 0.5
+        },
+        "dup_line": {
+          "p50": 0.0,
+          "p90": 0.056,
+          "p99": 0.216
+        },
+        "cleaned_len": {
+          "p50": 1048,
+          "p90": 3051,
+          "p99": 8284
+        }
+      },
+      "samples": {
+        "true_truncation": [
+          "全钒液流电池相当,从而进入电化学储能市场。⏎⏎相关文章:⏎邮发代号:80-732⏎联系热线:010-64519601/9602/9643⏎投稿网址:http://esst.cip.com.cn/CN/2095-4239/home.shtml",
+          "9089695⏎⏎— Love about February —⏎在爱情盛开的季节,让所有美好的时光,留下五月的回忆里……⏎⏎◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆◆⏎关 注 │ 微 信 订阅号:chengshiyuhua│",
+          "⏎江苏致邦(苏州)律师事务所⏎⏎国内游:某宝搜各地特产清单|明星都爱的小城|中国版北海道!|《夏至未至》取景地|苏州的小巷|星空蓝色荧光海|湖北恩施⏎⏎国外游:世界最美湖畔小镇|马耳他|纪念碑谷|《花儿与少年3》取景地|被\"跑男\"看上的国家",
+          "老年,事件,热门,菩萨,听一听,舞曲,相机,铃声,好歌,好听DJ,红尘,现场,开心,流行,听书,夜听,歌单,舞曲,祝福,歌厅,浪漫,智慧,影音,场景,伤心,对唱,话题,正能量,翻唱,深情,网络,夜听,怀旧,读书,电影,金曲,催泪,音乐,新歌",
+          "法与创作过程及结果进行记录(文字、照片、视频、音频......越全面越完整越好),最后统一交给我们来整理、汇集、展出呈现。⏎⏎四.项目参与⏎⏎1. 关注  布谷儿童绘馆  公众号并留言  \"参加艺术项目\"+ 姓名 + 出生日期 + 联系方式"
+        ],
+        "trailing_nav": [
+          "2023年9月15日 ... —END— ... 点击下方名片,关注【江苏文媒之恋】公众号 ... 免责声明:文章相关版权属于原著作权人,若您认为此文不宜被收录供大家免费阅读,请给我们留言,我们收到通知后,会立即将您的作品从本公众号删除。",
+          "本次活动,扫描海报二维码 ... 后台回复数字\"22\" ... ↓参与助力活动即可领取↓ ... 回复\"22\"赶紧领资料吧↑↑↑",
+          "重播:周一至周五晚上:22:00 ... 次日中午重播:12:35 ... 扫码关注官方视频号 ... 更多精彩等待你发现",
+          "面试真题|快上课了,你忘记带教案了,怎么办? ... 赞赏 ... 长按二维码向我转账 ... 受苹果公司新规定影响,微信 iOS 版的赞赏功能被关闭,可通过二维码转账支持公众号。",
+          "可以在公众号后台留言对话框菜单栏找到群主微信加入。 ... 谢谢大家的支持。 ... 群主提供咨询以及协助办理居留的相关服务,如有需要,请私信联系。 ... 如果喜欢本文,请点击右下角的在看和赞同,感谢您的支持。"
+        ],
+        "trailing_junk": [
+          "糟粕⏎【搞笑图片,精彩视频推荐 】⏎⏎——▼长按二维码,选择\"识别图中二维码\"进行关注,回复\"打架\"观看精彩视频..——",
+          "竟被掏了26个洞?!襄阳警方悬赏3000征集破坏护栏者!⏎▶襄阳城墙封洞施工遭搁浅!想收回要等到2042年?除非....",
+          "无◎阿◎弥◎陀◎佛⏎果林般若阁⏎闻思修行,深入经藏⏎智慧如海,早证菩提⏎⏎=====  随喜转载,功德无量  =====",
+          "最旺的星座迷你宝典!分享懂你的星座,占星,血型,生肖,测试,心理,明星,运气,改运,性格,命运。星座迷们快快关注哟···",
+          "爱上并享受学习⏎孩子嚷嚷着我要独立,我是这样应对的⏎孩子越赞美鼓励,越对自己充满信心⏎................."
+        ],
+        "short_after_clean": [
+          "《铁剂在慢性肾脏病贫血患者中应用的临床实践指南》精读——铁状态的目标⏎点击上方关注我们CKD患者SF＞100μg/L时，通常骨髓铁储备充足。HD患者因存在透析相关管路失血、长期抗凝增加消化道慢性失血等，每年失铁量约1～3g，故铁代谢靶目标高于NDD-CKD及PD患者。CKD患者长",
+          "六年级：期中测试卷2（培优）⏎关注小初数学题分享试题 学习方法 解题技巧期中综合测试卷一、填空题。（每空1分，共23分）1．我国数学家刘徽把表示两个相反意义的量分别叫做正数和负数，他用红色的算筹表示正数，黑色的算筹表示负数。如果上车的8位乘客用8根红色算筹表示，记作（），那么5根",
+          "核磁共振波谱法 (n clear magnetic resonance,简写为nmr)与紫外吸收光谱、红外吸收光谱、质谱被人们称为“四谱“,是 对各种有机和无机物的成分、结构进行定性分析的最强有力的工具之一，亦可进行定量分析。 原理 在强磁场中，某些元素的原子核和电子能量本身所具",
+          "教育是海淀的“金名片“\"命根子“。海淀区学生数量多、学校类型多、教育质量高。在这背后，有一群默默的专业支持者，因为爱，他们无私奉献，因为担当，他们创新发展，他们有一个共同的名字-教研员。为展示海淀教研员与时俱进的专业风采，彰显海淀进校开拓进取的精神风貌，增进教研同行的交流，激励进",
+          "GPT-4会让多少美国人失业？OpenAI：高收入工作会面临更大影响⏎GPT（生成式预训练转换器）就是GPT（通用目的技术），大型语言模型（LLM）将会怎样影响劳动力市场？上周二，OpenAI 官宣 GPT-4 引起轩然大波，比其广受欢迎的前身 GPT-3.5 更可靠、更具创意。"
+        ],
+        "html_entity": [
+          "中有一个粒子处于  ，有一个处于  等等。现在探讨此基矢的正交归一化问题，取任一基左矢有： 则有内积：对于此内积，若在选定的某一P排列后对P&#39;进行排列，则最终总能通过对对应态的对换找到相同的项共n！个，从而去掉P&#39;的求和，并消掉一个n！因子（详细见《高等量子力学》喀兴林p4",
+          "常的人群中的比例。⏎⏎✨ 小知识:什么是BMI?⏎⏎BMI叫做「身体质量指数」,计算方式是体重(kg)/身高(m)²。⏎⏎●18.5≤BMI&lt;24时,代表正常;⏎●24≤BMI<28时表示超重;⏎●BMI≥28表示肥胖。⏎2018年一项对深圳市成年居民的研究显示,在可用的10043",
+          ",并用padj表示。⏎⏎3⏎胃和肠道微生物的功能富集谱⏎⏎图6. 高盐度和低盐度条件下泥蟹肠道菌群KEGG通路的显著相对丰度差异(padj &lt; 0.01)。框表示四分位数范围(25-75%),内带表示中位数。须显示1.5×上或下四分位数与实线相连。采用DESeq进行Pearson相",
+          "8月,这里便凉风阵阵。到处可见瀑布、溪流、山涧等,花样繁多。水质很好,清可见底,沁凉冰爽;还可以一样一样挑战铁索桥、玻璃栈道、索道等……⏎⏎&lt;导航信息&gt;⏎雁荡山风景名胜区⏎浙江省温州市乐清市雁荡镇响岭头村⏎⏎瓯海泽雅风景区⏎⏎泽雅,倚靠崎云山脉、地势西高东低,众多蜿蜒曲折的溪",
+          "⏎习题三⏎第4章 F0xPro结构化程序设计⏎4.1 程序设计初步⏎4.1.1 如何编写一个程序⏎4.1.2 程序的执行和注释（DO /*/&amp;&amp;）⏎4.1.3 程序流程图⏎4.2 顺序结构程序设计⏎4.2.1 格式输出（@...SAY）⏎4.2.2 基本输入（ACCEPT/"
+        ],
+        "md_residue": [
+          "⏎from __future__ import print_function⏎import torch⏎import numpy as np⏎# 输入一维数据⏎d = torch.tensor([1.,2.])⏎# 一维卷积核⏎f = torch.tensor([3.0,4.0])⏎# ",
+          "妙地开始走背运,甚至遭遇年龄焦虑,怀疑自己能否继续靠脸吃饭......这究竟是怎么回事?他能否走出人生低谷实现自我蜕变?⏎⏎**********以下剧透预警**********⏎⏎29岁的丸谷康介在一家啤酒公司的营业部工作,开篇的场景就是他在一群记者面前游刃有余地宣传自家公司的啤酒。⏎⏎凭借着精致可",
+          "们试图寻找各种解决办法,却都无疾而终。⏎⏎其实我们一直在治理的是表象,并没有找到问题的根源。⏎⏎我们并不了解自己,也并不了解对方。你说是吗?⏎⏎# 人类图是什么? #⏎⏎人类图系统是来自于高纬度的智慧。⏎⏎1987年1月3日,人类图创始人拉·乌卢·胡神奇地跟【声音】相遇。【声音】问他:你准",
+          "等，极大的提高了我们的开发效率，但是，他们都有一个共同点：源代码无法直接运行，必须经过转换之后才可执行。⏎而转换代码的这个过程我们可以称之为**构建**，被用来进行构建的工具我们叫做**构建工具**，而 Webpack 便是其中的佼佼者。⏎构建工具的常规作用：⏎* 代码转换：TypeScri",
+          "。因此必须详细了解加工条件如何影响孔隙率，由于缺陷大小、形状和位置等方面在决定零件疲劳寿命方面起着至关重要的作用，需要对它们进行详细的表征。**目前尚未引起重视的AM合金的应力腐蚀开裂和氢脆等问题需要进一步研究，**未来将进一步应用模拟技术，基于AM合金组织-断裂/疲劳性能关系模型仍有待研究。本文为AM合金的研究现状进行梳理并对未来研究方向进行展望规划，"
+        ],
+        "html_tag": [
+          "特点是()⏎下面属于散文的特点是(⏎)⏎C. 模型是依据元模型中的抽象概念及其关系，对现实世界进行理解，获得具体概念及其具体关系所形成的;⏎<img src=\" height=106>，“takes”是一个联系，下列描述其蕴涵的规则，正确的是___。⏎A. 一个student至少选择一个class，也可以选择多个;一个cl",
+          "i会自动加1，一直循环到i的值小于数组的个数⏎就会分别变成⏎document.write(\"mycars[0]\" +mycars[0]+ \"<br />\")⏎再给你一个简单的例子：⏎a=\"abc\"⏎  b=\"123\"⏎这个时候，+号就是连接符，把a和b连接起来，那么c的值就会等于：abc12",
+          "首先，我们可以使用<a>标签来创建超链接。例如，我们可以使用以下代码创建一个简单的超链接： ```` <a href=\"https://www.example.co",
+          "文档标记,以便类选择器正常工作.⏎ 为了将类选择器的样式与元素关联,必须将 class 指定为一个适当的值.请看下面的 HTML 代码:⏎ <h1 class=\"important\">⏎ This heading is very important.⏎ </h1>⏎ <p class=\"important\">⏎ This ",
+          "python正则表达式re之compile python正则表达式re之compile函数解析⏎<h3>回答1：</h3><br/>Python中的re模块提供了一种用于处理正则表达式的工具。其中，compile函数可以将正则表达式编译为一个正"
+        ],
+        "mojibake_pua": [
+          " 德国亥姆霍兹德累斯顿罗森多夫研究中心（HZDR）的物理学家，与德累斯顿的莱布尼兹固态和材料研究所（IFW）和格拉斯哥大学的研究人员合作，共",
+          "一、选择题（每小题4分，共24分）⏎1.关于共点力，下列说法中不正确的是⏎A.作用在一个物体上的两个力，如果大小相等，方向相反，这两个力是共点力⏎B.作用在一个物体上的两",
+          "握1200个常用词(含初中词汇)和300个左右习惯用语和固定搭配.此外，还要学习600个左右单词和一定数量的习惯用语及固定搭配(词汇表中带“”和“△”)，但仅要求理解其在语篇中的意义。⏎(2)能根据所学的构词法在上下文中理解派生词和和层次的词义。⏎了解基础英语语法知识，熟悉英语语",
+          "我们想解决的问题是:科学家发现的基因和染色体之间的平行关系是什么?⏎2.什么实验证明了基因在染色体上?孟德尔继承法的现代解释是什么?问题讨论减数分裂过程与孟德尔分离自由结合定律之间是否有联系?人类基因组测序显示,人类基因组由大约32亿对碱基组成,包括3万到4万个基因,是线虫或果蝇",
+          "想探究电流与电阻的关系，除以上器材外，他还应该选择的器材是 __________ __ ，简要的实验步骤是 __________ 。⏎展开⏎ 我来答⏎1个回答⏎#热议# 哪些癌症可能会遗传给下一代？⏎苍可彤韵⏎2020-05-04 · TA获得超过3884个赞⏎知道大有可为答主⏎"
+        ],
+        "mojibake_gbk": [
+          "国网 璇村埌杩欓噷锛岄椈浜哄€惧煄婊¤劯鏃犲鐨勬憞浜嗘憞澶撮亾锛氣€滀絾璋佺煡閬撳氨绠楁槸鎴戞壘浜嗗綋鍓嶈繖涓笘鐣屼笂鏈€鎿呴暱鐐煎埗涓硅嵂鐨勪汉锛屼篃鐐煎埗涓嶅嚭閫犲寲浠欎腹銆傗€濆鏄庤繙瑙佺Е妤氭涓轰簡鎴戜笉鎯滃拰浠栦滑澶忓缈昏劯锛屽湪鍙堝鍙堟仺涔嬩笅灏辩洿鎺ヤ笅杈句簡鍛戒护锛岃",
+          "潵鍙戝睍鍛借繍銆傚洜涓哄彧鏈夌粍缁囧伐浣滄敼闈╁ソ锛屽彂灞曞ソ锛屾墠鑳戒繚璇佹箹鍗楃殑鍩烘湰鐜板疄瑙勮寖锛屼繚璇佸叏鐪佸湪鎬濇兂缁勭粐灞傞潰涓嶈秺杞?紝濡傛?锛屼究鑳戒负婀栧崡鍏朵粬鏂归潰鐨勫叏闈㈠彂灞曪紝鎻愪緵婧愭簮涓嶆柇鐨勫疄闄呭姩鍔涖€偂Ⅻ/span>⏎。⏎。⏎彩票997大发怎",
+          "紝蹇呴』鍧氬喅鎽掑純鈥滃勾鍏崇患鍚堝緛鈥濈殑鎳掓斂鎬濇兂鍜岃?涓猴紝搴旀敹鎷惧ソ蹇冩儏锛岃皟鏁村ソ鎯呯华锛屾妸绮惧姏杞?Щ鍒板伐浣滀笂鏉ワ紝涓嶈兘鍥犵柌鎯?€屾兌鎯跺害鏃ワ紝鏇翠笉鑳芥姳鈥滅梾鈥濅笂闃碉紝璁┾€滃勾鍏崇患鍚堝緛鈥濇垚涓哄共閮ㄤ綔椋庢叺鎳掔殑鍊熷彛锛涘彧鏈夌墷璁颁娇鍛姐",
+          "姝や箣涓婃垜浠殑鍥㈤槦浼氭湁鏇撮珮鐨勭洰鏍囷紝甯屾湜鑳藉鎺ㄥ姩MAU锛堟湀娲昏穬鐢ㄦ埛鏁帮級鐨勫姞閫熷闀裤€傗€潁⏎铔嬬櫧璐ㄦ槸瀵规姉楗ラタ鐨勪竴鎶婂ソ鎵嬨€傜敱浜庤泲鐧借川鍒瀛愯緝澶э紝鍦ㄤ綋鍐呮秷鍖栧拰浠ｈ阿闇€瑕佽緝闀跨殑鏃堕棿锛屾墍浠ヨ兘鎻愪緵闀挎椂闂寸殑楗辫吂鎰熴€備笉浠呭",
+          "。奔驰彩票网：⏎浠栫粰璁拌€呬妇浜嗕竴涓?緥瀛愶細鈥滄瘮濡傦紝鎴戜滑杩欒竟鐨勪竴涓?皬鍩庡競閲岀殑鐢诲?锛屼豢鐓х潃娆ф床鎴栬€呮槸缇庢床鐨勪竴涓?皬鍩庡競閲岀殑灏忕敾瀹朵綔鍝侊紝浣犳牴鏈?笉鐭ラ亾浠栵紝鎬庝箞纭?畾璋"
+        ]
+      },
+      "wall_seconds": 222.1
+    },
+    "en": {
+      "files": 20,
+      "records_audited": 200000,
+      "chars_audited": 599760635,
+      "flags": {
+        "true_truncation": 39739,
+        "wechat_funnel": 11092,
+        "contact_info": 3261,
+        "trailing_junk": 1286,
+        "noise_ratio": 1242,
+        "md_residue": 812,
+        "trailing_nav": 627,
+        "short_after_clean": 393,
+        "mojibake_latin1": 391,
+        "html_tag": 248,
+        "punct_only_line": 245,
+        "long_run": 219,
+        "tab_or_double_ws": 32,
+        "dup_line_ratio": 9,
+        "html_entity": 7,
+        "mojibake_pua": 7,
+        "zw_chars": 1
+      },
+      "flag_pct": {
+        "true_truncation": 19.87,
+        "wechat_funnel": 5.55,
+        "contact_info": 1.63,
+        "trailing_junk": 0.64,
+        "noise_ratio": 0.62,
+        "md_residue": 0.41,
+        "trailing_nav": 0.31,
+        "short_after_clean": 0.2,
+        "mojibake_latin1": 0.2,
+        "html_tag": 0.12,
+        "punct_only_line": 0.12,
+        "long_run": 0.11,
+        "tab_or_double_ws": 0.02,
+        "dup_line_ratio": 0.0,
+        "html_entity": 0.0,
+        "mojibake_pua": 0.0,
+        "zw_chars": 0.0
+      },
+      "ratio": {
+        "noise": {
+          "p50": 0.0,
+          "p90": 0.0,
+          "p99": 0.2
+        },
+        "dup_line": {
+          "p50": 0.0,
+          "p90": 0.0,
+          "p99": 0.029
+        },
+        "cleaned_len": {
+          "p50": 1992,
+          "p90": 6299,
+          "p99": 15053
+        }
+      },
+      "samples": {
+        "true_truncation": [
+          "ng company, external environment of direct impact, external environment of indirect impact, PEST-analysis, SWOT-analysis",
+          "hese issues and prolong the lifespan of your roof.⏎Why Roofing Contractors Overlook The Importance of Attic Ventilation:",
+          "oy the Full Version.⏎- Please share it. Sharing is Always Caring!⏎If you want a fast download then click here: IDM Crack",
+          "gating kindergarten: a guide for parents. Check out this kindergarten reading list: Summer Reading list for Kindergarten",
+          ", MentalToughness, Motivation, nutrition, pace, race, Recovery, rest, running, shoes, stretching, Success, trainingTweet"
+        ],
+        "html_tag": [
+          " errorcontroloperator.php⏎<title>Using Error Control Operator</title>⏎<h1>The example forusing error control operator</h1>⏎$myfile= @file ('erro",
+          "sis -- called also true bug 2 :⏎an unexpected mistake or imperfection <a bug⏎in a computer program>3 :⏎a disease-producing germ; also :⏎a disease caused by it4 : 3FAN⏎<a",
+          "eational activities. (C) 2013 Elsevier Ltd. All rights reserved.⏎211vw<br/>Times Cited:9<br/>Cited References Count:74",
+          "l Presentation⏎Track: Track G - Theoretical and Computational Physics⏎<p>The electro-magnetic field is expanded in a bilinear series consisting",
+          "ity that the model of an atom kept evolving and became more accurate.⏎<a href=\"http://www.wordle.net/show/wrdl/2530981/rutherfords_gold_foil_experiment\" title=\"Wordle: rutherfords gold foil experiment\"><img src=\"http://www.wordle.net/thumb/wrdl/2530981/rutherfords_gold_fo"
+        ],
+        "md_residue": [
+          "many from fully matured grapes without the addition of extra sugar.⏎- [New Eng.](chiefly Rhode Island and Southern Massachusetts). a milk shake made with ice cream.⏎- [Archaic.]a small room.⏎- [Obs.]",
+          " ANTIOXIDANT⏎MIC + ROCOS + MIC = MICROCOSMIC⏎- The times are the same.⏎# Name Artist⏎1. Ada Monet⏎2. Eileen Constable⏎3. Jenny Van Gogh⏎4. Vera ",
+          "est points the algorithm considers while creating decision boundaries.⏎# Import necessary modules from sklearn.neighbors import KNeighborsClassi",
+          "Tylenol) as directed.⏎Suggested foods to eat after Root Canal Therapy⏎**milkshake **mashed potatoes **ice cream⏎**refried beans **yogurt **oatmeal⏎**apple",
+          "mple shell script. Here are my instructions:⏎1. create a new directory⏎# mkdir tmp # cd tmp⏎2. fetch shell script⏎3. for convenience, I suggest "
+        ],
+        "trailing_nav": [
+          "Abstract Share this page ... Abstract The existing inexact optimization methods based on interval-parameter linear programming can hardly ad",
+          "Necessary /Functional Cookies ... The absolutely necessary cookies are essential for the proper operation of the website. These cookies allo",
+          "SPC Knowledge Base Sign-up ... Click here to sign up for our FREE monthly publication, featuring SPC and other statistical topics, case stud",
+          "|Abstract:||The Primary Vision is an attempt to reach an understanding of the work of Laura (Riding) Jackson, long considered by the majorit",
+          "If you are interested in hosting a training, please complete this form. ... Deepening the Well Newsletter: ... Deepening the Well is the Bac"
+        ],
+        "short_after_clean": [
+          "Author(s): Tan Q, Huang GH, Cai YP⏎Abstract Share this page⏎Abstract The existing inexact optimization methods based on interval-parameter l",
+          "Necessary /Functional Cookies⏎The absolutely necessary cookies are essential for the proper operation of the website. These cookies allow yo",
+          "A sunfleck is basically a bright spot or dapple of light. The term is frequently used in an ecological context to describe bright spots of l",
+          "Analytic characterizations of Mazur's intersection property via convex functions⏎- 数学科学－已发表论文⏎In this paper, we present analytical character",
+          "Tips for Teaching with CALL: Practical Approaches to Computer-Assisted Language Learning, by Carol A. Chapelle and Joan Jamieson, introduces"
+        ],
+        "trailing_junk": [
+          "9:57|⏎|See something wrong?Please mail to [email protected]|",
+          "information on sleeping click below!It might interest you...",
+          " Locke's anthology, The New Negro: an Interpretation (1925)]",
+          " brains look after losing their jugular veins for awhile....",
+          "stralian College of Nutritional and Environmental Medicine])"
+        ],
+        "mojibake_latin1": [
+          " para bajar de peso clorhidrato de a mecanismo de accion. Hvor meget mÃ¥ man tage and exercise side effects initial combination of linagliptin",
+          "rays, the research team (consisting of the two PhD students, Andreas BÃ¸ggild and Nicholas Sofos, and associate professor Ditlev E. Brodersen)",
+          "ed projects and plan an implementation order for them.⏎For this task:⏎Â· Identify Projects,⏎Â· Order Projects,⏎Â· Develop Project Outlines.⏎Li",
+          "e F water, 30 seconds at 130 degrees F, 5 seconds at 140 degrees F, 1 Â½ seconds at 150 degrees F, and Â½ second at 160 degrees F. The severit",
+          "we are interested in locating a person named John. We do not know Johnâ€™s last name, or Johnâ€™s address. Linkage allows us to take that whol"
+        ],
+        "html_entity": [
+          " Control Source: Office of the Clerk of the House of Representatives, &quot;Party Divisions&quot; at www.clerk .house.gov/art_history/house_histor",
+          "arch Foundation and the Department of Science and Technology.⏎May, J. &#8220;Smoke and Mirrors&#8221; The science of poverty measurement and its ap",
+          "agram Site within Water Cycle Diagram For Middle School⏎Free Adorable &quot;water Cycle Foldable&quot; Plus Vocabulary Sheets, Free in Water Cycle",
+          "y and cannot be stopped. There are two main types of lymphoma, Hodgkin&#8217;s and non-Hodgkin&#8217;s. Non-Hodgkin&#8217;s lymphoma is called⏎Lymp",
+          "- Identify the basic purpose, goals and application of OSHA&#39;s Hazardous Waste Operation and Emergency Response Standard, also know"
+        ],
+        "mojibake_pua": [
+          " of aromaticity and molecular mass. Molar UV-absorption coefficients (OC at 254 nm) of 72-78 m2∙mol-1 indicated high aromaticity and nominal",
+          "vectors are computed using since if .⏎Introducing the diagonal matrix  of eigenvalues,⏎we see that ,⏎Moreover, the dot products of all possi",
+          "2. 2Outcomes:Define and articulate the metacognitive strategiesUnderstand the grad",
+          "t controlled sedimentation in the vicinity of the Mozambique Ridge at 14 Ma. The modifications in water mass properties and path are documen",
+          "Adenovirus has a double-stranded linear DNA genome that measures 12.2 m in length. How many base pairs make up the adenovirus genome?⏎3. A D"
+        ]
+      },
+      "wall_seconds": 202.6
+    }
+  }
+}

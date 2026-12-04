@@ -1,0 +1,100 @@
+{
+  "schema": "taiji-wikipedia-categories-v1",
+  "created_utc": "2026-12-03T10:19:14Z",
+  "depth": 1,
+  "out": "data/curriculum_v1/curriculum_sources.jsonl",
+  "stats": {
+    "categories_visited": 131,
+    "category_requests": 1,
+    "records": 1374,
+    "chars": 3348815,
+    "subject:math": 414,
+    "skip_existing": 8,
+    "rejected_length": 1357,
+    "subject:chinese": 357,
+    "subject:science": 448,
+    "disambiguation": 29,
+    "subject:geography": 92,
+    "subject:history": 63
+  },
+  "plan": [
+    {
+      "category": "Category:算术",
+      "subject": "math",
+      "grade": "G1",
+      "quota": 200
+    },
+    {
+      "category": "Category:初等数学",
+      "subject": "math",
+      "grade": "G3",
+      "quota": 300
+    },
+    {
+      "category": "Category:几何学",
+      "subject": "math",
+      "grade": "G5",
+      "quota": 200
+    },
+    {
+      "category": "Category:汉字",
+      "subject": "chinese",
+      "grade": "G1",
+      "quota": 300
+    },
+    {
+      "category": "Category:汉语",
+      "subject": "chinese",
+      "grade": "G3",
+      "quota": 200
+    },
+    {
+      "category": "Category:中国文学",
+      "subject": "chinese",
+      "grade": "G5",
+      "quota": 150
+    },
+    {
+      "category": "Category:动物",
+      "subject": "science",
+      "grade": "G1",
+      "quota": 250
+    },
+    {
+      "category": "Category:植物",
+      "subject": "science",
+      "grade": "G1",
+      "quota": 250
+    },
+    {
+      "category": "Category:生物学",
+      "subject": "science",
+      "grade": "G5",
+      "quota": 250
+    },
+    {
+      "category": "Category:地球科学",
+      "subject": "science",
+      "grade": "G5",
+      "quota": 300
+    },
+    {
+      "category": "Category:河流",
+      "subject": "geography",
+      "grade": "G3",
+      "quota": 250
+    },
+    {
+      "category": "Category:中国地理",
+      "subject": "geography",
+      "grade": "G3",
+      "quota": 250
+    },
+    {
+      "category": "Category:中国历史",
+      "subject": "history",
+      "grade": "G5",
+      "quota": 200
+    }
+  ]
+}

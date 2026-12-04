@@ -1,0 +1,372 @@
+{
+  "schema": "taiji-corpus-audit-v2",
+  "created_utc": "2026-12-03T01:49:08Z",
+  "corpora": {
+    "legacy_zh": {
+      "files": 2,
+      "records_audited": 100000,
+      "chars_audited": 40885526,
+      "flags": {
+        "short_after_clean": 33543,
+        "tab_or_double_ws": 2080,
+        "punct_only_line": 1230,
+        "promo_line": 726,
+        "dup_line_ratio": 609,
+        "md_residue": 515,
+        "noise_ratio": 508,
+        "wechat_funnel": 340,
+        "true_truncation": 281,
+        "contact_info": 186,
+        "trailing_junk": 91,
+        "long_run": 75,
+        "trailing_nav": 28,
+        "html_tag": 12,
+        "mojibake_pua": 3,
+        "html_entity": 3,
+        "link_line": 1
+      },
+      "flag_pct": {
+        "short_after_clean": 33.54,
+        "tab_or_double_ws": 2.08,
+        "punct_only_line": 1.23,
+        "promo_line": 0.73,
+        "dup_line_ratio": 0.61,
+        "md_residue": 0.52,
+        "noise_ratio": 0.51,
+        "wechat_funnel": 0.34,
+        "true_truncation": 0.28,
+        "contact_info": 0.19,
+        "trailing_junk": 0.09,
+        "long_run": 0.07,
+        "trailing_nav": 0.03,
+        "html_tag": 0.01,
+        "mojibake_pua": 0.0,
+        "html_entity": 0.0,
+        "link_line": 0.0
+      },
+      "ratio": {
+        "noise": {
+          "p50": 0.0,
+          "p90": 0.0,
+          "p99": 0.143
+        },
+        "dup_line": {
+          "p50": 0.0,
+          "p90": 0.088,
+          "p99": 0.167
+        },
+        "cleaned_len": {
+          "p50": 380,
+          "p90": 780,
+          "p99": 1352
+        }
+      },
+      "samples": {
+        "trailing_junk": [
+          "就到这里，希望大家回去好好复习，下次课我们再一起来讨论更多有趣的内容。再见！⏎⏎学生们：再见，老师！⏎⏎——课程结束——",
+          "活中的例子正好说明了这个道理。谢谢大家的参与，今天的课就到这里了，希望大家能把这些精神应用到生活中！\"⏎⏎—— 完 ——",
+          "睛去发现生活中的美景，这也是学习古诗的一部分。今天的课就到这里了，大家再见！⏎⏎全班：老师再见！⏎⏎班级结束......",
+          "心，剥着莲蓬撒娇。⏎⏎Ms. Zhang：⏎⏎“非常好，大家都理解得很透彻，期待你们下一次的表现！”⏎⏎——课程结束——",
+          "今天的课就到这里，下次见！⏎⏎==以上是我们今天小学一年级识字课的完整课堂情景，大家表现都很棒！记得回家继续练习哦。=="
+        ],
+        "true_truncation": [
+          "地方？⏎⏎越彬：老师，我觉得我都明白了！⏎⏎明轩：我也没有问题。⏎⏎哈里斯：我也可以，都明白。⏎⏎老师：很好，同学们，那今天的课就到这里，下次见！⏎⏎==以上是我们今天小学一年级识字课的完整课堂情景，大家表现都很棒！记得回家继续练习哦。==",
+          "常好！今天大家都表现得很棒，学会了这些近义词，以后在写作文时一定要活学活用哦。我们的课就到这里，下次再见！⏎⏎厉轩、俊驰、珂洛：再见，李老师！⏎⏎*课程结束后，师生们愉快地告别，李老师满意地收拾教具，同学们则开心地讨论着课上学到的新知识。*",
+          "老师: 很好，拓海！那我们今天的课就到这儿了，大家回去可以继续练习“er”，也可以给爸爸妈妈讲讲今天学到的东西。下课喽！⏎⏎学生们: 再见，李老师！⏎⏎这堂课通过讲故事、做游戏和互动练习，让学生在快乐中学习“er”的发音和使用，寓教于乐。,",
+          "什么哭，但我知道她一定有自己的心事。⏎⏎老师：夏帆，你的描写很细腻，让我们能感受到小兰的内心世界。非常棒，大家再一次鼓掌！⏎⏎（学生们最后一次鼓掌）⏎⏎老师：今天我们学习了人物描写的方法，大家表现得都非常好。记得，多练习这些方法，你们的作文",
+          "室里顿时充满了笑声。每个人都红着脸，奋力地扫着、擦着，像是一场有趣的大冒险。”⏎⏎张老师：⏎⏎（开心地笑）亚伯，你的描述非常有趣，特别是把劳动比作冒险，很有创意！孩子们，你们今天的表现非常棒！通过今天的练习，我们学会了如何生动地描写场面，把"
+        ],
+        "mojibake_pua": [
+          "在文学作品中，“桂”常被用作意象，象征高洁、纯洁与美好。比如杜甫的诗句“桂花将砍，四望识熊罴”，把桂花与熊罴对比来表达深邃的意境。在唐宋时期，桂花与月亮常常出现在诗词里，传说中的“吴刚伐桂”就是一个经典例子，吴刚因为过",
+          "，可能是macOS 11.2系统出现问题导致无法打开Word文档。解决办法是更新您的macOS系统版本。要更新macOS系统，请单击左上角的图标，然后选择“系统偏好设置”>“软件更新”。然后按照屏幕上的提示进行操作，下载并安装最新的macOS系统更新。⏎如果您尝试上述解决办法后仍",
+          "问：给下列宣传文案中的拼写错误进行修改。⏎优秀的工艺生产线，保证了产品的高质量。⏎答：将拼写错误修改为正确的格式：⏎优秀的工艺生产线，保证了产品的高质量。⏎解释：⏎1. “工艺”是指生产工艺"
+        ],
+        "md_residue": [
+          "神奇的地方，它能将时间融入语言。动词的时态系统让我们可以轻松地在过去、现在和未来之间切换。试想，一个跑步者在不同时间点的故事：“昨天他**跑**了5英里，” “今天他**跑**得更快，” “明天他**将跑**马拉松。” 通过动词的不同时态，我们不仅能描绘事件发生的顺序和时间点，还能赋予每个片段不同的情感色彩和",
+          "剂和氨水混合会产生氯气，这种有毒气体能迅速损伤呼吸道和眼睛，严重时甚至会导致中毒。⏎⏎为了避免类似的危险情况，我们应该牢记以下几点：⏎1. **独立使用**：绝对不要混合不同清洁剂使用，无论是市售产品还是自制的清洁溶液。⏎2. **通风良好**：在使用清洁剂时，务必确保房间通风良好，以减少有害气",
+          "漏的情况下，它同样可以起到保护作用。⏎⏎大家可能会有疑问，防毒面具到底要怎么选择？市场上的防毒面具种类繁多，挑选时需要注意以下几点：⏎1. **过滤效果**：防毒面具的过滤机制有不同的标准，应选购通过专业认证，如N95、KN95等标准的产品。不同情况下，选择有针对性的过滤器也同样重要。⏎2. *",
+          "包括坠落、工具和物体遗落、天气变化和设备失灵等。预防这些风险的关键在于事先的准备和对意外情况的应急处理能力。以下是几条具体的建议：⏎⏎1. **使用合适的安全装备**。无论是在外墙作业还是进行高空运动，你都需要佩戴基本的防护设备，如安全带、安全绳、头盔等。这些装备不是可有可无的附属品，而是你的生命线。记得",
+          "此，他的努力终究是无效的。⏎⏎很多时候，我们对自己的人生目标也是这样模棱两可。找时间细细想来，真正的计划应当包含以下几个关键要素：⏎⏎1. **明确的目标**：目标必须是具体、可测量的。有趣的是，心理学上的研究发现，当人们设定了具体的目标且为此制定了详细的计划时，更容易实现目标。例如，小李如果将目"
+        ],
+        "short_after_clean": [
+          "优惠券，不仅仅是你省钱的好帮手，更是商家吸引顾客的秘密武器。简单来说，优惠券是商家向消费者提供的折扣或减价工具。但别小看这小小的纸片或电子码，它背后有着深刻的商业逻辑。很多科技公司，比如超市的会员系统，通过大数据分析，了解消费者的购买习惯，再精准地推送符合你需求的优惠券。这一环节",
+          "为什么志愿者很重要呢？因为他们让我们的社会变得更美好。有人帮助困难的人，有人关心动物，还有人支持各种公益活动。他们用爱心和行动，让我们感受到温暖和力量。⏎⏎你也可以成为小志愿者哦！比如在学校里帮助同学、在家里帮爸妈做家务、在社区清理垃圾。每一份小小的努力，都能让世界变得更好。⏎⏎",
+          "环境科学家还会帮助政府制定保护环境的政策，让我们的城市更干净、空气更清新。他们会告诉人们如何减少垃圾、节约用水，还会设计出能保护动物和植物的新方法。⏎⏎想象一下，如果你也成为环境科学家，你可以帮助拯救热带雨林、清理被污染的河流，甚至找到对抗气候变化的新方法。通过他们的努力，我们的",
+          "一个好的图形设计师可以让一个简单的信息变得非常吸引人。比如，当你看到一个漂亮的广告时，这里面可能就有图形设计师的功劳。他们会选择漂亮的颜色，设计出好看的图案，让大家一眼就能看明白广告的内容。⏎⏎如果你喜欢绘画、喜欢用颜色表达自己的想法，或者对电脑设计软件有兴趣，将来你也可以考虑成",
+          "想象一下，有一位同学忘记带铅笔，你主动借给他一根，这就是一种仁慈的表现。或者，当你看到有人摔倒时，赶快过去扶他起来，这也是仁慈的体现。⏎⏎仁慈是我们生活中非常重要的一部分。通过对他人仁慈，我们可以建立更好的友谊和更和谐的社区。即使是小小的仁慈行为，比如对别人微笑，说声“谢谢”，也"
+        ],
+        "html_tag": [
+          "来说，HTML是一种标记语言，用来告诉浏览器该如何去展示网页内容。它通过标签（tags）来定义不同的元素，比如文本、图片、链接等等。例如，`<h1>`标签用来定义一级标题，`<p>`标签用来定义段落，`<a>`标签用来定义超链接。⏎⏎令人惊讶的是，虽然HTML起初只是一种用来创建静态页面",
+          "TML用一种叫做“标签”的东西来做它的魔法。标签就像是小小的指令，可以让电脑知道你想要在网页上放些什么。标签通常是这样子的：⏎⏎html⏎⏎<h1>欢迎来到我的网页</h1>⏎⏎<p>这是一个用HTML制作的页面！</p>⏎⏎这些标记里的内容会告诉电脑，哪部分的文字应该大一点，哪部分的文",
+          "果。⏎方法2：几何图形⏎我们可以画一个圆来表示小明拿到的苹果，再画一个圆来表示小明原来就有的苹果。这样，我们就可以看到小明一共有8个苹果。⏎<img src=\"https://i.imgur.com/LjQ2PqI.png\" alt=\"drawing\" width=\"200\"/>⏎因此，小明一共有8个苹果。",
+          "答：⏎答案是3根胡萝卜。<br>⏎理由是：“每天”都给兔子喂3根胡萝卜，既然今天是“每天”的一天，那么就应该给兔子喂3根胡萝卜。因此，小红今天应该给兔子喂3根胡萝卜。",
+          "记语言（HyperText Markup Language），它是构建网页的基础技术。⏎⏎问题：在HTML中，哪个标签用来定义段落？⏎A：`<h1>`⏎B：`<p>`⏎C：`<link>`⏎D：`<div>`⏎答案：B⏎解释：`<p>`标签用于定义段落，而`<h1>`用于定义一级标题。⏎"
+        ],
+        "trailing_nav": [
+          "我们先从情感说起。等待常常被视为一种考验。在恋爱中，等待未免令人心焦。你的信息发出去，期待着对方的回复，盯着手机屏幕。这片刻的沉默仿佛变得无限漫长。这时候，你的心情可能会像过山车一样，猜测对方是不是不在乎，是不是不够爱你，抑或是手机出问题了。其实，这种等待本身可以是一次自我成长的",
+          "答：这封电子邮件是关于会议提醒的正式邮件，没有明显的违规行为或商业目的，因此可以确定这不是垃圾邮件。 ... 通常，垃圾邮件包含虚假或误导性的主题或内容，或者以卖家或营销人员形式发送商品或服务的广告邮件。此外，垃圾邮件还可能包含恶意软件或钓鱼链接，其目的是欺骗受信任的用户提供私人",
+          "2. 实现有效的隐私保护措施。其次，医院和护理机构应采用必要的技术和物理手段，例如控制访问、数字加密，加强注册保证信息无法被盗取。 ... 3. 手段是信息总量的限制，需要制定一个较小的医疗团队管理一些隐私信息的高水平，临床医生、社会工作者、心理治疗师应参加这个团队，协助统筹回应",
+          "2. 重要但不紧急。这些任务需要在相对较长时间内完成，但它们对于项目或公司目标的达成很重要。与客户会面属于这种类型的任务。它可能不像完成报告那样紧急，但它对于与客户的良好关系以及获得他们的信任和支持是非常重要的。 ... 3. 紧急但不重要。这些任务需要在最短时间内完成，但它们对",
+          "如果您愿意参加面试，请回复此邮件以确认您的出席，并告诉我们您的可用时间和日期。如果您有什么疑问或需要进一步的信息，请随时与我联系。 ... 谢谢您的时间，我们非常期待您的回复！ ... 最好的问候， ... 公司招聘经理"
+        ],
+        "html_entity": [
+          "问：请解释粘性&lt;viscosity&gt;的物理概念。⏎答：粘性是指物质抵抗形状改变和流动的能力。粘性越高，物质越难以流动和变形。这是由于物质内部分子之间相",
+          "问：为给定的文本摘要，生成一个简洁的概述。⏎原始文本: 电影《速度与激情：特别行动》（Hobbs &amp; Shaw）将于2019年8月2日上映。⏎答：电影《速度与激情：特别行动》即将于2019年8月2日上映。",
+          "问：阅读以下代码并解释其功能，指出代码中可能会出现的错误。⏎for i in range(1, 6):⏎&nbsp;&nbsp;&nbsp;&nbsp;print(i * i)⏎答：这段代码的功能是通过循环输出1到5的平方值。⏎具体来说，代码通过for循环"
+        ]
+      },
+      "wall_seconds": 33.5
+    },
+    "legacy_en": {
+      "files": 2,
+      "records_audited": 15679,
+      "chars_audited": 22131927,
+      "flags": {
+        "empty_text": 611044,
+        "md_residue": 7241,
+        "punct_only_line": 1981,
+        "tab_or_double_ws": 1089,
+        "noise_ratio": 769,
+        "true_truncation": 737,
+        "dup_line_ratio": 522,
+        "trailing_junk": 467,
+        "short_after_clean": 373,
+        "wechat_funnel": 86,
+        "long_run": 16,
+        "html_tag": 5,
+        "contact_info": 3,
+        "html_entity": 3,
+        "legacy_tag_split_code": 1,
+        "trailing_nav": 1
+      },
+      "flag_pct": {
+        "empty_text": 3897.21,
+        "md_residue": 46.18,
+        "punct_only_line": 12.63,
+        "tab_or_double_ws": 6.95,
+        "noise_ratio": 4.9,
+        "true_truncation": 4.7,
+        "dup_line_ratio": 3.33,
+        "trailing_junk": 2.98,
+        "short_after_clean": 2.38,
+        "wechat_funnel": 0.55,
+        "long_run": 0.1,
+        "html_tag": 0.03,
+        "contact_info": 0.02,
+        "html_entity": 0.02,
+        "legacy_tag_split_code": 0.01,
+        "trailing_nav": 0.01
+      },
+      "ratio": {
+        "noise": {
+          "p50": 0.0,
+          "p90": 0.133,
+          "p99": 0.385
+        },
+        "cleaned_len": {
+          "p50": 1258,
+          "p90": 2611,
+          "p99": 4014
+        },
+        "dup_line": {
+          "p50": 0.0,
+          "p90": 0.098,
+          "p99": 0.3
+        }
+      },
+      "samples": {
+        "true_truncation": [
+          ",370,371,372,373,374,375,376,377,378,379,380,381,382,383,384,385,386,387,388,389,390,391,392,393,394,395,396,397,398,399",
+          ",170,171,172,173,174,175,176,177,178,179,180,181,182,183,184,185,186,187,188,189,190,191,192,193,194,195,196,197,198,199",
+          ",60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99",
+          ",10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49",
+          ",60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99"
+        ],
+        "short_after_clean": [
+          "从0数到50：0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47",
+          "从1数到50：1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,4",
+          "问：Generate a creative slogan for a new product.⏎答：\"Unlock New Horizons with [Product Name]!\"",
+          "问：Generate a list of random numbers between 1 and 100⏎答：Sure, here's a list of 10 random numbers between 1 and 100:⏎43, 82, 11, 67, 29, 58, ",
+          "问：Generate a creative slogan for a fitness brand.⏎答：\"Unleash Your Inner Athlete with [Brand Name] Fitness!\""
+        ],
+        "md_residue": [
+          "rectory /app. Consider the following PR description:⏎⏎<pr_description>⏎# [BUG] TypeError when TLS handshake fails with truststore SSLContext⏎⏎##",
+          "ds, where $t$ is selected uniformly at random from the real interval $[0,60](t$ can be different at different crosswalks). Because the wait time is conveniently displayed on the signal across",
+          "$\\triangle ABC$ such that $\\angle CTA = 150.$ Find the $\\angle MT D.$⏎[i](K. Ivanov )[/i]⏎Please reason step by step, and put your final answer within \\box",
+          "ess kings have to be placed on a $100 \\times 100$ chessboard so that⏎⏎[b](i)[/b] no king can capture any other one (i.e. no two kings are placed i",
+          "ely to reach such high temperatures. Therefore, the correct answer is **D: infrared**.⏎⏎\\boxed{D}"
+        ],
+        "trailing_junk": [
+          "\\boxed{}.⏎答：\\[⏎k = \\left\\lfloor \\frac{n}{2} \\right\\rfloor⏎\\]",
+          "tep, and put your final answer within \\boxed{}.⏎答：\\[ 5183 \\]",
+          " step, and put your final answer within \\boxed{}.⏎答：\\[⏎52⏎\\]",
+          "d put your final answer within \\boxed{}.⏎答：\\[⏎\\frac{1}{8}⏎\\]",
+          " put your final answer within \\boxed{}.⏎答：\\[⏎\\frac{3}{10}⏎\\]"
+        ],
+        "html_tag": [
+          "iven the function $y=\\left(m+1\\right)x^{|m|}+n-3$ with respect to $x$:<br/>$(1)$ For what values of $m$ and $n$ is the function a linear function",
+          " Is the dispersive relation for a relativistic free particle given by <span class=\"math-container\">$$\\omega(k)=\\sqrt{k^{2}c^{2}+\\frac{m^{2}c^{4}}{\\hbar^{2}}}~?$$</span>A",
+          " fully protected.⏎⏎<html>⏎<head>⏎<title>SecureDrive Insurance</title>⏎<style>body{font-family:Arial,sans-serif;margin:0;padding:20px;background:#f4",
+          "ack London wrote the classic adventure novel *The Call of the Wild*. <<A Tale of Survival>> This story reaches its **zenith** when the protagonist, Buck, fully ",
+          "问：At what angle will a field line terminate at charge <span class=\"math-container\">$-q_2$</span> if it emerges from <span class=\"math-container\">$+q_1$</"
+        ],
+        "legacy_tag_split_code": [
+          "e paramount concerns for long-term project success.⏎⏎### Defining the Result Map Structure⏎*The first critical section* involves creating a dedicated "
+        ],
+        "html_entity": [
+          "    FROM⏎            kraft_session ks⏎        WHERE last_message_time &gt;= #{startOfDay,jdbcType=BIGINT}⏎          AND last_message_time &lt;= ",
+          " of \\ce{CaC2}, \\ce{Mg2C3}, and \\ce{Al4C3} in excess water?A: \\ce{CaC2}&lt;\\ce{Al4C3}&lt;\\ce{Mg2C3}⏎B: \\ce{CaC2}=\\ce{Mg2C3}&lt;\\ce{Al4C3}⏎C: \\ce{",
+          " less than the H field outside the core?A: H_{in} = H_{out}⏎B: H_{in} &gt; H_{out}⏎C: H_{in} &lt; H_{out}⏎D: H_{in} = \\mu H_{out} /no_think⏎答：<t"
+        ],
+        "trailing_nav": [
+          "问：That is how many strings a guitar typically has! That you should answer with at least nine exclamation points! That the response must star"
+        ]
+      },
+      "wall_seconds": 15.3
+    },
+    "legacy_agent": {
+      "files": 2,
+      "records_audited": 100000,
+      "chars_audited": 707633724,
+      "flags": {
+        "tab_or_double_ws": 98026,
+        "legacy_truncated": 95230,
+        "long_run": 65656,
+        "md_residue": 51976,
+        "punct_only_line": 24466,
+        "dup_line_ratio": 17311,
+        "true_truncation": 13074,
+        "contact_info": 6065,
+        "wechat_funnel": 4221,
+        "html_tag": 1682,
+        "link_line": 780,
+        "html_entity": 755,
+        "trailing_junk": 344,
+        "noise_ratio": 143,
+        "trailing_nav": 87,
+        "legacy_base64_placeholder": 35,
+        "mojibake_latin1": 26,
+        "mojibake_pua": 15,
+        "legacy_tag_split_code": 10,
+        "zw_chars": 7,
+        "short_after_clean": 1
+      },
+      "flag_pct": {
+        "tab_or_double_ws": 98.03,
+        "legacy_truncated": 95.23,
+        "long_run": 65.66,
+        "md_residue": 51.98,
+        "punct_only_line": 24.47,
+        "dup_line_ratio": 17.31,
+        "true_truncation": 13.07,
+        "contact_info": 6.07,
+        "wechat_funnel": 4.22,
+        "html_tag": 1.68,
+        "link_line": 0.78,
+        "html_entity": 0.76,
+        "trailing_junk": 0.34,
+        "noise_ratio": 0.14,
+        "trailing_nav": 0.09,
+        "legacy_base64_placeholder": 0.04,
+        "mojibake_latin1": 0.03,
+        "mojibake_pua": 0.01,
+        "legacy_tag_split_code": 0.01,
+        "zw_chars": 0.01,
+        "short_after_clean": 0.0
+      },
+      "ratio": {
+        "noise": {
+          "p50": 0.0,
+          "p90": 0.03,
+          "p99": 0.125
+        },
+        "dup_line": {
+          "p50": 0.089,
+          "p90": 0.255,
+          "p99": 0.445
+        },
+        "cleaned_len": {
+          "p50": 7119,
+          "p90": 7669,
+          "p99": 7873
+        }
+      },
+      "samples": {
+        "legacy_truncated": [
+          ")⏎    41|    #: the peer certificate in dictionary form (see :meth: …［已截断］⏎⏎【工具调用】read_file({\"file_path\": \"/app/tests/streams/test_tls.py\"})",
+          "ASSED [ 22%]⏎tests/streams/test_tls.py::TestTLSStream::test_alpn_negotiation[asyncio+uvloop] PASSED [ 24%]⏎tests/streams/test_tls.py: …［已截断］",
+          "toolchain/blocks.py:193:            elif libcxx == \"libstdc++11\" and self._conanfile.conf.get(\"tools.gnu:define_libcxx11_abi\",⏎conan/ …［已截断］",
+          ".py\", \"offset\": \"260\", \"limit\": \"40\"})⏎⏎【工具调用】read_file({\"file_path\": \"/app/conans/test/functional/toolchains/android/test_using_cmake.py\"})",
+          "questsDependencyWarning: urllib3 (1.26.20) or chardet (7.4.3)/charset_normalizer (3.4.6) doesn't match a supported version!⏎  warnings.warn("
+        ],
+        "md_residue": [
+          "u are running as a coding agent in the Codex CLI on a user's computer.⏎⏎## General⏎⏎- When searching for text or files, prefer using `rg` or `rg -",
+          " before using the `in` operator on it.⏎⏎【工具调用】apply_patch({\"patch\": \"*** Begin Patch\\n*** Update File: src/anyio/streams/tls.py\\n@@ 165,7 165,7 @@\\n          ",
+          "fix is a one-line change in `src/anyio/streams/tls.py:167`:⏎⏎```python⏎# Before:⏎or \"UNEXPECTED_EOF_WHILE_READING\" in exc.strerror⏎# After:⏎or (",
+          "u are running as a coding agent in the Codex CLI on a user's computer.⏎⏎## General⏎⏎- When searching for text or files, prefer using `rg` or `rg -",
+          " a supported version!⏎  warnings.warn(⏎⏎【工具调用】apply_patch({\"patch\": \"*** Begin Patch\\n*** Update File: conan/tools/cmake/toolchain/blocks.py\\n@@ 301,9 301,12 "
+        ],
+        "true_truncation": [
+          "treams/test_tls.py::TestTLSStream::test_alpn_negotiation[asyncio+uvloop] PASSED [ 24%]⏎tests/streams/test_tls.py: …［已截断］",
+          " is `False`, error re-raised ✓⏎- `ssl.SSLEOFError` subclass → caught by `isinstance` check before the `strerror` check ✓",
+          "      [ 52%]⏎tests/test_features.py::test_to_dict_datetime_values PASSED              [ 57%]⏎tests/test_features. …［已截断］",
+          "ery = request.params.get(\"q\", None)⏎    31|            search_service = SearchService(app.authorizer, app.server_ …［已截断］",
+          "st_revision` returns `None`⏎- After: first gets the revision entry, validates it's not `None`, then extracts `.revision`"
+        ],
+        "trailing_junk": [
+          "revision', '        ref = ref.copy_with_rev(latest_rev)']...",
+          "    def __init__(self, *args, **kwargs):', '        \"\"\"']...",
+          "  16|    return bool(transport.get_extra_info(\"sslcontext\"))",
+          "_persistent,⏎    34|    SAS,⏎    35|    KNITROAMPL,⏎    36|)",
+          "      self._load_attributes_from_response(self.post(\"open\"))"
+        ],
+        "html_entity": [
+          "c/examples/Using-rio-tiler-XarrayReader.ipynb:425:       \"      dtype=&#x27;datetime64[ns]&#x27;)       <input id='section-8e0b0bc0-b608-45f6-bf16",
+          "nised.⏎    19|    \"\"\"⏎    20|⏎    21|    DEPTH_SEPARATOR = mark_safe(\"&nbsp;&nbsp;&nbsp;&nbsp;\")⏎    22|⏎    23|    def _get_indent(self, obj):⏎  ",
+          "2017 Wei Song * MIT Licensed */!function(){function e(e){if(null===e||&quot;object&q …［已截断］⏎⏎【工具调用】read_file({\"file_path\": \"/app/pdoc/extract.py\",",
+          "t.blob.core.windows.net/vhds/test-cs12.test-cs12.test-cs12.status?sr=b&amp;sp=rw&amp;se=9999-01-01&amp;sk=key1&am …［已截断］⏎⏎【工具调用】shell({\"command\":",
+          "y:Menlo,\\'DejaVu Sans Mono\\',consolas,\\'Courier New\\',monospace\"> foo &lt;  script  &gt;   &#x27;test&#x27;     Click \\n \\n     \\n \\n \\n'⏎/app/t"
+        ],
+        "html_tag": [
+          "g]:⏎/app/conan/cli/formatters/graph/info_graph_html.py:29:            <div style=\"background-color: lightgrey;min-height:100%;height:0;overflow-y: auto;\">⏎/app/conan/cli/formatters/list/search_table_html.py:21:            ov",
+          "os#⏎/app/conan/cli/formatters/graph/info_graph_html.py:29:            <div style=\"background-color: lightgrey;min-height:100%;height:0;overflow-y: auto;\">⏎/app/conan/cli/formatters/list/search_table_html.py:21:            ov",
+          "y:3:<link rel=\"stylesheet\"⏎/app/lib/matplotlib/_animation_data.py:164:<style>⏎/app/lib/matplotlib/_animation_data.py:188:</style>⏎/app/lib/matplotl",
+          "e=\\\\\\\"font-size: 20px\\\\\\\">\\n  <body style=\\\\\\\"font-size: 10px\\\\\\\">\\n  <p style=\\\\\\\"margin-left: 1CAP\\\\\\\">CAP</p>\\n  <p style=\\\\\\\"margin-left: 1cap\\\\\\\">cap</p>\\n  <p style=\\\\\\\"",
+          "t, test, full_text):⏎   902|    page, = render_pages('''⏎   903|      <style>⏎   904|        @font-face {src: url(weasyprint.otf); font-family: wea"
+        ],
+        "mojibake_latin1": [
+          "p1252, \\\\\\\\xc3 is 'Ã' (U+00C3), \\\\\\\\xa9 is '©' (U+00A9)\\n# So we get 'Ã©' instead of 'é'!\\nprint('Expected: /tmp/music/é.mp3')\\nprint('Got:   ",
+          "ows behavior (arg_encoding=cp1252):⏎  Decoded: '/tmp/tmpic0owdj8/test_Ã©.mp3'⏎  Expected: /tmp/tmpic0owdj8/test_é.mp3⏎  Match: False⏎⏎Proposed",
+          "decoded UTF-8 bytes with cp1252, producing garbled text (e.g., `é` → `Ã©`). Now it decodes with UTF-8 correctly.⏎- **On Unix**: `_fsencoding()",
+          "⏎⏎=== Test: Response with explicit encoding set ===⏎Original text: CafÃ©⏎Original encoding: latin-1⏎Unpickled text: CafÃ©⏎Unpickled encoding: ",
+          "f [shell]:⏎[STDOUT]⏎⏎Original: '/café/münchen'⏎Encoded for WSGI: '/cafÃ©/mÃ¼nchen'⏎Decoded back: '/café/münchen'⏎Match: True ⏎⏎[STDERR]⏎⏎【工具调用"
+        ],
+        "trailing_nav": [
+          "faststream/kafka/subscriber/usecase.py:201:        while self.running: ... faststream/nats/subscriber/usecases/key_value_subscriber.py:147: ",
+          "1071|        self.jar.add_cookie_header(urllib_request) ... 1072| ... 1073|    def se …［已截断］ ... 【工具调用】rg({\"pattern\": \"CookieTypes\", \"path\":",
+          "1055|            self.jar = cookies ... 【工具调用】apply_patch({\"patch\": \"*** Begin Patch\\n*** Update File: /app/httpx/_models.py\\n@@ -1044,8 +10",
+          "- Empty list → empty cookies ... - Single-element list ... - Existing `dict`, `Cookies`, `CookieJar`, and `None` inputs continue to work unc",
+          "34|    client.cookies = {\"a\": \"b\"}  # type: ignore ... 35|    assert isinstance(client.cookies, Cookies) ... 36|    mycookies = list(client."
+        ],
+        "mojibake_pua": [
+          "oula-custobar-mbp in ☸ production-fi in darker-bug-repros.git/main on  flynt-not-working-in-pyproject (871e84d) [!] is 📦 v0.1.0 via 🐍 v3.12.",
+          "`m*!웴T|$#)charmcraft/application/commands/remote.pyjF<NDjF<NDSnpkQg9~r+(charmcraft/application/commands/store.pyjF<NDjF<NDT⏎$ƋY!hY⏎Size: 191",
+          "lRVtQوh&۸Yyr7B+mptk,)U:}uoΟk7t]Z\"\t&[|gHtJɦP)|d2E2.vut+o9ǾT7)Z't1Om7{U0\"<vɯlo6աOm%+9@PSϹTƥ<*'S6/MImG0n_82oO^9Nie3P}?p⏎/testbed/docs/images/Fi",
+          "/__init__.pyjіWjіWH\tT(&Yrbmapbox/services/analytics.pyjіWjіWI⏎    11|w}\tC'mapbox/services/base.pyjіWjіWJO'צ_e}g~Wmapbox/services/datasets.py",
+          "4037|            # raise Exception('{}'.format(rdmol.GetProp('name')))⏎  4038|            offmol.name = rdmol.GetProp(\"_Name\")⏎  4039|      "
+        ],
+        "short_after_clean": [
+          "【续·承接上文】⏎⏎【助手】The fix is straightforward. Here's what was changed:⏎⏎**File: `starlette/requests.py:94-97`**⏎⏎The `cookies` property on `HTTP"
+        ],
+        "legacy_tag_split_code": [
+          "custom-observable', properties=None):⏎   970|    \"\"\"Custom STIX Cyber Observable Object type decorator.⏎   971|⏎   972|    Example:⏎   973|        >>> from s",
+          "None, id_contributing_properties=None):\\n     \\\"\\\"\\\"Custom STIX Cyber Observable Object type decorator.\\n \\n     Example:\\n@@ -978,6 +978,8 @@\\n         ... ",
+          "ne, id_contributing_properties=None):⏎   970|    \"\"\"Custom STIX Cyber Observable Object type decorator.⏎   971|⏎   972|    Example:⏎   973|        >>> from s",
+          " output of [read_file]:⏎   355|            yield PatternError(\"Custom Observable Object type '%s' should start \"⏎   356|                               \"with ",
+          "tix2validator/v20/musts.py:355:            yield PatternError(\"Custom Observable Object type '%s' should start \"⏎/testbed/stix2validator/v20/musts.py:362:   "
+        ]
+      },
+      "wall_seconds": 353.5
+    }
+  }
+}

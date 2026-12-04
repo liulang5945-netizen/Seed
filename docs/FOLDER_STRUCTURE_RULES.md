@@ -46,7 +46,8 @@
 - `artifacts/`：历史本地诊断状态；唯一已跟踪报告迁至 `reports/legacy/artifacts/`。不新增入库报告，不据此删除本地文件。
 - 随时可删：`logs/` · `rag_data/` · `user_data/` · `agent_workspace/` ·
   `.seed_test_tmp/` · `_pytest_*/` · 仓库根的 `.pytest-tmp-*/`、`.pytest-final-*/` ·
-  `update_frontend/`（空的前端热替换层）
+  `update_frontend/`（空的前端热替换层）· `.workbuddy/tmp/`（助手侧一次性工作区；
+  2026-10-26 的 13.45 GB CI 镜像副本已在 2026-12-04 清空，`memory/` 不在此列也不删）
 - **不删**：`data/` —— dev 模式的运行数据根（S6），实测 **63.5 GB**，内含训练数据
 - **不删**：`security/` —— 运行凭据在内部（文件本体已被 `**/security/*` 覆盖，见 R3）
 - **谨慎**：`checkpoints/`（实测 767 MB）—— `*.pt` 按 R3 不入库，但**产品基座在此**
@@ -55,7 +56,8 @@
 - **历史兼容例外**：`output/` 与 `outputs/` 仍有本地实验状态和冻结记录中的旧路径，不能整体忽略、删除或批量改名。7份已跟踪JSON按摘要迁入 `reports/legacy/`，映射见[迁移清单](../plans/reference/PROJECT_LAYOUT_MIGRATION_20261016.json)；旧证据文本不回写。历史资产例外不授权新增混放。
 
 ### D 构建产物（ignored，随时可删）
-`build/` · `dist/`
+`build/` · `dist/` · `taiji-harness/apps/desktop/.desktop-build/`（harness 桌面端打包工作区，
+2026-12-04 清理 6.49 GB，含三份重复的 win-x64 安装包；由 harness 打包链自建，本仓不手工放置）
 
 2026-09-23（G3 通过后）旧线整体退役：`frontend/`（Vue 界面）、`desktop/`（PyQt6 壳）、
 `desktop-electron/`（Electron 壳）三个源码目录被删，随之消失的还有它们的产物目录
@@ -69,6 +71,12 @@
 `.electron-cache/`（harness 侧的 Electron 二进制） · `.zcode/`（本机插件启用配置，保留本地、不入库）· `.dsh-sbx*/`（harness 起服用的沙箱
 HOME，内含其会话日志与凭据，全为本机运行态）
 
+2026-12-04 整理批次新登记的「工具状态/构建缓存」（均已进 `scripts/clean_worktree.py`
+的 `JUNK_GLOBS`，按命名族自动命中）：`.mimosa/`（编码工具 hook 遥测与会话基线）·
+`taiji-harness/.mimosa/` · `taiji-harness/.artifacts/` · `taiji-harness/.dsh-build/` ·
+`taiji-harness/.doc-typecheck-*` · `taiji-harness/.node-next-types-*` ·
+`taiji-harness/*.tsbuildinfo` · `taiji-harness/.coverage-times.json`。
+
 **两个例外不在此列**：`.codex/`（含 git worktree 副本，删它等于销毁 worktree）、
 `.local/`（opencode/copilot 会话状态）——两者在清理工具里归入「需所有者裁定」。
 
@@ -77,7 +85,10 @@ HOME，内含其会话日志与凭据，全为本机运行态）
 
 ### 特殊（不在六类里，动前先问）
 `direct-*/`：历史实验工作区，**部分文件已被 tracked**（含 `w3-loop.pt` 检查点）——
-删除前必须逐个 `git ls-files` 确认，不能当普通草稿清。`.git/`、`.workbuddy/` 永不清理。
+删除前必须逐个 `git ls-files` 确认，不能当普通草稿清。`.git/` 永不清理。
+`.workbuddy/` 自 2026-12-04 起只保留 `memory/`（随仓库入库，砍 `/.workbuddy/` 忽略规则时
+必须在其后写 `!/.workbuddy/memory/`，否则放行被覆盖——这正是 memory 在 2026-10-09 后漏网的原因）；
+其 `tmp/` 属 C 类临时物（13.45 GB 一次性 CI 镜像副本已清空，规则见 `JUNK_GLOBS`）。
 
 ---
 
@@ -145,6 +156,12 @@ git 不跟踪空目录，所以**空目录不可能有版本价值**。运行时
 - `docs/`：治理与规范文档（`REPO_HYGIENE_RULES.md`、本文件）
 - `plans/`：活动计划随项目现状重编，维护当前职责、依赖、证据与唯一队首；冻结合同、原始结案与失败证据按各自冻结纪律保留，重复历史按 S9 蒸馏并登记精确恢复身份，不把逐轮对话持续追加到活动正文。
 - `reports/`：活跃 `N31–N38` 验收证据与报告；`_gate_*.log` 白名单随仓库走；`≤N30` 历史报告归入 `reports/archive/legacy_n1_n30/` 与 `reports/legacy/`
+  - **2026-12-04 评估（搬迁受阻，暂缓）**：`reports/` 根 8–10 月历史文件 1593 个 / 445 MB 中，
+    1409 个被 7152 处引用（`plans/reference` 309 个文件、`scripts/training` 270 个、
+    35 个 `tests/` 文件按路径读取，`reports/archive` 与 `plans/archive` 含冻结引用）；
+    整体搬迁需专门迁移轮次：先建 `reports/archive/legacy_n1_n30/by-month/<YYYY-MM>/`、
+    写迁移清单（旧路径→新路径+blob SHA）、同步改写活动引用并跑测试。孤儿 184 件仅 0.4 MB，
+    单独搬反而制造"半归档"状态，故本轮不动。**新报告仍只进 `reports/` 根（唯一入口）**。
 - `design/`：设计稿与候选方案（如 `logo-candidates/`），选定后原候选保留作决策记录
 - `taiji-harness/`：dsh fork，自成 pnpm workspace（`apps/`、`packages/`、`vendor/` 等）；
   其内部约定见该目录的 `AGENTS.md` 与 `CONTRIBUTING.md`，根仓规则不越界管它
@@ -156,16 +173,19 @@ git 不跟踪空目录，所以**空目录不可能有版本价值**。运行时
 把 2026-09-21 那次手工清理固化成可重复执行的工具：
 
 ```bash
-python scripts/clean_worktree.py --dry-run   # 默认：只列出将删项
-python scripts/clean_worktree.py --apply     # 实际删除
+python scripts/clean_worktree.py            # 默认 dry-run：只列出将删项
+python scripts/clean_worktree.py --apply    # 实际删除
 ```
 
-安全带（与本次手工清理一致）：
-1. 只删 **S2 表中标注 ignored** 的目录与其下的空目录；
-2. 豁免清单硬编码：`.m0-checkpoint-*`（名字像实验标记，保守保留）、
+安全带（与手工清理一致，逐条 fail-closed）：
+1. 只删 **S2 表中标注 ignored** 的目录、其下的空目录，以及 `JUNK_GLOBS` 显式登记项；
+2. `JUNK_GLOBS` 的每一项都先断言 `git ls-files -- <path>` 为空——**含任何被跟踪文件即拒删**；
+3. 豁免清单硬编码：`.m0-checkpoint-*`（名字像实验标记，保守保留）、
    `direct-*`（tracked，须人工逐个确认）；
-3. 每个目标先断言 `git check-ignore`，不满足即跳过；
-4. 需 `CODEBUDDY_SAFE_DELETE_ENABLED=0`（本机批删守卫会拦截，见该环境教训）。
+4. `DELETABLE_DIRS` 仍逐个断言 `git check-ignore`，不满足即跳过并报告；
+5. 全树 `__pycache__/` 单独一趟清除（纯字节码，解释器重建）；
+6. 需 `CODEBUDDY_SAFE_DELETE_ENABLED=0`（本机批删守卫会拦截，见该环境教训）；
+7. 单个目标删除失败不中断整轮，结尾列出未删项（ACL 锁死的旧沙箱文件需一次提权重跑）。
 
 ---
 
@@ -189,3 +209,29 @@ CODEBUDDY_SAFE_DELETE_ENABLED=0 python -m pytest tests/test_folder_structure_gua
 - **执行与结案**：不使用`git clean -fdx`、不重写Git历史或prune；清理和恢复分别限定路径。机器清单记录真实删除状态和逻辑字节，不重复计算早已移除的原件；权重/数据冷归档需独立验证，不据“旧”删除。
 
 本轮实际范围及恢复方法见[整理记录](../plans/reference/PROJECT_HISTORY_CONSOLIDATION_20261023.md)。旧S1/S2的默认保留规则按本节解释，独有源码/冻结证据不因此自动成为删除对象。
+
+## S10 2026-12-04 整理批次（执行记录，规则追溯用）
+
+owner 当场批准「垃圾清理 + 权限修复 + 报告目录重整」三档；实测回收约 **30.1 GB / 26 万个文件**。
+逐项清单与恢复身份见 [PROJECT_CLEANUP_20261204.md](../reports/PROJECT_CLEANUP_20261204.md)
+与机器清单 [project_cleanup_20261204.json](../plans/manifests/project_cleanup_20261204.json)。
+
+1. **垃圾清理（≈21.8 GB）**：`.workbuddy/tmp` 13.45 GB（2026-10-26 十二份 CI 镜像副本）、
+   `taiji-harness/apps/desktop/.desktop-build` 6.49 GB、`.mimosa` + harness `.mimosa` 442 MB、
+   `output/` 零引用产物 ≈1.0 GB（`ci_verify` 195 MB 与 `a_pixel_*`/`s2_*`/`a_gate_*` 等探针落点）、
+   `outputs/project-audit-20260914`、`artifacts/` 零引用探针、239 个 `__pycache__/` 112 MB。
+2. **权限修复（21 个目录）**：`output/pytest_n118_*`×3、`pytest_n120_*`×2、
+   `reports/taiji_n1_plan175_v3_review_20261026` 及 `.seed_test_tmp/` 下 15 个测试残骸目录，
+   均被旧沙箱以「阻止继承」的 DACL 锁死，导致 9 个已跟踪证据在 git 里被误判为已删除。
+   修复方式：备份原 SDDL 到 `.acl-recovery/inherit-repair-20261204/`，再逐目录恢复继承；文件内容与所有者未动。
+   `.seed_test_tmp` 下 16 个测试残留（2.19 GB，仅 `.pt`/`.json`，无源码 overlay）已清空，父目录保留。
+3. **过期实验权重（6.11 GB）**：`output/` 两个 2026-11-05/06 checkpoint 目录（4.73 GB）、
+   `reports/` 内 394 个未入库 `.pt`（1.22 GB）、`outputs/` 三份退役 `foundation-seed`。
+   全部 `git ls-files` 为空；相关报告与冻结读数未动。
+4. **报告与工具归位**：`output/` 根 3 个评测脚本 + 4 个训练 notebook 迁入 `scripts/training/`
+   （notebook 单独入 `scripts/training/colab/`）；`reports/` 根 30 份未入库证据入库
+   （14 份已被台账引用、16 份 N43 语料机器报告），16 份一次性探针/样本转储删除。
+   历史报告整体归档见 S8 的搬迁受阻说明，**本轮未搬**。
+5. **未动项（owner 未批或超出本轮）**：`.fork-sync/`、`.local/`、`.dsh-sbx/`（外部工具落点）；
+   `scripts/training/` 中 564 个 N≤30 旧脚本与 `scripts/archive/legacy_n1_n30/` 中 27 个 N31/N32 脚本的
+   台账倒挂；`plans/` 四份巨型只追加日志切卷；`taiji-harness/.agents/` 3559 个跟踪文件。

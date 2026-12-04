@@ -1,0 +1,49 @@
+{
+  "schema": "taiji-curriculum-seed-v1",
+  "created_utc": "2026-12-03T08:19:58Z",
+  "out": "data\\curriculum_v0",
+  "params": {
+    "count_per_cell": 3000,
+    "grades": [],
+    "subjects": [],
+    "seed": 20261203
+  },
+  "stats": {
+    "records": 17028,
+    "bytes": 1335156,
+    "math": 16620,
+    "K": 155,
+    "G1": 3005,
+    "G3": 4007,
+    "G5": 4881,
+    "G7": 4900,
+    "english": 168,
+    "science": 240,
+    "G10": 80
+  },
+  "per_cell": {
+    "K:math_arith": 155,
+    "G1:math_arith": 2701,
+    "G3:math_arith": 2916,
+    "G5:math_arith": 2989,
+    "G7:math_arith": 3000,
+    "G3:math_fraction": 72,
+    "G5:math_fraction": 72,
+    "G1:math_word": 304,
+    "G3:math_word": 304,
+    "G5:math_word": 1038,
+    "G7:math_word": 1112,
+    "G3:math_geometry": 667,
+    "G5:math_geometry": 642,
+    "G7:math_geometry": 648,
+    "G3:en_tense": 48,
+    "G5:en_tense": 48,
+    "G7:en_tense": 48,
+    "G5:en_irregular": 12,
+    "G7:en_irregular": 12,
+    "G5:science_units": 80,
+    "G7:science_units": 80,
+    "G10:science_units": 80
+  },
+  "all_verified": true
+}

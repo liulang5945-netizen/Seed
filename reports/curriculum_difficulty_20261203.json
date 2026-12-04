@@ -1,0 +1,18 @@
+{
+  "schema": "taiji-curriculum-difficulty-v1",
+  "created_utc": "2026-12-03T10:20:17Z",
+  "top_n_common_chars": 3500,
+  "min_common_ratio": 0.94,
+  "stats": {
+    "ref_records": 120000,
+    "ref_distinct_chars": 19056,
+    "kept": 1407,
+    "grade:G3": 476,
+    "grade:G5": 240,
+    "grade:G1": 471,
+    "grade:K": 215,
+    "kept_non_zh": 23,
+    "drop_rare": 13,
+    "grade:G7": 5
+  }
+}

@@ -6,7 +6,10 @@
 1. 只删「C 运行时产物 / D 构建产物 / E 工具缓存 / F 实验草稿」四类（见规范 S1/S2）；
 2. 豁免清单硬编码：.m0-checkpoint-*（保守保留）、direct-*（tracked，须人工逐个确认）；
 3. 每个目标先断言 `git check-ignore`，不满足即跳过并报告；
-4. 本机批量删除大目录可能很慢（间歇性 I/O），属正常，勿中途中断。
+4. **2026-12-04 追加**：`JUNK_GLOBS` 登记的一次性实验副本 / 构建产物 / 工具状态，
+   逐条再断言 `git ls-files -- <path>` 为空（被跟踪即拒删），显式清单展开、不做全树扫描；
+5. 全树 `__pycache__/` 单独一趟清除（纯字节码缓存，解释器重建）；
+6. 本机批量删除大目录可能很慢（间歇性 I/O），属正常，勿中途中断。
 """
 
 from __future__ import annotations
@@ -81,6 +84,38 @@ OWNER_DECISION = [
 ]
 PRESERVE_EMPTY_ROOTS = frozenset(OWNER_DECISION) | {"output", "outputs", "artifacts"}
 
+# 2026-12-04 整理批次（owner 认可 A 档「垃圾清理」）：一次性实验副本、构建产物与工具状态。
+# 这些路径仍属 S2 的 C/D/E/F 类，只是此前没有逐个登记，于是 2026-10-26 的一次性 CI 镜像副本
+# 累计到 13.4 GB / 17.9 万文件。登记进本清单后，下一次同类残留按**命名族**自动命中（R1）。
+# 三条硬断言（不满足即拒删）：
+#   1. `git ls-files -- <path>` 必须为空 —— 绝不删任何被跟踪文件/目录；
+#   2. 不得落在 SKIP_FOREVER / EXEMPT / HUMAN_ONLY_PREFIXES 里；
+#   3. 只删本清单显式展开出的路径，不做全树扫描（fail-closed）。
+JUNK_GLOBS = (
+    ".workbuddy/tmp",  # 2026-10-26 一次性 CI 镜像副本（cimirror-*）与 CRLF 探针
+    ".mimosa",  # Mimosa 工具的 hook 遥测与会话基线（可再生成）
+    "output/ci_verify",  # .gitignore:200 明示运行产物
+    "output/a_pixel_*",  # A-pixel 并行/分段/生长探针落点，零读数引用
+    "output/a_parent_package_*",
+    "output/a_readout_repair_*",
+    "output/a_gate_*",
+    "output/s2_*",
+    "output/taiji_selection_routing_18_1_smoke",
+    "output/taiji_selection_routing_17_2r_price",
+    "outputs/project-audit-20260914",  # 零引用旧审计快照
+    "artifacts/diag_ckpt",  # 零引用诊断探针
+    "artifacts/verify",  # 已迁 reports/legacy 的空壳
+    "tests/.anchor_reference_*.pt",  # pytest 运行残渣
+    "taiji-harness/apps/desktop/.desktop-build",  # 6.5 GB 打包产物，含 3 份重复安装包
+    "taiji-harness/.mimosa",
+    "taiji-harness/.artifacts",
+    "taiji-harness/.dsh-build",
+    "taiji-harness/.doc-typecheck-*",
+    "taiji-harness/.node-next-types-*",
+    "taiji-harness/*.tsbuildinfo",
+    "taiji-harness/.coverage-times.json",
+)
+
 
 def git_ignored(rel: str) -> bool:
     return (
@@ -106,6 +141,56 @@ def exempt(rel: str) -> bool:
     if normalized in {e.replace("\\", "/") for e in EXEMPT}:
         return True
     return bool(normalized.startswith(HUMAN_ONLY_PREFIXES))
+
+
+def tracked_under(rel: str) -> int:
+    """该路径下被 git 跟踪的文件数；>0 即拒删（合并进清理清单前的最后一道闩）。"""
+    out = subprocess.run(
+        ["git", "ls-files", "--", rel], cwd=ROOT, capture_output=True, text=True
+    ).stdout
+    return len([line for line in out.splitlines() if line.strip()])
+
+
+def plan_junk() -> list[tuple[str, int, float, str]]:
+    """展开 JUNK_GLOBS，逐条过跟踪断言与豁免清单。显式清单 ⇒ 不做全树扫描。"""
+    import glob as globmod
+
+    rows: list[tuple[str, int, float, str]] = []
+    seen: set[str] = set()
+    for pattern in JUNK_GLOBS:
+        for full in sorted(globmod.glob(os.path.join(ROOT, pattern))):
+            rel = os.path.relpath(full, ROOT).replace("\\", "/")
+            if rel in seen:
+                continue
+            seen.add(rel)
+            if exempt(rel):
+                rows.append((rel, 0, 0.0, "豁免，跳过"))
+                continue
+            if tracked_under(rel):
+                rows.append((rel, 0, 0.0, "含被跟踪文件，跳过"))
+                continue
+            if os.path.isdir(full):
+                n, mb = tree_count(full)
+            else:
+                n, mb = 1, os.path.getsize(full) / 1e6
+            rows.append((rel, n, mb, "删除"))
+    return rows
+
+
+def plan_pycache() -> list[tuple[str, int, float]]:
+    """全树 `__pycache__/`：纯字节码缓存，git 不跟踪、删后由解释器重建。"""
+    hits: list[tuple[str, int, float]] = []
+    for dirpath, dirnames, _files in os.walk(ROOT, topdown=True):
+        dirnames[:] = [d for d in dirnames if d not in SKIP_FOREVER]
+        if os.path.basename(dirpath) != "__pycache__":
+            continue
+        rel = os.path.relpath(dirpath, ROOT).replace("\\", "/")
+        if tracked_under(rel):
+            continue
+        n, mb = tree_count(dirpath)
+        hits.append((rel + "/", n, mb))
+        dirnames[:] = []
+    return hits
 
 
 def plan_dirs() -> list[tuple[str, int, float, str]]:
@@ -192,11 +277,23 @@ def main() -> None:
     print(f"=== 工作区清理（{mode}）===\n")
 
     total_files = 0
-    for rel, n, mb, verdict in plan_dirs():
-        mark = "x" if verdict == "删除" else " "
-        print(f"  [{mark}] {rel:52s} {n:6d} files {mb:9.1f} MB  {verdict}")
-        if verdict == "删除":
-            total_files += n
+    total_mb = 0.0
+
+    def show(rows: list[tuple[str, int, float, str]]) -> None:
+        nonlocal total_files, total_mb
+        for rel, n, mb, verdict in rows:
+            mark = "x" if verdict == "删除" else " "
+            print(f"  [{mark}] {rel:52s} {n:6d} files {mb:9.1f} MB  {verdict}")
+            if verdict == "删除":
+                total_files += n
+                total_mb += mb
+
+    show(plan_dirs())
+    show(plan_junk())
+    for rel, n, mb in plan_pycache():
+        print(f"  [x] {rel:52s} {n:6d} files {mb:9.1f} MB  删除")
+        total_files += n
+        total_mb += mb
 
     empties = plan_empty_dirs(args.apply)
     print(f"  [x] <空目录>                          {len(empties):6d} 个            删除")
@@ -208,7 +305,7 @@ def main() -> None:
             continue
         print(f"  {rel:26s} 保留（不递归统计）")
 
-    print(f"\n合计将删文件（不含空目录）: {total_files}")
+    print(f"\n合计将删文件（不含空目录）: {total_files}，约 {total_mb / 1000:.2f} GB")
     if not args.apply:
         print("\ndry-run 结束。确认无误后加 --apply 执行。")
         return
@@ -216,12 +313,34 @@ def main() -> None:
     import shutil  # noqa: F401  （remove_dir 内使用）
 
     done = 0
-    for rel, _n, _mb, verdict in plan_dirs():
-        if verdict != "删除":
-            continue
-        if remove_dir(rel):
+    failed: list[str] = []
+
+    def try_remove(rel: str) -> None:
+        """删一个目标；单个目标失败不中断整轮（ACL 锁死的子树留待提权后重跑）。"""
+        nonlocal done
+        full = os.path.join(ROOT, rel)
+        try:
+            if os.path.isdir(full):
+                removed = remove_dir(rel)
+            else:
+                os.remove(full)
+                removed = not os.path.exists(full)
+        except OSError as exc:
+            failed.append(f"{rel}: {exc}")
+            print(f"  失败: {rel}  ({exc})", flush=True)
+            return
+        if removed:
             done += 1
             print(f"  已删: {rel}", flush=True)
+
+    for rel, _n, _mb, verdict in plan_dirs():
+        if verdict == "删除":
+            try_remove(rel)
+    for rel, _n, _mb, verdict in plan_junk():
+        if verdict == "删除":
+            try_remove(rel)
+    for rel, _n, _mb in plan_pycache():
+        try_remove(rel)
 
     removed_empty = 0
     for rel in empties:
@@ -231,7 +350,12 @@ def main() -> None:
             removed_empty += 1
         except OSError:
             pass
-    print(f"\n完成：删除目录 {done} 个、空目录 {removed_empty} 个。", flush=True)
+    print(
+        f"\n完成：删除目录 {done} 个、空目录 {removed_empty} 个、失败 {len(failed)} 个。",
+        flush=True,
+    )
+    for line in failed:
+        print(f"  未删: {line}", flush=True)
 
 
 if __name__ == "__main__":

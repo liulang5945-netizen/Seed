@@ -1,0 +1,32 @@
+{
+  "schema": "taiji-corpus-repair-v1",
+  "created_utc": "2026-12-02T16:15:05Z",
+  "corpus": "en",
+  "input": "data/clean_ultrafineweb/en_dedup",
+  "output": "data/clean_ultrafineweb/en_v2",
+  "params": {
+    "min_chars": 300,
+    "limit": 0,
+    "split": "digest%1000 >= 980 -> val"
+  },
+  "stats": {
+    "records_in": 3577471,
+    "kept_train": 3495433,
+    "bytes_out": 10690644573,
+    "dropped_furniture_lines": 209081,
+    "kept_val": 71878,
+    "dropped_dup_lines": 10985,
+    "drop_long_run": 3572,
+    "drop_latin1_unrepairable": 6381,
+    "latin1_repaired": 841,
+    "edge_furniture_stripped": 833,
+    "trailing_block_trimmed": 32,
+    "drop_dup_after_repair": 200,
+    "drop_mojibake_survived": 1,
+    "drop_cjk_in_en": 1,
+    "drop_too_short_after_repair": 5
+  },
+  "kept_rate": 99.72,
+  "mojibake_repaired": 841,
+  "wall_seconds": 3193.1
+}

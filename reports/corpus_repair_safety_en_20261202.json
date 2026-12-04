@@ -1,0 +1,35 @@
+{
+  "schema": "taiji-corpus-repair-safety-v1",
+  "created_utc": "2026-12-02T16:08:26Z",
+  "corpus": "en",
+  "mode": "sample 20000",
+  "records": 20000,
+  "chars": {
+    "in": 60100568,
+    "out": 60042373,
+    "dropped": 51024
+  },
+  "kept_ratio": 99.9,
+  "lines": {
+    "exact": 324077,
+    "trimmed": 8,
+    "dropped": 1218,
+    "damaged": 0
+  },
+  "length_delta_per_record": {
+    "p10": 0,
+    "p50": 0,
+    "p90": 0
+  },
+  "drop_breakdown": {
+    "furniture": 1160,
+    "duplicate": 58,
+    "tail_trim": 0,
+    "UNEXPLAINED": 0
+  },
+  "verdict": "PASS",
+  "damaged_samples": [],
+  "drift_diagnostics": [],
+  "longest_dropped_lines": [],
+  "wall_seconds": 10.8
+}
