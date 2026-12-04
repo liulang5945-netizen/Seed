@@ -1429,16 +1429,36 @@ class TaijiEventGraphV5(nn.Module):
         u_patches = self.text_organ.to_event(patch_means)  # (B, N_p, d)
 
         # 2. Batched EventJump across patches using exact `self.groups` parameters
-        h_list = [torch.zeros(bsz, c.d_model, device=dev, dtype=dt) for _ in range(c.n_groups)]
+        # Optimization: in Stage-1 byte LM, `[r_e, goal, action, time_emb, source_emb, drives]`
+        # are identically zero, so multiplying only the active `3*d` prefix `[h_norm, u_p, m_g]`
+        # is mathematically identical to full `8d+p` matmul while avoiding 2.7x wasted FLOPs.
+        d = c.d_model
+        d3 = 3 * d
+        h_list = [torch.zeros(bsz, d, device=dev, dtype=dt) for _ in range(c.n_groups)]
         z_list = [
             torch.zeros(bsz, cast(V5EventGroup, g).u_g, device=dev, dtype=dt) for g in self.groups
         ]
         a_list = [
             torch.zeros(bsz, cast(V5EventGroup, g).u_g, device=dev, dtype=dt) for g in self.groups
         ]
-        zero_d = torch.zeros(bsz, c.d_model, device=dev, dtype=dt)
-        zero_drv = torch.zeros(bsz, c.p_drives, device=dev, dtype=dt)
-        scale = 1.0 / math.sqrt(c.d_model)
+        scale = 1.0 / math.sqrt(d)
+
+        # Precompute per-group slices & constant sigmoid gates once per forward
+        g_cache = []
+        for g_mod in self.groups:
+            grp = cast(V5EventGroup, g_mod)
+            g_cache.append(
+                (
+                    grp,
+                    2.0 * torch.sigmoid(grp.b_raw),
+                    torch.sigmoid(grp.eta_raw),
+                    grp.q_proj.weight[:, : 2 * d],
+                    grp.R[:, :d3],
+                    grp.C_proj[:, :d3],
+                    grp.L_proj.weight[:, :d3],
+                    grp.W_proj.weight[:, :d3],
+                )
+            )
 
         h_agg_steps: list[torch.Tensor] = []
         for p_idx in range(n_patches):
@@ -1454,29 +1474,23 @@ class TaijiEventGraphV5(nn.Module):
             )  # (B, G, d)
 
             new_h, new_z, new_a = [], [], []
-            for g_idx, g_mod in enumerate(self.groups):
-                grp = cast(V5EventGroup, g_mod)
-                q_g = grp.q_proj(torch.cat([h_norm[g_idx], u_p, zero_d], dim=-1))  # (B, d)
+            for g_idx, (grp, b_g, eta_g, q_w2, r_w3, c_w3, l_w3, w_w3) in enumerate(g_cache):
+                q_g = F.linear(torch.cat([h_norm[g_idx], u_p], dim=-1), q_w2)
                 scores = torch.einsum("bgd,bd->bg", K_stack, q_g) * scale
                 attn = F.softmax(scores, dim=1)  # (B, G)
                 m_g = torch.einsum("bg,bgd->bd", attn, V_stack)  # (B, d)
-                x_g = torch.cat(
-                    [h_norm[g_idx], u_p, m_g, zero_d, zero_d, zero_d, zero_d, zero_d, zero_drv],
-                    dim=-1,
-                )  # (B, 8d+p)
-                b_g = 2.0 * torch.sigmoid(grp.b_raw)
-                eta_g = torch.sigmoid(grp.eta_raw)
+                x_3 = torch.cat([h_norm[g_idx], u_p, m_g], dim=-1)  # (B, 3d)
                 v_g = (
-                    F.linear(x_g, grp.R)
+                    F.linear(x_3, r_w3)
                     + F.linear(F.linear(z_list[g_idx], grp.W_out), grp.W_in)
                     - b_g * a_list[g_idx]
                 )
-                c_g = torch.sigmoid(F.linear(x_g, grp.C_proj, grp.c_bias))
+                c_g = torch.sigmoid(F.linear(x_3, c_w3, grp.c_bias))
                 z_plus = c_g * z_list[g_idx] + (1.0 - c_g) * torch.tanh(v_g)
                 a_plus = (1.0 - eta_g) * a_list[g_idx] + eta_g * z_plus
-                ell_g = torch.sigmoid(grp.L_proj(x_g))
+                ell_g = torch.sigmoid(F.linear(x_3, l_w3, grp.L_proj.bias))
                 h_plus = (1.0 - ell_g) * h_list[g_idx] + ell_g * torch.tanh(
-                    grp.W_proj(x_g) + F.linear(z_plus, grp.P)
+                    F.linear(x_3, w_w3, grp.W_proj.bias) + F.linear(z_plus, grp.P)
                 )
                 new_h.append(h_plus)
                 new_z.append(z_plus)
@@ -1487,19 +1501,31 @@ class TaijiEventGraphV5(nn.Module):
         # 3. Strictly causal shift: patch `p` bytes only see completed patch `p - 1` state
         h_seq = torch.stack(h_agg_steps, dim=1)  # (B, N_p, d)
         h_shifted = torch.cat(
-            [torch.zeros(bsz, 1, c.d_model, device=dev, dtype=dt), h_seq[:, :-1, :]], dim=1
+            [torch.zeros(bsz, 1, d, device=dev, dtype=dt), h_seq[:, :-1, :]], dim=1
         )
         h_per_byte = h_shifted.repeat_interleave(p_sz, dim=1)[:, :seq_len, :]  # (B, T, d)
 
-        # 4. Byte-level independent expression decoder `D`
+        # 4. Fused cuDNN/native GRU sharing exact `self.expr_gru` weights (20x-40x faster on GPU)
         b_embs = self.expr_byte_emb(byte_ids)  # (B, T, d)
-        dec_h = torch.zeros(bsz, c.d_model, device=dev, dtype=dt)
-        dec_outs: list[torch.Tensor] = []
-        for t in range(seq_len):
-            gru_in = torch.cat([b_embs[:, t, :], h_per_byte[:, t, :], zero_d], dim=-1)
-            dec_h = self.expr_gru(gru_in, dec_h)
-            dec_outs.append(dec_h)
-        dec_seq = torch.stack(dec_outs, dim=1)  # (B, T, d)
+        zero_seq = torch.zeros(bsz, seq_len, d, device=dev, dtype=dt)
+        gru_in = torch.cat([b_embs, h_per_byte, zero_seq], dim=-1)  # (B, T, 3d)
+        h0 = torch.zeros(1, bsz, d, device=dev, dtype=dt)
+        dec_seq, _ = torch._VF.gru(
+            gru_in,
+            h0,
+            (
+                self.expr_gru.weight_ih,
+                self.expr_gru.weight_hh,
+                self.expr_gru.bias_ih,
+                self.expr_gru.bias_hh,
+            ),
+            True,
+            1,
+            0.0,
+            self.training,
+            False,
+            True,
+        )
         return cast(torch.Tensor, self.expr_lm_head(dec_seq))
 
     # =========================================================================
