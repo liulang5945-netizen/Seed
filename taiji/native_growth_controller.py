@@ -78,6 +78,7 @@ class NativeGrowthPolicy:
     recycle_include_base_units: bool = True
     recycle_weak_ratio: float = 0.0
     recycle_pool_quantile: float = 0.0
+    recycle_max_retention_drop: float | None = None
     min_units_per_group: int = 64
     max_recycle_per_group: int = 16
     normalize_group_credit_by_ell: bool = False
@@ -820,27 +821,33 @@ class NativeGrowthController:
             _try_shadow(committed_map)
         )
 
+        eff_recycle_max_drop = float(
+            self.policy.max_retention_drop
+            if self.policy.recycle_max_retention_drop is None
+            else self.policy.recycle_max_retention_drop
+        )
+
         # Per-group & half-batch harm isolation when combined pruning triggers retention breach.
         if (
             all_finite
-            and retention_drop > self.policy.max_retention_drop
+            and retention_drop > eff_recycle_max_drop
             and (len(committed_map) > 1 or any(len(v) > 1 for v in committed_map.values()))
         ):
             safe_scores: list[tuple[float, int, list[int]]] = []
             for gi, idxs in committed_map.items():
                 _, _, tot_g, fin_g, _, rd_g, ng_g = _try_shadow({gi: idxs})
-                if fin_g and tot_g > 0 and rd_g <= self.policy.max_retention_drop:
+                if fin_g and tot_g > 0 and rd_g <= eff_recycle_max_drop:
                     safe_scores.append((ng_g, gi, idxs))
                 elif len(idxs) > 1:
                     half = idxs[: max(1, len(idxs) // 2)]
                     _, _, tot_h, fin_h, _, rd_h, ng_h = _try_shadow({gi: half})
-                    if fin_h and tot_h > 0 and rd_h <= self.policy.max_retention_drop:
+                    if fin_h and tot_h > 0 and rd_h <= eff_recycle_max_drop:
                         safe_scores.append((ng_h, gi, half))
             if safe_scores:
                 safe_scores.sort(key=lambda item: item[0], reverse=True)
                 iso_map = {gi: idxs for _, gi, idxs in safe_scores}
                 sh_i, evs_i, tot_i, fin_i, oa_i, rd_i, ng_i = _try_shadow(iso_map)
-                if fin_i and tot_i > 0 and rd_i <= self.policy.max_retention_drop:
+                if fin_i and tot_i > 0 and rd_i <= eff_recycle_max_drop:
                     committed_map = iso_map
                     (
                         shadow,
@@ -876,10 +883,8 @@ class NativeGrowthController:
             reject_reason = "non_finite_parameters"
         elif total_recycled <= 0:
             reject_reason = "no_units_recycled"
-        elif retention_drop > self.policy.max_retention_drop:
-            reject_reason = (
-                f"retention_breach:{retention_drop:.4f}>{self.policy.max_retention_drop:.4f}"
-            )
+        elif retention_drop > eff_recycle_max_drop:
+            reject_reason = f"retention_breach:{retention_drop:.4f}>{eff_recycle_max_drop:.4f}"
         else:
             accepted = True
 
@@ -899,6 +904,7 @@ class NativeGrowthController:
             "scoring_mode": "utility_norm_x_activity" if activities is not None else "weight_norm",
             "net_gain": net_gain,
             "retention_drop": retention_drop,
+            "recycle_max_retention_drop": eff_recycle_max_drop,
             "before_params": before_params,
             "after_params": after_params,
             "recycle_events": recycle_events,

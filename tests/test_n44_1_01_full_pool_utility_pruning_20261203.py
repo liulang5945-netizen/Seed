@@ -295,3 +295,53 @@ def test_fast_reflex_head_unified_base_and_habit_plasticity(tmp_path: Path) -> N
     assert rt_rec.fast_reflex_head.n_habit_units == expected_h
     assert rt_rec.fast_reflex_head.retired_base_unit_ids == expected_ret_b
     assert rt_rec.evaluate_reflex(nov_p[4], advance_clock=False).action_kind == expected_dec
+
+
+def test_recycle_no_forced_quota_and_strict_retention_gate() -> None:
+    """When pool_quantile=0, healthy units are not pruned; harmful pruning is rejected by recycle_max_retention_drop."""
+    torch.manual_seed(4415)
+    model = TaijiNativeCognitiveBackbone(NATIVE_PRESETS["native_byte_tiny"])
+    model.mark_all_mature_()
+    # Make all units uniformly healthy (no dead or <15% median outliers).
+    with torch.no_grad():
+        for g_m in model.groups:
+            grp = cast(StatefulNeuralGroup, g_m)
+            grp.unit_p.fill_(0.1)
+            grp.unit_w_out.fill_(0.1)
+
+    ctrl_no_quota = NativeGrowthController(
+        NativeGrowthPolicy(
+            recycle_include_base_units=True,
+            recycle_weak_ratio=0.15,
+            recycle_pool_quantile=0.0,
+            recycle_max_retention_drop=0.0002,
+            max_retention_drop=0.02,
+            min_units_per_group=48,
+            max_recycle_per_group=8,
+        )
+    )
+    out_m, rec = ctrl_no_quota.run_shadow_recycle_cycle(
+        model,
+        eval_old_fn=lambda _m: 1.0,
+        probe_inputs=None,
+    )
+    assert rec["accepted"] is False
+    assert rec["action"] == "no_recycle"
+    assert out_m.count_parameters() == model.count_parameters()
+
+    # Now inject 1 genuinely weak unit, but simulate a 0.001 retention drop (> 0.0002 strict gate, < 0.02 growth gate).
+    g0 = cast(StatefulNeuralGroup, model.groups[0])
+    with torch.no_grad():
+        g0.unit_p[:, 0].fill_(0.005)
+        g0.unit_w_out[:, 0].fill_(0.005)
+    orig_n0 = g0.n_units
+    out_m2, rec2 = ctrl_no_quota.run_shadow_recycle_cycle(
+        model,
+        eval_old_fn=lambda m: (
+            0.999 if cast(StatefulNeuralGroup, m.groups[0]).n_units != orig_n0 else 1.0
+        ),
+        probe_inputs=None,
+    )
+    assert rec2["accepted"] is False
+    assert str(rec2["reject_reason"]).startswith("retention_breach:")
+    assert out_m2.count_parameters() == model.count_parameters()
