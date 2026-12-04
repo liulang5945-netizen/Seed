@@ -100,6 +100,16 @@ class V5GraphConfig:
 
 V5_PRESETS: dict[str, V5GraphConfig] = {
     "v5_ref_small": V5GraphConfig(),
+    "v5_base": V5GraphConfig(
+        n_groups=4,
+        d_model=256,
+        u_per_group=160,
+        rec_rank=32,
+        n_evidence_heads=3,
+        mem_k=48,
+        mem_v=48,
+        deltas=(0.0, 0.05, 0.5),
+    ),
     "v5_mid": V5GraphConfig(
         n_groups=4,
         d_model=384,
@@ -1162,6 +1172,107 @@ class TaijiEventGraphV5(nn.Module):
         )
         return logits, next_expr
 
+    def forward_stage1_byte_lm(self, byte_ids: torch.Tensor) -> torch.Tensor:
+        """Strictly causal batched Stage-1 byte LM forward: `(B, T) -> (B, T, vocab_size)`.
+
+        Uses the exact `text_organ`, `groups` (`EventJump`), and independent expression
+        decoder `D` (`expr_byte_emb`, `expr_gru`, `expr_lm_head`). `logits[:, t]` depends
+        strictly on `byte_ids[:, :t+1]` (shifted patch context `p - 1` prevents intra-patch
+        future leakage).
+        """
+        if byte_ids.ndim != 2:
+            raise ValueError(f"Expected 2D byte_ids (B, T), got {tuple(byte_ids.shape)}")
+        bsz, seq_len = byte_ids.shape
+        dev = byte_ids.device
+        dt = self.lambdas.dtype
+        c = self.cfg
+        p_sz = c.patch_size
+
+        # 1. Strictly causal UTF-8 text organ encoding
+        emb = self.text_organ.byte_emb(byte_ids)  # (B, T, E)
+        flat = emb.transpose(1, 2)  # (B, E, T)
+        conv_feat = F.silu(self.text_organ.conv1(F.pad(flat, (2, 0)))).transpose(1, 2)  # (B, T, E)
+
+        n_patches = (seq_len + p_sz - 1) // p_sz
+        pad_len = n_patches * p_sz - seq_len
+        conv_padded = F.pad(conv_feat, (0, 0, 0, pad_len)) if pad_len > 0 else conv_feat
+        patch_means = conv_padded.reshape(bsz, n_patches, p_sz, c.byte_emb_dim).mean(dim=2)
+        u_patches = self.text_organ.to_event(patch_means)  # (B, N_p, d)
+
+        # 2. Batched EventJump across patches using exact `self.groups` parameters
+        h_list = [torch.zeros(bsz, c.d_model, device=dev, dtype=dt) for _ in range(c.n_groups)]
+        z_list = [
+            torch.zeros(bsz, cast(V5EventGroup, g).u_g, device=dev, dtype=dt) for g in self.groups
+        ]
+        a_list = [
+            torch.zeros(bsz, cast(V5EventGroup, g).u_g, device=dev, dtype=dt) for g in self.groups
+        ]
+        zero_d = torch.zeros(bsz, c.d_model, device=dev, dtype=dt)
+        zero_drv = torch.zeros(bsz, c.p_drives, device=dev, dtype=dt)
+        scale = 1.0 / math.sqrt(c.d_model)
+
+        h_agg_steps: list[torch.Tensor] = []
+        for p_idx in range(n_patches):
+            u_p = u_patches[:, p_idx, :]  # (B, d)
+            h_norm = [scale_floor_norm(hg) for hg in h_list]
+            K_stack = torch.stack(
+                [cast(V5EventGroup, self.groups[j]).k_proj(h_norm[j]) for j in range(c.n_groups)],
+                dim=1,
+            )  # (B, G, d)
+            V_stack = torch.stack(
+                [cast(V5EventGroup, self.groups[j]).v_proj(h_norm[j]) for j in range(c.n_groups)],
+                dim=1,
+            )  # (B, G, d)
+
+            new_h, new_z, new_a = [], [], []
+            for g_idx, g_mod in enumerate(self.groups):
+                grp = cast(V5EventGroup, g_mod)
+                q_g = grp.q_proj(torch.cat([h_norm[g_idx], u_p, zero_d], dim=-1))  # (B, d)
+                scores = torch.einsum("bgd,bd->bg", K_stack, q_g) * scale
+                attn = F.softmax(scores, dim=1)  # (B, G)
+                m_g = torch.einsum("bg,bgd->bd", attn, V_stack)  # (B, d)
+                x_g = torch.cat(
+                    [h_norm[g_idx], u_p, m_g, zero_d, zero_d, zero_d, zero_d, zero_d, zero_drv],
+                    dim=-1,
+                )  # (B, 8d+p)
+                b_g = 2.0 * torch.sigmoid(grp.b_raw)
+                eta_g = torch.sigmoid(grp.eta_raw)
+                v_g = (
+                    F.linear(x_g, grp.R)
+                    + F.linear(F.linear(z_list[g_idx], grp.W_out), grp.W_in)
+                    - b_g * a_list[g_idx]
+                )
+                c_g = torch.sigmoid(F.linear(x_g, grp.C_proj, grp.c_bias))
+                z_plus = c_g * z_list[g_idx] + (1.0 - c_g) * torch.tanh(v_g)
+                a_plus = (1.0 - eta_g) * a_list[g_idx] + eta_g * z_plus
+                ell_g = torch.sigmoid(grp.L_proj(x_g))
+                h_plus = (1.0 - ell_g) * h_list[g_idx] + ell_g * torch.tanh(
+                    grp.W_proj(x_g) + F.linear(z_plus, grp.P)
+                )
+                new_h.append(h_plus)
+                new_z.append(z_plus)
+                new_a.append(a_plus)
+            h_list, z_list, a_list = new_h, new_z, new_a
+            h_agg_steps.append(torch.stack(h_list, dim=1).mean(dim=1))
+
+        # 3. Strictly causal shift: patch `p` bytes only see completed patch `p - 1` state
+        h_seq = torch.stack(h_agg_steps, dim=1)  # (B, N_p, d)
+        h_shifted = torch.cat(
+            [torch.zeros(bsz, 1, c.d_model, device=dev, dtype=dt), h_seq[:, :-1, :]], dim=1
+        )
+        h_per_byte = h_shifted.repeat_interleave(p_sz, dim=1)[:, :seq_len, :]  # (B, T, d)
+
+        # 4. Byte-level independent expression decoder `D`
+        b_embs = self.expr_byte_emb(byte_ids)  # (B, T, d)
+        dec_h = torch.zeros(bsz, c.d_model, device=dev, dtype=dt)
+        dec_outs: list[torch.Tensor] = []
+        for t in range(seq_len):
+            gru_in = torch.cat([b_embs[:, t, :], h_per_byte[:, t, :], zero_d], dim=-1)
+            dec_h = self.expr_gru(gru_in, dec_h)
+            dec_outs.append(dec_h)
+        dec_seq = torch.stack(dec_outs, dim=1)  # (B, T, d)
+        return cast(torch.Tensor, self.expr_lm_head(dec_seq))
+
     # =========================================================================
     # Growth & State Alignment (§41.11)
     # =========================================================================
@@ -1335,8 +1446,11 @@ def compute_stage1_annealed_byte_distill_loss(
         zero = torch.zeros_like(ce)
         return {"loss": ce, "ce_loss": ce, "kl_loss": zero}
     t = float(max(temperature, 1e-3))
-    log_p_v5 = F.log_softmax(v5_logits.float() / t, dim=-1)
-    p_v4 = F.softmax(v4_teacher_logits.detach().float() / t, dim=-1)
+    v_common = min(int(v5_logits.shape[-1]), int(v4_teacher_logits.shape[-1]))
+    s_flat = v5_logits[..., :v_common].reshape(-1, v_common).float()
+    t_flat = v4_teacher_logits[..., :v_common].detach().reshape(-1, v_common).float()
+    log_p_v5 = F.log_softmax(s_flat / t, dim=-1)
+    p_v4 = F.softmax(t_flat / t, dim=-1)
     kl = F.kl_div(log_p_v5, p_v4, reduction="batchmean") * (t * t)
     a = float(min(max(alpha, 0.0), 1.0))
     total = (1.0 - a) * ce + a * kl.to(dtype=ce.dtype)

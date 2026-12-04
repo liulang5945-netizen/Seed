@@ -361,3 +361,23 @@ def test_v5_09_stage1_annealed_v4_distill_and_live_organ_warmstart() -> None:
         ws = m_mid.text_organ.warmstart_from_v4_state_dict_(sd)
         if "encoder.byte_emb.weight" in sd:
             assert ws["copied_count"] >= 1
+
+
+def test_v5_10_stage1_batched_lm_causality() -> None:
+    """Strictly verify `forward_stage1_byte_lm` has zero future-byte leakage at every position."""
+    torch.manual_seed(4110)
+    m = _tiny_v5(torch.float32)
+    m.eval()
+    x1 = torch.randint(32, 128, (2, 20), dtype=torch.long)
+    x2 = x1.clone()
+    x2[:, 11:] = torch.randint(32, 128, (2, 9), dtype=torch.long)
+
+    with torch.no_grad():
+        l1 = m.forward_stage1_byte_lm(x1)
+        l2 = m.forward_stage1_byte_lm(x2)
+    assert l1.shape == (2, 20, m.cfg.vocab_size)
+    # Positions 0..10 must be bit-identical even though positions 11..19 changed
+    max_prefix_diff = float((l1[:, :11, :] - l2[:, :11, :]).abs().max().item())
+    assert max_prefix_diff < 1e-6, f"Causal leakage detected: {max_prefix_diff}"
+    # Position 12+ must respond to the changed bytes
+    assert float((l1[:, 12:, :] - l2[:, 12:, :]).abs().max().item()) > 1e-4
