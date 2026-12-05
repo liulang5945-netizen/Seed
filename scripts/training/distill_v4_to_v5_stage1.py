@@ -27,6 +27,7 @@ from taiji.event_graph_v5 import (
 )
 from taiji.native_cognitive_backbone import TaijiNativeCognitiveBackbone
 from taiji.native_runtime import _load_backbone_from_training_checkpoint
+from taiji.v5_pressure_growth import PressureGrowthConfig, V5PressureGrowthController
 
 
 def _load_v4_teacher(
@@ -84,6 +85,63 @@ def _eval_val(
     return mean_loss, mean_loss / math.log(2.0)
 
 
+def _rebuild_adamw_preserving_state(
+    old_optimizer: torch.optim.Optimizer,
+    old_named_params: list[tuple[str, torch.nn.Parameter]],
+    model: TaijiEventGraphV5,
+    *,
+    lr: float,
+    weight_decay: float,
+) -> torch.optim.AdamW:
+    """Rebuild AdamW after neutral growth while preserving moments for existing weights."""
+    old_state_by_name: dict[str, dict[str, Any]] = {}
+    for name, old_p in old_named_params:
+        st = old_optimizer.state.get(old_p)
+        if st:
+            old_state_by_name[name] = st
+
+    new_optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
+    for name, new_p in model.named_parameters():
+        old_st = old_state_by_name.get(name)
+        if not old_st:
+            continue
+        is_gru_3gate = any(tag in name for tag in ("weight_ih", "weight_hh", "bias_ih", "bias_hh"))
+        new_st: dict[str, Any] = {}
+        for k, v in old_st.items():
+            if not isinstance(v, torch.Tensor):
+                new_st[k] = v
+            elif v.ndim == 0 or v.shape == new_p.shape:
+                new_st[k] = v.clone()
+            elif (
+                v.ndim == new_p.ndim
+                and all(o <= n for o, n in zip(v.shape, new_p.shape, strict=True))
+                and is_gru_3gate
+                and v.shape[0] % 3 == 0
+                and new_p.shape[0] % 3 == 0
+            ):
+                c_old, c_new = v.shape[0] // 3, new_p.shape[0] // 3
+                buf = torch.zeros_like(new_p, dtype=v.dtype)
+                rest_slices = tuple(slice(0, o) for o in v.shape[1:])
+                for gate_idx in range(3):
+                    dst = (slice(gate_idx * c_new, gate_idx * c_new + c_old),) + rest_slices
+                    src = (slice(gate_idx * c_old, (gate_idx + 1) * c_old),) + rest_slices
+                    buf[dst] = v[src]
+                new_st[k] = buf
+            elif v.ndim == new_p.ndim and all(
+                o <= n for o, n in zip(v.shape, new_p.shape, strict=True)
+            ):
+                buf = torch.zeros_like(new_p, dtype=v.dtype)
+                slices = tuple(slice(0, o) for o in v.shape)
+                buf[slices] = v
+                new_st[k] = buf
+            else:
+                new_st = {}
+                break
+        if new_st:
+            new_optimizer.state[new_p] = new_st
+    return new_optimizer
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Stage-1 v4->v5 annealed byte distillation & pretraining"
@@ -119,10 +177,16 @@ def main() -> None:
     parser.add_argument("--threads", type=int, default=12)
     parser.add_argument("--seed", type=int, default=20261204)
     parser.add_argument("--no-auto-grow", action="store_true")
-    parser.add_argument("--grow-patience", type=int, default=5)
-    parser.add_argument("--grow-cooldown", type=int, default=4)
-    parser.add_argument("--grow-min-gain", type=float, default=0.0005)
-    parser.add_argument("--grow-delta-units", type=int, default=16)
+    parser.add_argument("--grow-window", type=int, default=8)
+    parser.add_argument("--grow-patience", type=int, default=None)
+    parser.add_argument("--grow-cooldown", type=int, default=6)
+    parser.add_argument("--grow-min-gain", type=float, default=3e-4)
+    parser.add_argument("--grow-min-units", type=int, default=4)
+    parser.add_argument("--grow-max-units", type=int, default=32)
+    parser.add_argument("--grow-unit-align", type=int, default=4)
+    parser.add_argument("--grow-pressure-threshold", type=float, default=0.55)
+    parser.add_argument("--grow-min-unit-util", type=float, default=0.85)
+    parser.add_argument("--grow-delta-units", type=int, default=None)
     parser.add_argument("--grow-max-params", type=int, default=36000000)
     args = parser.parse_args()
 
@@ -148,11 +212,11 @@ def main() -> None:
 
     start_step = 0
     best_val = float("inf")
+    resumed_ck: dict[str, Any] | None = None
     if args.resume is not None and args.resume.is_file():
-        ck = torch.load(args.resume, map_location="cpu", weights_only=False)
-        model = TaijiEventGraphV5.from_capsule(ck["capsule"], device=device)
-        start_step = int(ck.get("opt_step", 0))
-        best_val = float(ck.get("best_val_loss", float("inf")))
+        resumed_ck = torch.load(args.resume, map_location="cpu", weights_only=False)
+        model = TaijiEventGraphV5.from_capsule(resumed_ck["capsule"], device=device)
+        start_step = int(resumed_ck.get("opt_step", 0))
         warmstart_info: dict[str, Any] = {"resumed_from": str(args.resume)}
     else:
         model = TaijiEventGraphV5(V5_PRESETS[args.preset], dtype=torch.float32).to(device)
@@ -163,10 +227,8 @@ def main() -> None:
         )
 
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
-    if args.resume is not None and args.resume.is_file():
-        ck_opt = torch.load(args.resume, map_location="cpu", weights_only=False).get(
-            "optimizer_state_dict"
-        )
+    if resumed_ck is not None:
+        ck_opt = resumed_ck.get("optimizer_state_dict")
         if isinstance(ck_opt, dict):
             try:
                 optimizer.load_state_dict(ck_opt)
@@ -175,6 +237,24 @@ def main() -> None:
                     "[v5_stage1] optimizer state skipped due to neutral module expansion; fresh AdamW initialized",
                     flush=True,
                 )
+
+    if resumed_ck is not None:
+        init_val_loss, init_val_bpb = _eval_val(
+            model,
+            val_data,
+            n_batches=args.val_batches,
+            batch_size=args.batch_size,
+            seq_len=args.seq_len,
+            device=device,
+            use_bf16=use_bf16,
+        )
+        best_val = init_val_loss
+        print(
+            f"[v5_stage1] resume_baseline step={start_step} "
+            f"val={init_val_loss:.4f} bpb={init_val_bpb:.4f} "
+            f"(protocol={args.val_batches}x{args.batch_size}x{args.seq_len})",
+            flush=True,
+        )
 
     print(
         f"[v5_stage1] start device={device} bf16={use_bf16} preset={args.preset} "
@@ -187,9 +267,21 @@ def main() -> None:
     growth_receipts_path = args.out_dir / "growth_receipts.jsonl"
     t0 = time.perf_counter()
     bytes_done = 0
-    no_improve_evals = 0
-    grow_cooldown_rem = 0
-    last_best_for_grow = best_val
+    grow_window = (
+        int(args.grow_patience) if args.grow_patience is not None else int(args.grow_window)
+    )
+    grow_cfg = PressureGrowthConfig(
+        window_size=max(4, grow_window),
+        cooldown_evals=max(1, int(args.grow_cooldown)),
+        min_val_slope=float(args.grow_min_gain),
+        min_units_per_group=max(1, int(args.grow_min_units)),
+        max_units_per_group=max(int(args.grow_min_units), int(args.grow_max_units)),
+        unit_align=max(1, int(args.grow_unit_align)),
+        pressure_threshold=float(args.grow_pressure_threshold),
+        min_unit_util=float(args.grow_min_unit_util),
+        max_params=int(args.grow_max_params),
+    )
+    growth_ctrl = V5PressureGrowthController(model.cfg.n_groups, grow_cfg)
 
     for local_idx in range(1, args.steps + 1):
         step = start_step + local_idx
@@ -237,6 +329,8 @@ def main() -> None:
                 temperature=args.temperature,
             )
         losses["loss"].backward()
+        if not args.no_auto_grow:
+            growth_ctrl.observe_step(model, float(losses["ce_loss"].item()))
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         optimizer.step()
 
@@ -296,45 +390,58 @@ def main() -> None:
                 best_val = val_loss
                 torch.save(ckpt_payload, args.out_dir / "best_v5.pt")
 
-            # Strict pressure-gated double-neutral v5 growth (zero trigger during rapid descent)
+            # Noise-immune trend + per-group demand-driven double-neutral v5 growth
             if not args.no_auto_grow and local_idx > 1:
-                if val_loss <= last_best_for_grow - args.grow_min_gain:
-                    last_best_for_grow = val_loss
-                    no_improve_evals = 0
-                else:
-                    no_improve_evals += 1
-                if grow_cooldown_rem > 0:
-                    grow_cooldown_rem -= 1
-                elif (
-                    no_improve_evals >= args.grow_patience
-                    and model.count_parameters() < args.grow_max_params
-                    and cur_lr >= 0.25 * args.lr
-                ):
+                decision = growth_ctrl.evaluate_and_plan(
+                    model,
+                    val_loss=val_loss,
+                    cur_lr=cur_lr,
+                    peak_lr=args.lr,
+                    fallback_train_ce=float(losses["ce_loss"].item()),
+                )
+                if decision.should_grow and decision.deltas:
                     before_p = model.count_parameters()
+                    old_named_params = list(model.named_parameters())
                     evs = [
-                        model.grow_units_v5_neutral_(
-                            g_i, args.grow_delta_units, seed=args.seed + step + g_i
-                        )
-                        for g_i in range(model.cfg.n_groups)
+                        model.grow_units_v5_neutral_(g_i, k_new, seed=args.seed + step + g_i)
+                        for g_i, k_new in sorted(decision.deltas.items())
+                        if k_new > 0
                     ]
                     after_p = model.count_parameters()
-                    optimizer = torch.optim.AdamW(
-                        model.parameters(), lr=cur_lr, weight_decay=args.weight_decay
+                    optimizer = _rebuild_adamw_preserving_state(
+                        optimizer,
+                        old_named_params,
+                        model,
+                        lr=cur_lr,
+                        weight_decay=args.weight_decay,
                     )
-                    no_improve_evals = 0
-                    grow_cooldown_rem = args.grow_cooldown
+                    growth_ctrl.record_growth_applied(decision.deltas)
                     g_rec = {
                         "step": step,
                         "val_loss": round(val_loss, 4),
                         "val_bpb": round(val_bpb, 4),
                         "before_params": before_p,
                         "after_params": after_p,
-                        "delta_units_per_group": args.grow_delta_units,
+                        "deltas_by_group": {
+                            str(k): int(v) for k, v in sorted(decision.deltas.items())
+                        },
+                        "group_pressures": {
+                            str(k): round(v, 4) for k, v in sorted(decision.group_pressures.items())
+                        },
+                        "group_utils": {
+                            str(k): round(v, 4) for k, v in sorted(decision.group_utils.items())
+                        },
+                        "val_slope": round(decision.val_slope, 6),
+                        "val_t_stat": round(decision.val_t_stat, 3),
+                        "val_residual_std": round(decision.val_residual_std, 5),
+                        "train_slope": round(decision.train_slope, 6),
+                        "train_t_stat": round(decision.train_t_stat, 3),
                         "events": len(evs),
                     }
                     print(
                         f"[v5_stage1] PRESSURE_GROWTH step={step} params={before_p}->{after_p} "
-                        f"(+{args.grow_delta_units} units/group, zero-perturbation)",
+                        f"deltas={decision.deltas} val_t={decision.val_t_stat:.2f} "
+                        f"train_t={decision.train_t_stat:.2f} (demand-driven, zero-perturbation)",
                         flush=True,
                     )
                     with growth_receipts_path.open("a", encoding="utf-8") as gh:
