@@ -13,7 +13,7 @@
 > 原论证中的“身份组合特征”“必须扩充成员”“C 已修好 block-3”“只有表征层障碍”均不能直接当作当前事实：旧特征实际是池化 contribution 的和/积；四成员整体留出已构造两对未见面；block-3 只量化未修可达性；A 后还发现评分参照混用与同任务协作空间不足（B0 已用算术复现：六个 pair 在四个未见 context 上 0 次超过全体单体 oracle）。历史文字保留，不授予新实验许可。
 
 > 日期：2026-09-13。基线：`1c0bf9cb`（P5.2c′ 已执行完毕，`transfer_no_gain`）。
-> 依据：[P5.2c′ 结果报告](../../../reports/M5_P5_2C_PRIME_UNSEEN_COMBINATION_TRANSFER_RESULT_20260913.md) §6.2b / §7
+> 依据：[P5.2c′ 结果报告](../../../reports/archive/legacy_n1_n30/by-month/2026-09/M5_P5_2C_PRIME_UNSEEN_COMBINATION_TRANSFER_RESULT_20260913.md) §6.2b / §7
 > 用途：按预注册 §7 停止点，`transfer_no_gain` 需回归因并**另立新预注册**。本文给出可选路线，供决策后再冻结判据。
 
 ## 1. 归因结论（已确定，是决策的前提）

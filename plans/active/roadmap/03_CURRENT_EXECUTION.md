@@ -819,7 +819,7 @@ B 臂 contingency 的原因：测得的 joint 两步是**冷候选**、教师强
 
 所有者选定“生长信用与覆盖出生”作为研究增量，暂不添加自我修改预测/快记忆撤销组件。方向已进入算法§24和总计划；v1.1动力学/快记忆/表达公式与旧报告保留，生长候选明确区别于全局SVD基线，不据此操作训练进程或模型默认值。
 
-[预审脚本](../../../scripts/training/check_taiji_growth_credit_v12_math.py)和[报告](../../../reports/taiji_growth_credit_v12_math_review_20261031.json)14项按声明条件通过，0优化器步骤、无数据分区。通过中包含原推广被反例推翻：rank=1但正交出边可有4行非零梯度；软门N=1秩和=2；新增残差能降聚合秩；H为0完整输入仍可有信用；随机门L_start可为1；共享簇覆盖仍可整体抵消。条件前向含真实门，6个入边坐标/三个eps与autograd一致，置零/翻符号负对照拒绝。均不代签09.2正式图或任务效力。
+[预审脚本](../../../scripts/training/check_taiji_growth_credit_v12_math.py)和[报告](../../../reports/archive/legacy_n1_n30/by-month/2026-10/taiji_growth_credit_v12_math_review_20261031.json)14项按声明条件通过，0优化器步骤、无数据分区。通过中包含原推广被反例推翻：rank=1但正交出边可有4行非零梯度；软门N=1秩和=2；新增残差能降聚合秩；H为0完整输入仍可有信用；随机门L_start可为1；共享簇覆盖仍可整体抵消。条件前向含真实门，6个入边坐标/三个eps与autograd一致，置零/翻符号负对照拒绝。均不代签09.2正式图或任务效力。
 
 针对性查重发现GradMax、TINY、Low-Rank Learning by Design、GSS、Subspace Trap及Neurogenesis Deep Learning等直接相关先例；不能据当前证据声称“唯一未被覆盖”或确定新颖性等级。保留覆盖算子/耦合为候选贡献，第二阶段与延期范围按总计划决策，本台账不另发队首。
 
@@ -829,7 +829,7 @@ B 臂 contingency 的原因：测得的 joint 两步是**冷候选**、教师强
 
 覆盖出生/噪声标定、实际学习信用、编码迁移和完整主体恢复都明列未实现/未验；不据前向通过签新模型有效。当前后继只见总计划，不在本台账新增队列。
 
-五份v1.1/E1独立审计按[历史入库身份](../../manifests/taiji_core_v11_e1_audit_admission_20261031.json)与[原字节包](../../../reports/taiji_core_v11_e1_originals_20261031.tar.gz)保存。历史设计64fdf8576及原脚本/report绑定经核对；可读脚本加历史版本检查、两处静态修正及LF规范化，原报告不冒称绑定新兼容脚本，已知方法局限留在历史说明中。未重跑其300步玩具优化，亦非v1.2重新裁决。
+五份v1.1/E1独立审计按[历史入库身份](../../manifests/taiji_core_v11_e1_audit_admission_20261031.json)与[原字节包](../../../reports/archive/legacy_n1_n30/by-month/2026-10/taiji_core_v11_e1_originals_20261031.tar.gz)保存。历史设计64fdf8576及原脚本/report绑定经核对；可读脚本加历史版本检查、两处静态修正及LF规范化，原报告不冒称绑定新兼容脚本，已知方法局限留在历史说明中。未重跑其300步玩具优化，亦非v1.2重新裁决。
 
 入库维护检查：参考前向、架构/命名、单主线、报告索引行尾与凭据守卫合计50项通过；Ruff主规则/B-SIM、Black、298条相关内部链接及source/hash绑定通过。历史脚本在探针执行前拒绝当前v1.2设计，未创建输出或运行优化。只代表本地受影响检查，不宣称远端CI或能力门通过。
 
@@ -1998,7 +1998,7 @@ owner 批准后按 §5 顺序全链条走完：工程回执 `r5c_engineering_ok`
 
 ## 历史恢复、CI与资料归属
 
-原逐轮正文可从[历史恢复登记](../../reference/PROJECT_HISTORY_CONSOLIDATION_20261023.md#6-20261026活动计划重编)与Git恢复。历史R2中间checkpoint清理已有[逐项回执](../../../reports/taiji_r2_historical_checkpoint_prune_20261027.json)，该既有事实不授权本轮进一步删除。
+原逐轮正文可从[历史恢复登记](../../reference/PROJECT_HISTORY_CONSOLIDATION_20261023.md#6-20261026活动计划重编)与Git恢复。历史R2中间checkpoint清理已有[逐项回执](../../../reports/archive/legacy_n1_n30/by-month/2026-10/taiji_r2_historical_checkpoint_prune_20261027.json)，该既有事实不授权本轮进一步删除。
 
 历史fast lint修复及回执见收束记录；历史CI绿不代当前提交CI绿。每包只检查受影响范围，保留无关未提交工作。计划放plans，机器报告放reports，模型和数据沿受控根；当前排期全部回总计划，03不再复制执行清单。
 

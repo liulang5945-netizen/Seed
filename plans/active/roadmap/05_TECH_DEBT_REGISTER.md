@@ -191,7 +191,7 @@
   教训与 DEBT-I5/普查 §1e 同型：**"证据文件在场"被当成"证据成立"**，是这类只读封存件检查的通病。
 - **DEBT-I4 的 H 半支（任务 #34）：标定采样已完成，阈值待冻结（2026-09-20）**。新脚本
   `scripts/training/calibrate_taiji_cap0_h_gates.py`，空闲机 5 次重复、每次新建进程、显式 required 链，
-  产物 [reports/taiji_cap0_h_calibration_20260920.json](../../../reports/taiji_cap0_h_calibration_20260920.json)：
+  产物 [reports/taiji_cap0_h_calibration_20260920.json](../../../reports/archive/legacy_n1_n30/by-month/2026-09/taiji_cap0_h_calibration_20260920.json)：
   H01 0.2402–0.2801 s、H02 0.4760–0.5042 s、H03 折算 0.5570–0.5678 s/次、H04 207,791–210,942 B、
   H05 150 次零崩溃。建议上限 = max×2，`threshold_status=proposed_not_frozen` ⇒ **冻结归所有者/CI**。
   两条随带事实：① H 读数同样依链路而定（裸链单点 H02 0.3223 / H04 163,511 vs required 链
@@ -620,7 +620,7 @@
 - DEBT-A1/A2 已结项，见下方修复记录；原“只登记不修复”是建册时范围，不应把已完成修复写回未解决。
 - 30 失败/788 用例是 aa124f52 的历史基线；28 个 SystemExit 仍待定位，**当前 HEAD 重测计数为 27**（集合见 §6，为旧 28 项的严格子集）。
 - 下文引用图论证仅能缩小直接依赖范围，不能证明间接状态、动态导入、文件和环境污染不存在；失败归属须结合可复现顺序、父提交对照与栈证据。
-- DEBT-G1/G2/G3 的数量和路径是旧快照；后续 Git 修复见[路线 A 报告](../../../reports/M5_P5_2C_TRIPLE_PRIME_REPRESENTATION_REPAIR_RESULT_20260913.md)。本轮未做 fsck 或清理；继续禁止未经确认 gc/prune、删除备份。
+- DEBT-G1/G2/G3 的数量和路径是旧快照；后续 Git 修复见[路线 A 报告](../../../reports/archive/legacy_n1_n30/by-month/2026-09/M5_P5_2C_TRIPLE_PRIME_REPRESENTATION_REPAIR_RESULT_20260913.md)。本轮未做 fsck 或清理；继续禁止未经确认 gc/prune、删除备份。
 - 新研究阻塞（已由 B0 审查并给出结论）：路线 B 的收益参照不一致、任务协作上界与门禁语义差异。B0 复算 32/32 一致、三种候选参照全部不可达 ⇒ 暂停正式训练，先改任务与估计目标。见[B0 设计包](../../reference/M5_DISTILLATION_TOMBSTONE.md)。
 - **CI 命令级基线（2026-09-13，B0 建立）**：本地 `ruff check .` 原有 1 项 `I001`
   （`tests/taiji_native/test_p5_2c_triple_prime_representation_repair_gate.py` 的导入顺序），
