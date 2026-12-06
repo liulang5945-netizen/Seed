@@ -76,9 +76,14 @@ class NativeGrowthPolicy:
     recycle_activity_threshold: float = 1e-4
     recycle_grown_quantile: float = 0.15
     recycle_include_base_units: bool = True
-    recycle_weak_ratio: float = 0.0
+    # N44.1.02 冻结不变量（tests/test_n44_1_02_...:test_math_04）：出厂默认即严格防掉血
+    # 回收门——0 < recycle_weak_ratio <= 0.25 且 recycle_max_retention_drop 非 None 且
+    # <= 0.001。旧默认 0.0/None（回收关闭）只在本机被未跟踪的 data/taiji_ops/
+    # growth_policy.json（0.15/0.0002）遮蔽，CI 冷检出走默认值时 test_math_04 必红
+    # （run 47316938459 实测）。此处默认值与本机在跑调参逐值对齐，不是新调参。
+    recycle_weak_ratio: float = 0.15
     recycle_pool_quantile: float = 0.0
-    recycle_max_retention_drop: float | None = None
+    recycle_max_retention_drop: float | None = 0.0002
     min_units_per_group: int = 64
     max_recycle_per_group: int = 16
     normalize_group_credit_by_ell: bool = False
