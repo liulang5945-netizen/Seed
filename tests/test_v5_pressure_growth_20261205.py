@@ -2,11 +2,23 @@
 
 from __future__ import annotations
 
+import math
 from typing import cast
 
 import torch
+import torch.nn.functional as F
 
-from taiji.event_graph_v5 import V5_PRESETS, TaijiEventGraphV5, V5EventGroup
+from scripts.training.distill_v4_to_v5_stage1 import (
+    _NonRepeatingWindowSampler,
+    _rebuild_adamw_preserving_state,
+)
+from taiji.event_graph_v5 import (
+    V5_PRESETS,
+    TaijiEventGraphV5,
+    V5EventGroup,
+    V5GraphConfig,
+    scale_floor_norm,
+)
 from taiji.v5_pressure_growth import (
     PressureGrowthConfig,
     V5PressureGrowthController,
@@ -256,3 +268,214 @@ def test_parameter_budget_strictly_respected() -> None:
     for g_idx, k_new in dec.deltas.items():
         model.grow_units_v5_neutral_(g_idx, k_new, seed=42)
     assert model.count_parameters() <= max_p
+
+
+def _reference_unequal_stage1(model: TaijiEventGraphV5, byte_ids: torch.Tensor) -> torch.Tensor:
+    """Explicit unpadded per-group loop reference for verifying vectorized unequal-u_g parity."""
+    bsz, seq_len = byte_ids.shape
+    dev = byte_ids.device
+    dt = model.lambdas.dtype
+    c = model.cfg
+    p_sz = c.patch_size
+    emb = model.text_organ.byte_emb(byte_ids)
+    conv_feat = F.silu(model.text_organ.conv1(F.pad(emb.transpose(1, 2), (2, 0)))).transpose(1, 2)
+    n_patches = (seq_len + p_sz - 1) // p_sz
+    pad_len = n_patches * p_sz - seq_len
+    conv_padded = F.pad(conv_feat, (0, 0, 0, pad_len)) if pad_len > 0 else conv_feat
+    patch_means = conv_padded.reshape(bsz, n_patches, p_sz, c.byte_emb_dim).mean(dim=2)
+    u_patches = model.text_organ.to_event(patch_means)
+
+    d, G = c.d_model, c.n_groups
+    d3 = 3 * d
+    scale = 1.0 / math.sqrt(d)
+    h_list = [torch.zeros(bsz, d, device=dev, dtype=dt) for _ in range(G)]
+    z_list = [
+        torch.zeros(bsz, cast(V5EventGroup, g).u_g, device=dev, dtype=dt) for g in model.groups
+    ]
+    a_list = [
+        torch.zeros(bsz, cast(V5EventGroup, g).u_g, device=dev, dtype=dt) for g in model.groups
+    ]
+    h_agg_steps = []
+    for p_idx in range(n_patches):
+        u_p = u_patches[:, p_idx, :]
+        h_norm = [scale_floor_norm(hg) for hg in h_list]
+        k_st = torch.stack(
+            [cast(V5EventGroup, model.groups[j]).k_proj(h_norm[j]) for j in range(G)], dim=1
+        )
+        v_st = torch.stack(
+            [cast(V5EventGroup, model.groups[j]).v_proj(h_norm[j]) for j in range(G)], dim=1
+        )
+        new_h, new_z, new_a = [], [], []
+        for gi, gm in enumerate(model.groups):
+            grp = cast(V5EventGroup, gm)
+            b_g = 2.0 * torch.sigmoid(grp.b_raw)
+            eta_g = torch.sigmoid(grp.eta_raw)
+            q_g = F.linear(torch.cat([h_norm[gi], u_p], dim=-1), grp.q_proj.weight[:, : 2 * d])
+            attn = F.softmax(torch.einsum("bgd,bd->bg", k_st, q_g) * scale, dim=1)
+            m_g = torch.einsum("bg,bgd->bd", attn, v_st)
+            x3 = torch.cat([h_norm[gi], u_p, m_g], dim=-1)
+            v_g = (
+                F.linear(x3, grp.R[:, :d3])
+                + F.linear(F.linear(z_list[gi], grp.W_out), grp.W_in)
+                - b_g * a_list[gi]
+            )
+            c_g = torch.sigmoid(F.linear(x3, grp.C_proj[:, :d3], grp.c_bias))
+            z_p = c_g * z_list[gi] + (1.0 - c_g) * torch.tanh(v_g)
+            a_p = (1.0 - eta_g) * a_list[gi] + eta_g * z_p
+            ell_g = torch.sigmoid(F.linear(x3, grp.L_proj.weight[:, :d3], grp.L_proj.bias))
+            h_p = (1.0 - ell_g) * h_list[gi] + ell_g * torch.tanh(
+                F.linear(x3, grp.W_proj.weight[:, :d3], grp.W_proj.bias) + F.linear(z_p, grp.P)
+            )
+            new_h.append(h_p)
+            new_z.append(z_p)
+            new_a.append(a_p)
+        h_list, z_list, a_list = new_h, new_z, new_a
+        h_st = torch.stack(h_list, dim=1)
+        r_scores = model.readout_v(
+            torch.tanh(model.readout_q(torch.cat([h_st, torch.zeros_like(h_st)], dim=-1)))
+        ).squeeze(-1)
+        r_w = F.softmax(r_scores, dim=1).unsqueeze(-1)
+        h_agg_steps.append((r_w * h_st).sum(dim=1))
+    h_seq = torch.stack(h_agg_steps, dim=1)
+    h_shifted = torch.cat([torch.zeros(bsz, 1, d, device=dev, dtype=dt), h_seq[:, :-1, :]], dim=1)
+    nh = model.wb_n_heads
+    hd = d // nh
+    h_wb = scale_floor_norm(h_shifted)
+    q_wb = model.wb_q(h_wb).reshape(bsz, n_patches, nh, hd).transpose(1, 2)
+    k_wb = model.wb_k(h_wb).reshape(bsz, n_patches, nh, hd).transpose(1, 2)
+    v_wb = model.wb_v(h_wb).reshape(bsz, n_patches, nh, hd).transpose(1, 2)
+    idx = torch.arange(n_patches, device=dev)
+    diff = idx.unsqueeze(1) - idx.unsqueeze(0)
+    wb_ctx = (
+        F.scaled_dot_product_attention(
+            q_wb, k_wb, v_wb, attn_mask=(diff >= 0) & (diff < c.work_buffer_cap)
+        )
+        .transpose(1, 2)
+        .reshape(bsz, n_patches, d)
+    )
+    h_per = (h_shifted + model.wb_out(wb_ctx)).repeat_interleave(p_sz, dim=1)[:, :seq_len, :]
+    b_embs = model.expr_byte_emb(byte_ids)
+    gru_in = torch.cat([b_embs, h_per, torch.zeros(bsz, seq_len, d, device=dev, dtype=dt)], dim=-1)
+    dec_seq, _ = torch._VF.gru(
+        gru_in,
+        torch.zeros(1, bsz, d, device=dev, dtype=dt),
+        (
+            model.expr_gru.weight_ih,
+            model.expr_gru.weight_hh,
+            model.expr_gru.bias_ih,
+            model.expr_gru.bias_hh,
+        ),
+        True,
+        1,
+        0.0,
+        model.training,
+        False,
+        True,
+    )
+    return cast(torch.Tensor, model.expr_lm_head(dec_seq))
+
+
+def test_vectorized_unequal_group_forward_and_gradient_parity() -> None:
+    """Padded vectorized forward matches exact per-group forward and gradients when u_g differs."""
+    torch.manual_seed(7)
+    cfg = V5GraphConfig(n_groups=4, d_model=32, u_per_group=16, rec_rank=8, mem_k=16, mem_v=16)
+    m_vec = TaijiEventGraphV5(cfg)
+    m_vec.grow_units_v5_neutral_(0, 6, seed=11)
+    m_vec.grow_units_v5_neutral_(3, 2, seed=12)
+    with torch.no_grad():
+        for gm in m_vec.groups:
+            grp = cast(V5EventGroup, gm)
+            grp.R.add_(torch.randn_like(grp.R) * 0.05)
+            grp.W_in.add_(torch.randn_like(grp.W_in) * 0.05)
+            grp.W_out.add_(torch.randn_like(grp.W_out) * 0.05)
+
+    m_ref = TaijiEventGraphV5.from_capsule(m_vec.export_capsule())
+    x = torch.randint(0, 256, (2, 16), dtype=torch.long)
+
+    out_vec = m_vec.forward_stage1_byte_lm(x)
+    out_ref = _reference_unequal_stage1(m_ref, x)
+    assert torch.allclose(out_vec, out_ref, atol=1e-5, rtol=1e-5)
+
+    out_vec.sum().backward()
+    out_ref.sum().backward()
+    for gi in range(4):
+        gv = cast(V5EventGroup, m_vec.groups[gi])
+        gr = cast(V5EventGroup, m_ref.groups[gi])
+        for pname in ("R", "P", "W_out", "b_raw", "eta_raw"):
+            pv = getattr(gv, pname).grad
+            pr = getattr(gr, pname).grad
+            assert pv is not None and pr is not None
+            assert torch.allclose(pv, pr, atol=1e-5, rtol=1e-5)
+
+
+def test_rebuild_adamw_preserves_surviving_moments_after_equal_prune() -> None:
+    """Pruning weakest units slices AdamW moments for surviving units exactly."""
+    torch.manual_seed(9)
+    cfg = V5GraphConfig(n_groups=4, d_model=32, u_per_group=16, rec_rank=8, mem_k=16, mem_v=16)
+    model = TaijiEventGraphV5(cfg)
+    opt = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=0.01)
+    x = torch.randint(0, 256, (2, 16), dtype=torch.long)
+    for _ in range(2):
+        opt.zero_grad()
+        model.forward_stage1_byte_lm(x).sum().backward()
+        opt.step()
+
+    grp0 = cast(V5EventGroup, model.groups[0])
+    old_named = list(model.named_parameters())
+    old_r_avg = opt.state[grp0.R]["exp_avg"].clone()
+    old_p_sq = opt.state[grp0.P]["exp_avg_sq"].clone()
+    old_c_avg = opt.state[grp0.c_bias]["exp_avg"].clone()
+
+    scores = torch.ones(grp0.u_g)
+    scores[1] = 0.01
+    scores[5] = 0.02
+    ev = model.prune_units_equal_standing_(0, scores, prune_k=2, min_units=8)
+    keep = list(ev["keep_indices"])
+    keep_t = torch.tensor(keep, dtype=torch.long)
+
+    new_opt = _rebuild_adamw_preserving_state(
+        opt,
+        old_named,
+        model,
+        lr=1e-3,
+        weight_decay=0.01,
+        keep_indices_by_group={0: keep},
+    )
+    assert torch.equal(new_opt.state[grp0.R]["exp_avg"], old_r_avg.index_select(0, keep_t))
+    assert torch.equal(new_opt.state[grp0.P]["exp_avg_sq"], old_p_sq.index_select(1, keep_t))
+    assert torch.equal(new_opt.state[grp0.c_bias]["exp_avg"], old_c_avg.index_select(0, keep_t))
+
+
+def test_non_repeating_window_sampler_coverage_and_resume() -> None:
+    """Sampler guarantees full-epoch non-repeating coverage, resume continuity, and distinct seeds."""
+    s1 = _NonRepeatingWindowSampler(data_len=400, seq_len=16, seed=20261204)
+    seen: list[int] = []
+    # Draw half epoch, snapshot, continue rest of epoch -> zero duplicates across entire epoch
+    half = s1.n_windows // 2
+    seen.extend(s1.next_starts(half))
+    snap = s1.state_dict()
+
+    s2 = _NonRepeatingWindowSampler(data_len=400, seq_len=16, seed=999)
+    s2.load_state_dict(snap)
+    rem = s1.n_windows - half
+    rest_s1 = s1.next_starts(rem)
+    rest_s2 = s2.next_starts(rem)
+    assert rest_s1 == rest_s2
+    seen.extend(rest_s1)
+    assert len(seen) == s1.n_windows
+    assert len(set(seen)) == s1.n_windows
+    assert all(0 <= pos < 400 - 16 - 1 for pos in seen)
+
+    # Crossing into epoch 1 advances phase/stride cleanly
+    next_ep = s1.next_starts(4)
+    assert s1.epoch == 1
+    assert len(set(next_ep)) == 4
+
+    # Resuming from different start_steps on legacy checkpoints yields distinct window orders
+    sa = _NonRepeatingWindowSampler(
+        data_len=1_000_000, seq_len=512, seed=20261204 + 110801 * 1_000_003
+    )
+    sb = _NonRepeatingWindowSampler(
+        data_len=1_000_000, seq_len=512, seed=20261204 + 135801 * 1_000_003
+    )
+    assert sa.next_starts(16) != sb.next_starts(16)

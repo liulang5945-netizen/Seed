@@ -59,13 +59,24 @@ class GroupPressureStats:
     ema_saturation: float = 0.0
     ema_unit_util: float = 1.0
     observations: int = 0
+    ema_unit_saliency: torch.Tensor | None = None
+    effective_demand_scale: float = 1.0
+    last_grown_count: int = 0
 
-    def reset_for_growth(self) -> None:
+    def reset_for_growth(self, k_new: int = 0) -> None:
         self.ema_grad_mean = 0.0
         self.ema_grad_sq = 0.0
         self.ema_saturation = 0.0
         self.ema_unit_util = 0.0
         self.observations = 0
+        self.last_grown_count = int(k_new)
+        if self.ema_unit_saliency is not None and k_new > 0:
+            zeros = torch.zeros(
+                k_new,
+                device=self.ema_unit_saliency.device,
+                dtype=self.ema_unit_saliency.dtype,
+            )
+            self.ema_unit_saliency = torch.cat([self.ema_unit_saliency, zeros], dim=0)
 
 
 @dataclass
@@ -174,6 +185,25 @@ class V5PressureGrowthController:
             if p_grad is not None:
                 unit_grad = unit_grad + p_grad.detach().float().norm(dim=0)
 
+            # Equal-standing first-order Taylor loss saliency |w * dL/dw| per unit (no old/new norm bias)
+            unit_sal = torch.zeros(u_g, device=grp.R.device, dtype=torch.float32)
+            if grp.R.grad is not None:
+                unit_sal = unit_sal + (
+                    grp.R.detach().float() * grp.R.grad.detach().float()
+                ).abs().sum(dim=1)
+            if grp.W_in.grad is not None:
+                unit_sal = unit_sal + (
+                    grp.W_in.detach().float() * grp.W_in.grad.detach().float()
+                ).abs().sum(dim=1)
+            if grp.P.grad is not None:
+                unit_sal = unit_sal + (
+                    grp.P.detach().float() * grp.P.grad.detach().float()
+                ).abs().sum(dim=0)
+            if grp.W_out.grad is not None:
+                unit_sal = unit_sal + (
+                    grp.W_out.detach().float() * grp.W_out.grad.detach().float()
+                ).abs().sum(dim=0)
+
             grad_energy = unit_grad.pow(2)
             total_energy = float(grad_energy.sum().item())
             if total_energy > 1e-18:
@@ -193,17 +223,78 @@ class V5PressureGrowthController:
 
             g_mean = float(unit_grad.mean().item())
             st = self.group_stats[g_idx]
-            if st.observations == 0:
+            if st.observations == 0 or st.ema_unit_saliency is None:
                 st.ema_grad_mean = g_mean
                 st.ema_grad_sq = g_mean * g_mean
                 st.ema_saturation = sat
                 st.ema_unit_util = active_frac
+                st.ema_unit_saliency = unit_sal.clone()
             else:
+                if st.ema_unit_saliency.shape[0] < u_g:
+                    pad = torch.zeros(
+                        u_g - st.ema_unit_saliency.shape[0],
+                        device=unit_sal.device,
+                        dtype=unit_sal.dtype,
+                    )
+                    st.ema_unit_saliency = torch.cat([st.ema_unit_saliency, pad], dim=0)
+                elif st.ema_unit_saliency.shape[0] > u_g:
+                    st.ema_unit_saliency = st.ema_unit_saliency[:u_g]
                 st.ema_grad_mean = beta * st.ema_grad_mean + (1.0 - beta) * g_mean
                 st.ema_grad_sq = beta * st.ema_grad_sq + (1.0 - beta) * (g_mean * g_mean)
                 st.ema_saturation = beta * st.ema_saturation + (1.0 - beta) * sat
                 st.ema_unit_util = beta * st.ema_unit_util + (1.0 - beta) * active_frac
+                st.ema_unit_saliency = beta * st.ema_unit_saliency + (1.0 - beta) * unit_sal
             st.observations += 1
+
+    @torch.no_grad()
+    def get_unit_saliency_scores(
+        self, model: TaijiEventGraphV5, g_idx: int
+    ) -> tuple[torch.Tensor, str]:
+        """Return equal-standing per-unit scores (`taylor_ema` if observed, else weight-norm fallback)."""
+        grp = cast(V5EventGroup, model.groups[g_idx])
+        if 0 <= g_idx < len(self.group_stats):
+            st = self.group_stats[g_idx]
+            if (
+                st.ema_unit_saliency is not None
+                and st.ema_unit_saliency.shape[0] == grp.u_g
+                and float(st.ema_unit_saliency.max().item()) > 1e-12
+            ):
+                return st.ema_unit_saliency.detach().clone(), "taylor_ema"
+        w_in = grp.R.detach().float().norm(dim=1) + grp.W_in.detach().float().norm(dim=1)
+        w_out = grp.P.detach().float().norm(dim=0) + grp.W_out.detach().float().norm(dim=0)
+        return cast(torch.Tensor, w_in * w_out), "weight_norm_fallback"
+
+    def record_prune_feedback(
+        self,
+        keep_indices_by_group: dict[int, list[int]],
+        removed_by_group: dict[int, int],
+    ) -> dict[int, float]:
+        """Dampen future growth demand when pruned units exceed recent births; recover cleanly otherwise."""
+        scales: dict[int, float] = {}
+        high_churn = False
+        for g_idx, st in enumerate(self.group_stats):
+            keep = keep_indices_by_group.get(g_idx)
+            if keep is not None and len(keep) > 0 and st.ema_unit_saliency is not None:
+                kt = torch.tensor(keep, device=st.ema_unit_saliency.device, dtype=torch.long)
+                if int(kt.max().item()) < st.ema_unit_saliency.shape[0]:
+                    st.ema_unit_saliency = st.ema_unit_saliency.index_select(0, kt).clone()
+            removed = int(removed_by_group.get(g_idx, 0))
+            if st.last_grown_count > 0:
+                churn = min(1.0, float(removed) / float(max(1, st.last_grown_count)))
+                if churn >= 0.5:
+                    st.effective_demand_scale = max(
+                        0.25, st.effective_demand_scale * (1.0 - 0.4 * churn)
+                    )
+                    high_churn = True
+                elif removed == 0:
+                    st.effective_demand_scale = min(1.0, st.effective_demand_scale * 1.25)
+                st.last_grown_count = 0
+            elif removed == 0:
+                st.effective_demand_scale = min(1.0, st.effective_demand_scale * 1.15)
+            scales[g_idx] = st.effective_demand_scale
+        if high_churn:
+            self.cooldown_rem = max(self.cooldown_rem, self.cfg.cooldown_evals)
+        return scales
 
     def _compute_group_pressures(self) -> tuple[dict[int, float], dict[int, float]]:
         """Compute normalized structural pressure score and unit utilization per group."""
@@ -333,7 +424,12 @@ class V5PressureGrowthController:
                 continue
             grp = cast(V5EventGroup, model.groups[g_idx])
             excess = (p_g - cfg.pressure_threshold) / max(cfg.pressure_threshold, 1e-6)
-            raw_delta = float(grp.u_g) * cfg.demand_gain * excess
+            demand_scale = (
+                self.group_stats[g_idx].effective_demand_scale
+                if 0 <= g_idx < len(self.group_stats)
+                else 1.0
+            )
+            raw_delta = float(grp.u_g) * cfg.demand_gain * excess * demand_scale
             k_new = _quantize_units(
                 raw_delta,
                 align=cfg.unit_align,
@@ -365,6 +461,6 @@ class V5PressureGrowthController:
         self.train_window.clear()
         self.cooldown_rem = self.cfg.cooldown_evals
         self.total_growth_events += 1
-        for g_idx in deltas:
+        for g_idx, k_new in deltas.items():
             if 0 <= g_idx < len(self.group_stats):
-                self.group_stats[g_idx].reset_for_growth()
+                self.group_stats[g_idx].reset_for_growth(int(k_new))

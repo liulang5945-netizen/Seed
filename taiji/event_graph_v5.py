@@ -23,6 +23,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import math
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -84,6 +85,10 @@ class V5GraphConfig:
     gamma_min: float = 1e-4
     gamma_max: float = 20.0
     max_support_sets: int = 4
+    max_contributions: int = 2048
+    max_weight_mass: float = 1e4
+    world_time_unit_s: float = 1.0
+    risk_horizon_s: float = 10.0
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -142,6 +147,7 @@ class V5EvidenceContribution:
     access_scope: str = "public"
     origin_source_id: str = ""
     superseded_by: str = ""
+    raw_vec: torch.Tensor | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -159,12 +165,14 @@ class V5EvidenceContribution:
             "access_scope": self.access_scope,
             "origin_source_id": self.origin_source_id,
             "superseded_by": self.superseded_by,
+            "raw_vec": None if self.raw_vec is None else self.raw_vec.detach().cpu(),
         }
 
     @classmethod
     def from_dict(
         cls, data: dict[str, Any], *, device: torch.device, dtype: torch.dtype
     ) -> V5EvidenceContribution:
+        raw_t = data.get("raw_vec")
         return cls(
             record_id=str(data["record_id"]),
             revision=int(data["revision"]),
@@ -180,6 +188,9 @@ class V5EvidenceContribution:
             access_scope=str(data.get("access_scope", "public")),
             origin_source_id=str(data.get("origin_source_id", "")),
             superseded_by=str(data.get("superseded_by", "")),
+            raw_vec=(
+                None if raw_t is None else cast(torch.Tensor, raw_t).to(device=device, dtype=dtype)
+            ),
         )
 
 
@@ -238,11 +249,28 @@ class V5SubjectState:
     contributions: list[V5EvidenceContribution] = field(default_factory=list)
     work_buffer: list[torch.Tensor] = field(default_factory=list)
     work_buffer_sources: list[tuple[str, ...]] = field(default_factory=list)
+    work_buffer_scopes: list[tuple[str, ...]] = field(default_factory=list)
+    event_h_history: list[torch.Tensor] = field(default_factory=list)
+    A_by_scope: dict[str, list[torch.Tensor]] = field(default_factory=dict)
+    B_by_scope: dict[str, list[torch.Tensor]] = field(default_factory=dict)
+    ridge_scales: list[float] = field(default_factory=list)
+    last_identity_entropy_norm: float = 0.0
+    last_identity_uncertain: bool = False
+    exact_revocation_horizon_seq: int = 0
+    exact_revocation_guaranteed: bool = True
+    evicted_contribution_count: int = 0
+    param_unlearning_required: list[str] = field(default_factory=list)
     t_env: float = 0.0
     event_seq: int = 0
     compute_step: int = 0
     enc_rev: int = 1
     seen_event_keys: set[tuple[str, int]] = field(default_factory=set)
+
+    def can_guarantee_exact_revocation(self, min_seq: int = 0) -> bool:
+        """#15: Report whether exact unlearning/revocation still holds down to `min_seq`."""
+        return bool(
+            self.exact_revocation_guaranteed and min_seq >= self.exact_revocation_horizon_seq
+        )
 
     def clone_detached(self) -> V5SubjectState:
         return V5SubjectState(
@@ -264,6 +292,17 @@ class V5SubjectState:
             contributions=copy.deepcopy(self.contributions),
             work_buffer=[t.detach().clone() for t in self.work_buffer],
             work_buffer_sources=[tuple(s) for s in self.work_buffer_sources],
+            work_buffer_scopes=[tuple(s) for s in self.work_buffer_scopes],
+            event_h_history=[t.detach().clone() for t in self.event_h_history],
+            A_by_scope={k: [t.detach().clone() for t in xs] for k, xs in self.A_by_scope.items()},
+            B_by_scope={k: [t.detach().clone() for t in xs] for k, xs in self.B_by_scope.items()},
+            ridge_scales=list(self.ridge_scales),
+            last_identity_entropy_norm=float(self.last_identity_entropy_norm),
+            last_identity_uncertain=bool(self.last_identity_uncertain),
+            exact_revocation_horizon_seq=int(self.exact_revocation_horizon_seq),
+            exact_revocation_guaranteed=bool(self.exact_revocation_guaranteed),
+            evicted_contribution_count=int(self.evicted_contribution_count),
+            param_unlearning_required=list(self.param_unlearning_required),
             t_env=float(self.t_env),
             event_seq=int(self.event_seq),
             compute_step=int(self.compute_step),
@@ -292,6 +331,17 @@ class V5SubjectState:
             "contributions": [c.to_dict() for c in self.contributions],
             "work_buffer": [t.detach().cpu() for t in self.work_buffer],
             "work_buffer_sources": [list(s) for s in self.work_buffer_sources],
+            "work_buffer_scopes": [list(s) for s in self.work_buffer_scopes],
+            "event_h_history": [t.detach().cpu() for t in self.event_h_history],
+            "A_by_scope": {k: [t.detach().cpu() for t in xs] for k, xs in self.A_by_scope.items()},
+            "B_by_scope": {k: [t.detach().cpu() for t in xs] for k, xs in self.B_by_scope.items()},
+            "ridge_scales": list(self.ridge_scales),
+            "last_identity_entropy_norm": float(self.last_identity_entropy_norm),
+            "last_identity_uncertain": bool(self.last_identity_uncertain),
+            "exact_revocation_horizon_seq": int(self.exact_revocation_horizon_seq),
+            "exact_revocation_guaranteed": bool(self.exact_revocation_guaranteed),
+            "evicted_contribution_count": int(self.evicted_contribution_count),
+            "param_unlearning_required": list(self.param_unlearning_required),
             "t_env": float(self.t_env),
             "event_seq": int(self.event_seq),
             "compute_step": int(self.compute_step),
@@ -334,6 +384,19 @@ class V5SubjectState:
             work_buffer_sources=[
                 tuple(str(x) for x in s) for s in data.get("work_buffer_sources", [])
             ],
+            work_buffer_scopes=[
+                tuple(str(x) for x in s) for s in data.get("work_buffer_scopes", [])
+            ],
+            event_h_history=_mv(data.get("event_h_history", [])),
+            A_by_scope={str(k): _mv(xs) for k, xs in data.get("A_by_scope", {}).items()},
+            B_by_scope={str(k): _mv(xs) for k, xs in data.get("B_by_scope", {}).items()},
+            ridge_scales=[float(v) for v in data.get("ridge_scales", [])],
+            last_identity_entropy_norm=float(data.get("last_identity_entropy_norm", 0.0)),
+            last_identity_uncertain=bool(data.get("last_identity_uncertain", False)),
+            exact_revocation_horizon_seq=int(data.get("exact_revocation_horizon_seq", 0)),
+            exact_revocation_guaranteed=bool(data.get("exact_revocation_guaranteed", True)),
+            evicted_contribution_count=int(data.get("evicted_contribution_count", 0)),
+            param_unlearning_required=[str(x) for x in data.get("param_unlearning_required", [])],
             t_env=float(data.get("t_env", 0.0)),
             event_seq=int(data.get("event_seq", 0)),
             compute_step=int(data.get("compute_step", 0)),
@@ -371,6 +434,24 @@ class V5ByteTextOrgan(nn.Module):
         feat = F.silu(self.conv1(padded)).transpose(1, 2)  # (B, L, E)
         summary = self.to_event(feat.mean(dim=1))  # (B, d_model)
         return cast(torch.Tensor, summary.reshape(*orig_prefix, self.d_model))
+
+    def encode_patches(self, byte_ids: torch.Tensor, *, patch_size: int = 4) -> torch.Tensor:
+        """Shared strictly causal patch encoder for Stage-1 and runtime `(..., T) -> (..., N_p, d)`."""
+        squeeze_out = byte_ids.ndim == 1
+        b_in = byte_ids.unsqueeze(0) if squeeze_out else byte_ids
+        if b_in.ndim != 2:
+            raise ValueError(f"Expected 1D or 2D byte_ids, got {tuple(byte_ids.shape)}")
+        bsz, seq_len = b_in.shape
+        p_sz = max(1, int(patch_size))
+        emb = self.byte_emb(b_in)  # (B, T, E)
+        flat = emb.transpose(1, 2)  # (B, E, T)
+        conv_feat = F.silu(self.conv1(F.pad(flat, (2, 0)))).transpose(1, 2)  # (B, T, E)
+        n_patches = (seq_len + p_sz - 1) // p_sz
+        pad_len = n_patches * p_sz - seq_len
+        conv_padded = F.pad(conv_feat, (0, 0, 0, pad_len)) if pad_len > 0 else conv_feat
+        patch_means = conv_padded.reshape(bsz, n_patches, p_sz, self.byte_emb_dim).mean(dim=2)
+        u_patches = self.to_event(patch_means)  # (B, N_p, d)
+        return cast(torch.Tensor, u_patches.squeeze(0) if squeeze_out else u_patches)
 
     @torch.no_grad()
     def warmstart_from_v4_state_dict_(self, v4_sd: dict[str, Any]) -> dict[str, Any]:
@@ -447,6 +528,7 @@ class V5EventGroup(nn.Module):
         init_rate = max(min(1.0 / max(tau_init, 1e-2), gamma_max - 1e-4), gamma_min + 1e-4)
         frac = (init_rate - gamma_min) / max(gamma_max - gamma_min, 1e-6)
         logit = math.log(max(frac, 1e-6) / max(1.0 - frac, 1e-6))
+        self._init_gamma_logit = float(logit)
         self.gamma_h_raw = nn.Parameter(torch.full((d_model,), logit, dtype=dtype))
         self.gamma_z_raw = nn.Parameter(torch.full((u_g,), logit, dtype=dtype))
         self.gamma_a_raw = nn.Parameter(torch.full((u_g,), logit, dtype=dtype))
@@ -467,7 +549,12 @@ class V5EventGroup(nn.Module):
 
     @torch.no_grad()
     def grow_units_v5_neutral_(
-        self, k_new: int, *, birth_tag: str = "b", seed: int = 41
+        self,
+        k_new: int,
+        *,
+        birth_tag: str = "b",
+        seed: int = 41,
+        credit_directions: torch.Tensor | None = None,
     ) -> list[str]:
         """§41.11 double-neutral birth: R_new=0, W_in_new=0, M_z_new=0, P_new orthonormal."""
         if k_new <= 0:
@@ -476,8 +563,29 @@ class V5EventGroup(nn.Module):
         dt = self.R.dtype
         old_u = self.u_g
         new_u = old_u + k_new
-        gen = torch.Generator(device=dev).manual_seed(seed)
-        raw = torch.randn(self.d_model, k_new, generator=gen, device=dev, dtype=torch.float64)
+        if credit_directions is not None and credit_directions.numel() > 0:
+            cd = credit_directions.detach().to(device=dev, dtype=torch.float64)
+            if cd.ndim == 1:
+                cd = cd.unsqueeze(-1)
+            if cd.shape[0] != self.d_model and cd.shape[1] == self.d_model:
+                cd = cd.T
+            if cd.shape[0] == self.d_model:
+                cols = cd.shape[1]
+                if cols < k_new:
+                    gen = torch.Generator(device=dev).manual_seed(seed)
+                    extra = torch.randn(
+                        self.d_model, k_new - cols, generator=gen, device=dev, dtype=torch.float64
+                    )
+                    cd = torch.cat([cd, extra], dim=1)
+                raw = cd[:, :k_new]
+            else:
+                gen = torch.Generator(device=dev).manual_seed(seed)
+                raw = torch.randn(
+                    self.d_model, k_new, generator=gen, device=dev, dtype=torch.float64
+                )
+        else:
+            gen = torch.Generator(device=dev).manual_seed(seed)
+            raw = torch.randn(self.d_model, k_new, generator=gen, device=dev, dtype=torch.float64)
         p_new, _ = torch.linalg.qr(raw)
         p_new = p_new[:, :k_new].to(device=dev, dtype=dt)
 
@@ -508,13 +616,57 @@ class V5EventGroup(nn.Module):
         self.c_bias = _pad_1d(self.c_bias, 0.0)
         self.b_raw = _pad_1d(self.b_raw, 0.0)
         self.eta_raw = _pad_1d(self.eta_raw, -1.0)
-        self.gamma_z_raw = _pad_1d(self.gamma_z_raw, 0.0)
-        self.gamma_a_raw = _pad_1d(self.gamma_a_raw, 0.0)
+        gz_fill = (
+            float(self.gamma_z_raw.detach().median().item())
+            if self.gamma_z_raw.numel() > 0
+            else self._init_gamma_logit
+        )
+        ga_fill = (
+            float(self.gamma_a_raw.detach().median().item())
+            if self.gamma_a_raw.numel() > 0
+            else self._init_gamma_logit
+        )
+        self.gamma_z_raw = _pad_1d(self.gamma_z_raw, gz_fill)
+        self.gamma_a_raw = _pad_1d(self.gamma_a_raw, ga_fill)
 
         new_ids = [f"{birth_tag}/{i}" for i in range(k_new)]
         self.unit_ids.extend(new_ids)
         self.u_g = new_u
         return new_ids
+
+    @torch.no_grad()
+    def retire_and_compact_units_(
+        self, remove_indices: Sequence[int], *, min_units: int = 8
+    ) -> list[str]:
+        """§41.11 / Equal-standing pruning: retire arbitrary old or new unit indices."""
+        if not remove_indices or self.u_g <= min_units:
+            return []
+        remove_set: set[int] = set()
+        for idx in sorted(set(int(i) for i in remove_indices)):
+            if 0 <= idx < self.u_g and (self.u_g - len(remove_set) > min_units):
+                remove_set.add(idx)
+        if not remove_set:
+            return []
+        keep_indices = [i for i in range(self.u_g) if i not in remove_set]
+        keep_t = torch.tensor(keep_indices, device=self.R.device, dtype=torch.long)
+        removed_ids = [self.unit_ids[i] for i in sorted(remove_set)]
+
+        self.R = nn.Parameter(self.R.detach().index_select(0, keep_t).clone())
+        self.W_in = nn.Parameter(self.W_in.detach().index_select(0, keep_t).clone())
+        self.M_z = nn.Parameter(self.M_z.detach().index_select(0, keep_t).clone())
+        self.C_proj = nn.Parameter(self.C_proj.detach().index_select(0, keep_t).clone())
+        self.W_out = nn.Parameter(self.W_out.detach().index_select(1, keep_t).clone())
+        self.P = nn.Parameter(self.P.detach().index_select(1, keep_t).clone())
+
+        self.c_bias = nn.Parameter(self.c_bias.detach().index_select(0, keep_t).clone())
+        self.b_raw = nn.Parameter(self.b_raw.detach().index_select(0, keep_t).clone())
+        self.eta_raw = nn.Parameter(self.eta_raw.detach().index_select(0, keep_t).clone())
+        self.gamma_z_raw = nn.Parameter(self.gamma_z_raw.detach().index_select(0, keep_t).clone())
+        self.gamma_a_raw = nn.Parameter(self.gamma_a_raw.detach().index_select(0, keep_t).clone())
+
+        self.unit_ids = [self.unit_ids[i] for i in keep_indices]
+        self.u_g = len(keep_indices)
+        return removed_ids
 
 
 class V5AdditiveResidualGroup(nn.Module):
@@ -662,6 +814,16 @@ class TaijiEventGraphV5(nn.Module):
         self.readout_q = nn.Linear(2 * c.d_model, c.d_model, dtype=dtype)
         self.readout_v = nn.Linear(c.d_model, 1, bias=False, dtype=dtype)
         nn.init.zeros_(self.readout_v.weight)
+        self.readout_res = nn.Linear(c.d_model, c.d_model, bias=False, dtype=dtype)
+        nn.init.zeros_(self.readout_res.weight)
+        self.mem_readout_proj = nn.Linear(c.d_model, c.d_model, bias=False, dtype=dtype)
+        nn.init.zeros_(self.mem_readout_proj.weight)
+        self.work_readout_proj = nn.Linear(c.d_model, c.d_model, bias=False, dtype=dtype)
+        nn.init.zeros_(self.work_readout_proj.weight)
+
+        # §41.16 #17: Joint argument distribution heads conditioned on (state, option)
+        self.arg_discrete_head = nn.Linear(2 * c.d_model, 4, dtype=dtype)
+        self.arg_cont_head = nn.Linear(2 * c.d_model, 2, dtype=dtype)
 
         # §41.16 #2: Learnable Object Slot Binding & Relation Bank (zero-out neutral init)
         self.n_obj_slots = 8
@@ -691,45 +853,78 @@ class TaijiEventGraphV5(nn.Module):
     # §41.16 #1 Common Readout, #2 Object Binding, #13 enc_rev & #14 Scaling
     # =========================================================================
     def common_group_readout(
-        self, h_list: list[torch.Tensor], goal: torch.Tensor | None = None
+        self,
+        h_list: list[torch.Tensor],
+        goal: torch.Tensor | None = None,
+        *,
+        res_h: list[torch.Tensor] | None = None,
     ) -> torch.Tensor:
         """#1: Group-count-invariant readout; returns explicit zero vector on empty `h_list`."""
         dev, dt = self.device, self.lambdas.dtype
-        if not h_list:
+        if not h_list and not res_h:
             return torch.zeros(self.cfg.d_model, device=dev, dtype=dt)
-        H = torch.stack(h_list, dim=0)  # (G, d)
-        g_vec = goal if goal is not None else torch.zeros(self.cfg.d_model, device=dev, dtype=dt)
-        g_rep = g_vec.unsqueeze(0).expand(H.shape[0], -1)
-        scores = self.readout_v(torch.tanh(self.readout_q(torch.cat([H, g_rep], dim=-1)))).squeeze(
-            -1
-        )
-        weights = F.softmax(scores, dim=0)
-        return cast(torch.Tensor, (weights.unsqueeze(-1) * H).sum(dim=0))
+        if not h_list:
+            base = torch.zeros(self.cfg.d_model, device=dev, dtype=dt)
+        else:
+            H = torch.stack(h_list, dim=0)  # (G, d)
+            g_vec = (
+                goal if goal is not None else torch.zeros(self.cfg.d_model, device=dev, dtype=dt)
+            )
+            g_rep = g_vec.unsqueeze(0).expand(H.shape[0], -1)
+            scores = self.readout_v(
+                torch.tanh(self.readout_q(torch.cat([H, g_rep], dim=-1)))
+            ).squeeze(-1)
+            weights = F.softmax(scores, dim=0)
+            base = cast(torch.Tensor, (weights.unsqueeze(-1) * H).sum(dim=0))
+        if res_h:
+            res_sum = torch.stack(res_h, dim=0).sum(dim=0)
+            base = base + self.readout_res(res_sum)
+        return base
 
     def bind_objects(
         self,
         slots: torch.Tensor | None,
         entity_obs: torch.Tensor,
+        *,
+        n_iters: int = 2,
     ) -> tuple[torch.Tensor, dict[str, Any]]:
-        """#2: Competitive slot attention binding (`entity_obs`: `(N, d)` -> updated `(K_obj, d)`)."""
+        """#2: Iterative competitive slot attention binding (`(N, d)` -> `(K_obj, d)`)."""
         S = self.obj_slot_init if slots is None else slots
+        if entity_obs.numel() == 0 or entity_obs.shape[0] == 0:
+            uniform = torch.full(
+                (self.n_obj_slots, 1),
+                1.0 / max(1, self.n_obj_slots),
+                device=S.device,
+                dtype=S.dtype,
+            )
+            return S, {
+                "slot_probs": uniform,
+                "identity_entropy_norm": 1.0,
+                "identity_uncertain": True,
+                "max_assignment_prob": 1.0 / max(1, self.n_obj_slots),
+            }
         K = self.obj_k(entity_obs)  # (N, d)
-        Q = self.obj_q(S)  # (K_obj, d)
         V = self.obj_v(entity_obs)  # (N, d)
-        attn_logits = (Q @ K.T) / math.sqrt(self.cfg.d_model)  # (K_obj, N)
-        # Competition across slots so distinct entities bind to distinct slots
-        slot_probs = F.softmax(attn_logits, dim=0)  # (K_obj, N)
-        denom = slot_probs.sum(dim=-1, keepdim=True).clamp(min=1e-6)
-        updates = (slot_probs @ V) / denom  # (K_obj, d)
-        next_slots = self.obj_gru(updates, S)
-        # Identity uncertainty via normalized slot assignment entropy
+        next_slots = S
+        slot_probs = torch.empty(
+            (self.n_obj_slots, entity_obs.shape[0]), device=S.device, dtype=S.dtype
+        )
+        for _ in range(max(1, int(n_iters))):
+            Q = self.obj_q(next_slots)  # (K_obj, d)
+            attn_logits = (Q @ K.T) / math.sqrt(self.cfg.d_model)  # (K_obj, N)
+            slot_probs = F.softmax(attn_logits, dim=0)  # (K_obj, N)
+            denom = slot_probs.sum(dim=-1, keepdim=True).clamp(min=1e-6)
+            updates = (slot_probs @ V) / denom  # (K_obj, d)
+            next_slots = self.obj_gru(updates, next_slots)
         ent = -(slot_probs * (slot_probs.clamp(min=1e-9)).log()).sum(dim=0).mean()
         max_ent = math.log(max(2, self.n_obj_slots))
         norm_ent = float(ent.item()) / max_ent
+        max_prob = float(slot_probs.max(dim=0).values.mean().item())
         return next_slots, {
             "slot_probs": slot_probs,
             "identity_entropy_norm": norm_ent,
             "identity_uncertain": norm_ent > 0.85,
+            "max_assignment_prob": max_prob,
         }
 
     def read_object_relations(self, slots: torch.Tensor, query: torch.Tensor) -> torch.Tensor:
@@ -741,7 +936,17 @@ class TaijiEventGraphV5(nn.Module):
 
     def encoder_param_names(self) -> list[str]:
         """#13: Exhaustive list of parameters whose update invalidates `enc_rev`."""
-        prefixes = ("text_organ.", "phi_enc.", "K_heads.", "V_heads.", "write_heads.", "lambdas")
+        prefixes = (
+            "text_organ.",
+            "phi_enc.",
+            "K_heads.",
+            "V_heads.",
+            "Q_heads.",
+            "write_heads.",
+            "r_e_out.",
+            "mem_readout_proj.",
+            "lambdas",
+        )
         return sorted(name for name, _ in self.named_parameters() if name.startswith(prefixes))
 
     def encoder_param_digest(self) -> str:
@@ -795,13 +1000,16 @@ class TaijiEventGraphV5(nn.Module):
             gh.append(rh.detach().clone())
             gz.append(rz.detach().clone())
             ga.append(ra.detach().clone())
-        A = [torch.zeros(c.mem_k, c.mem_k, device=dev, dtype=dt) for _ in range(c.n_evidence_heads)]
-        B = [torch.zeros(c.mem_k, c.mem_v, device=dev, dtype=dt) for _ in range(c.n_evidence_heads)]
+        n_ev = len(self.K_heads)
+        A = [torch.zeros(c.mem_k, c.mem_k, device=dev, dtype=dt) for _ in range(n_ev)]
+        B = [torch.zeros(c.mem_k, c.mem_v, device=dev, dtype=dt) for _ in range(n_ev)]
         w_work = [torch.zeros(c.d_model, device=dev, dtype=dt) for _ in range(c.n_groups)]
         res_h = [
             torch.zeros(c.d_model, device=dev, dtype=dt) for _ in range(len(self.residual_groups))
         ]
         expr = V5ExpressionState(dec_h=torch.zeros(c.d_model, device=dev, dtype=dt))
+        a_pub = [torch.zeros(c.mem_k, c.mem_k, device=dev, dtype=dt) for _ in range(n_ev)]
+        b_pub = [torch.zeros(c.mem_k, c.mem_v, device=dev, dtype=dt) for _ in range(n_ev)]
         return V5SubjectState(
             subject_id=subject_id,
             h=h,
@@ -818,7 +1026,31 @@ class TaijiEventGraphV5(nn.Module):
             expr_state=expr,
             res_h=res_h,
             obj_slots=self.obj_slot_init.detach().clone(),
+            event_h_history=[torch.zeros(c.d_model, device=dev, dtype=dt)],
+            A_by_scope={"public": a_pub},
+            B_by_scope={"public": b_pub},
+            ridge_scales=[1.0 for _ in range(n_ev)],
         )
+
+    @torch.no_grad()
+    def zero_init_untrained_auxiliary_columns_(self) -> dict[str, int]:
+        """Zero untrained auxiliary columns (`x_g[3d:]`, `q_proj[2d:]`) for safe Stage-1 migration."""
+        d = self.cfg.d_model
+        d2 = 2 * d
+        d3 = 3 * d
+        groups_updated = 0
+        cols_zeroed = 0
+        for g_mod in self.groups:
+            grp = cast(V5EventGroup, g_mod)
+            grp.q_proj.weight[:, d2:].zero_()
+            grp.R[:, d3:].zero_()
+            grp.C_proj[:, d3:].zero_()
+            grp.L_proj.weight[:, d3:].zero_()
+            grp.W_proj.weight[:, d3:].zero_()
+            groups_updated += 1
+            cols_zeroed += int(grp.q_proj.weight[:, d2:].numel()) + 2 * int(grp.R[:, d3:].numel())
+            cols_zeroed += 2 * int(grp.L_proj.weight[:, d3:].numel())
+        return {"groups_updated": groups_updated, "elements_zeroed": cols_zeroed}
 
     # =========================================================================
     # Operator 1: Flow (§41.4)
@@ -837,10 +1069,21 @@ class TaijiEventGraphV5(nn.Module):
             nxt.h[i] = state.mu_h[i] + eh * (state.h[i] - state.mu_h[i])
             nxt.z[i] = state.mu_z[i] + ez * (state.z[i] - state.mu_z[i])
             nxt.a[i] = ea * state.a[i]
-        for j in range(self.cfg.n_evidence_heads):
+        for j in range(len(self.K_heads)):
             decay = math.exp(-self.deltas[j] * dt)
-            nxt.A[j] = state.A[j] * decay
-            nxt.B[j] = state.B[j] * decay
+            if j < len(nxt.A):
+                nxt.A[j] = state.A[j] * decay
+                nxt.B[j] = state.B[j] * decay
+            for sc in nxt.A_by_scope:
+                if j < len(nxt.A_by_scope[sc]):
+                    nxt.A_by_scope[sc][j] = nxt.A_by_scope[sc][j] * decay
+                    nxt.B_by_scope[sc][j] = nxt.B_by_scope[sc][j] * decay
+        for r_idx, rg_mod in enumerate(self.residual_groups):
+            if r_idx < len(nxt.res_h):
+                rg = cast(V5AdditiveResidualGroup, rg_mod)
+                nxt.res_h[r_idx] = nxt.res_h[r_idx] * torch.exp(
+                    -F.softplus(rg.decay_rate).detach() * dt
+                )
         nxt.t_env = float(state.t_env + dt)
         return nxt
 
@@ -852,33 +1095,124 @@ class TaijiEventGraphV5(nn.Module):
     ) -> tuple[list[torch.Tensor], list[torch.Tensor], list[torch.Tensor]]:
         """Isolated record encoding (must NOT depend on live mixed `H` or `F`)."""
         phi = self.phi_enc(raw_vec)
-        ks = [bound_vec(self.K_heads[j](phi)) for j in range(self.cfg.n_evidence_heads)]
-        vs = [bound_vec(self.V_heads[j](phi)) for j in range(self.cfg.n_evidence_heads)]
-        ws = [
-            torch.sigmoid(self.write_heads[j](phi)).squeeze(-1)
-            for j in range(self.cfg.n_evidence_heads)
-        ]
+        n_ev = len(self.K_heads)
+        ks = [bound_vec(self.K_heads[j](phi)) for j in range(n_ev)]
+        vs = [bound_vec(self.V_heads[j](phi)) for j in range(n_ev)]
+        ws = [torch.sigmoid(self.write_heads[j](phi)).squeeze(-1) for j in range(n_ev)]
         return ks, vs, ws
 
-    def solve_F(self, A_j: torch.Tensor, B_j: torch.Tensor, head_idx: int) -> torch.Tensor:
-        lam = torch.clamp(self.lambdas[head_idx], min=self.cfg.lambda_min)
-        eye = torch.eye(self.cfg.mem_k, device=A_j.device, dtype=A_j.dtype)
-        L = torch.linalg.cholesky(lam * eye + A_j)
-        return torch.cholesky_solve(B_j, L)
+    def _ensure_scope_buckets_(self, state: V5SubjectState, scope: str) -> None:
+        dev, dt = self.device, self.lambdas.dtype
+        n_heads = len(self.K_heads)
+        while len(state.ridge_scales) < n_heads:
+            state.ridge_scales.append(1.0)
+        if scope not in state.A_by_scope:
+            state.A_by_scope[scope] = [
+                torch.zeros(self.cfg.mem_k, self.cfg.mem_k, device=dev, dtype=dt)
+                for _ in range(n_heads)
+            ]
+            state.B_by_scope[scope] = [
+                torch.zeros(self.cfg.mem_k, self.cfg.mem_v, device=dev, dtype=dt)
+                for _ in range(n_heads)
+            ]
+
+    def solve_F(
+        self, A_j: torch.Tensor, B_j: torch.Tensor, head_idx: int, *, scale: float = 1.0
+    ) -> torch.Tensor:
+        solve_dtype = torch.float64 if A_j.dtype == torch.float64 else torch.float32
+        lam = torch.clamp(self.lambdas[head_idx], min=self.cfg.lambda_min).to(
+            dtype=solve_dtype
+        ) * max(1e-9, float(scale))
+        A_s = A_j.to(dtype=solve_dtype)
+        B_s = B_j.to(dtype=solve_dtype)
+        eye = torch.eye(self.cfg.mem_k, device=A_s.device, dtype=solve_dtype)
+        L = torch.linalg.cholesky(lam * eye + A_s)
+        sol = torch.cholesky_solve(B_s, L)
+        return sol.to(dtype=B_j.dtype)
+
+    def _apply_ridge_mass_scaling_(self, state: V5SubjectState, head_idx: int) -> bool:
+        """#14: Enforce finite weight-mass budget with equation-preserving `(alpha*A, alpha*B, alpha*lam)`."""
+        tr_j = float(state.A[head_idx].trace().item())
+        if tr_j <= self.cfg.max_weight_mass or tr_j <= 1e-12:
+            return False
+        alpha = max(1e-9, (0.5 * self.cfg.max_weight_mass) / tr_j)
+        state.A[head_idx] = state.A[head_idx] * alpha
+        state.B[head_idx] = state.B[head_idx] * alpha
+        for sc in state.A_by_scope:
+            if head_idx < len(state.A_by_scope[sc]):
+                state.A_by_scope[sc][head_idx] = state.A_by_scope[sc][head_idx] * alpha
+                state.B_by_scope[sc][head_idx] = state.B_by_scope[sc][head_idx] * alpha
+        while len(state.ridge_scales) <= head_idx:
+            state.ridge_scales.append(1.0)
+        state.ridge_scales[head_idx] = float(state.ridge_scales[head_idx]) * alpha
+        return True
 
     def _rebuild_evidence_stats_(self, state: V5SubjectState) -> None:
-        """Exact rebuild from active contributions (used on Cholesky SPD fallback)."""
+        """Exact rebuild from active contributions (used on Cholesky SPD fallback & enc_rev migration)."""
         dev, dt = self.device, self.lambdas.dtype
-        for j in range(self.cfg.n_evidence_heads):
-            state.A[j] = torch.zeros(self.cfg.mem_k, self.cfg.mem_k, device=dev, dtype=dt)
-            state.B[j] = torch.zeros(self.cfg.mem_k, self.cfg.mem_v, device=dev, dtype=dt)
+        n_heads = len(self.K_heads)
+        state.A = [
+            torch.zeros(self.cfg.mem_k, self.cfg.mem_k, device=dev, dtype=dt)
+            for _ in range(n_heads)
+        ]
+        state.B = [
+            torch.zeros(self.cfg.mem_k, self.cfg.mem_v, device=dev, dtype=dt)
+            for _ in range(n_heads)
+        ]
+        state.A_by_scope = {}
+        state.B_by_scope = {}
+        state.ridge_scales = [1.0 for _ in range(n_heads)]
+        self._ensure_scope_buckets_(state, "public")
         for c in state.contributions:
-            if not c.active or c.enc_rev != state.enc_rev:
+            if not c.active or c.enc_rev != state.enc_rev or c.head_id >= n_heads:
                 continue
+            self._ensure_scope_buckets_(state, c.access_scope)
             dt_i = max(0.0, state.t_env - c.t_i)
             w_now = c.w * math.exp(-self.deltas[c.head_id] * dt_i)
-            state.A[c.head_id] = state.A[c.head_id] + w_now * torch.outer(c.k, c.k)
-            state.B[c.head_id] = state.B[c.head_id] + w_now * torch.outer(c.k, c.v)
+            kk = torch.outer(c.k, c.k)
+            kv = torch.outer(c.k, c.v)
+            state.A[c.head_id] = state.A[c.head_id] + w_now * kk
+            state.B[c.head_id] = state.B[c.head_id] + w_now * kv
+            state.A_by_scope[c.access_scope][c.head_id] = (
+                state.A_by_scope[c.access_scope][c.head_id] + w_now * kk
+            )
+            state.B_by_scope[c.access_scope][c.head_id] = (
+                state.B_by_scope[c.access_scope][c.head_id] + w_now * kv
+            )
+        for j in range(n_heads):
+            self._apply_ridge_mass_scaling_(state, j)
+
+    def migrate_enc_rev_(
+        self,
+        state: V5SubjectState,
+        *,
+        bump_if_changed: bool = True,
+    ) -> tuple[V5SubjectState, dict[str, Any]]:
+        """#13: Advance `enc_rev` if encoder params changed and re-encode retained raw records."""
+        nxt = state.clone_detached()
+        bumped = self.check_and_bump_enc_rev_(nxt) if bump_if_changed else False
+        reencoded = 0
+        dropped_no_raw = 0
+        for c in nxt.contributions:
+            if not c.active or c.enc_rev == nxt.enc_rev:
+                continue
+            if c.raw_vec is None:
+                c.active = False
+                dropped_no_raw += 1
+                continue
+            ks, vs, _ = self.encode_record(c.raw_vec)
+            if c.head_id < len(ks):
+                c.k = ks[c.head_id].detach()
+                c.v = vs[c.head_id].detach()
+                c.enc_rev = nxt.enc_rev
+                reencoded += 1
+        self._rebuild_evidence_stats_(nxt)
+        return nxt, {
+            "bumped": bumped,
+            "enc_rev": nxt.enc_rev,
+            "reencoded": reencoded,
+            "dropped_no_raw": dropped_no_raw,
+        }
 
     def op_evidence_edit(
         self,
@@ -887,12 +1221,12 @@ class TaijiEventGraphV5(nn.Module):
         action: Literal["add", "revoke", "reweight", "fact_update", "delete"],
         record_id: str = "",
         revision: int = 1,
-        source_kind: str = "external_observation",
+        source_kind: str | None = None,
         raw_vec: torch.Tensor | None = None,
         confidence: float = 1.0,
         dependencies: tuple[str, ...] = (),
         new_weight_scale: float = 1.0,
-        access_scope: str = "public",
+        access_scope: str | None = None,
         origin_source_id: str = "",
         supersedes_record_id: str = "",
     ) -> tuple[V5SubjectState, dict[str, Any]]:
@@ -901,37 +1235,68 @@ class TaijiEventGraphV5(nn.Module):
         if action in ("add", "fact_update"):
             if raw_vec is None:
                 raise ValueError(f"raw_vec is required for action='{action}'")
+            eff_source_kind = source_kind or "external_observation"
+            eff_scope = access_scope or "public"
             key = (str(record_id), int(revision))
             if key in nxt.seen_event_keys:
                 return nxt, {"op": action, "deduplicated": True}
-            # #11: Same-origin repost / self-summary / history replay gets 0.0 extra weight
-            origin = origin_source_id or record_id
-            is_repost = source_kind in ("self_summary", "history_replay") or any(
-                c.active and c.origin_source_id == origin and c.record_id != record_id
-                for c in nxt.contributions
-            )
+            # #12: Supersede old value BEFORE checking same-origin repost so valid updates are never masked
+            superseded_count = 0
             if action == "fact_update" and supersedes_record_id:
                 for c in nxt.contributions:
                     if c.active and c.record_id == supersedes_record_id:
+                        self._ensure_scope_buckets_(nxt, c.access_scope)
+                        sc_j = (
+                            nxt.ridge_scales[c.head_id]
+                            if c.head_id < len(nxt.ridge_scales)
+                            else 1.0
+                        )
                         dt_i = max(0.0, nxt.t_env - c.t_i)
-                        w_now = c.w * math.exp(-self.deltas[c.head_id] * dt_i)
-                        nxt.A[c.head_id] = nxt.A[c.head_id] - w_now * torch.outer(c.k, c.k)
-                        nxt.B[c.head_id] = nxt.B[c.head_id] - w_now * torch.outer(c.k, c.v)
+                        w_now = c.w * math.exp(-self.deltas[c.head_id] * dt_i) * sc_j
+                        kk = torch.outer(c.k, c.k)
+                        kv = torch.outer(c.k, c.v)
+                        nxt.A[c.head_id] = nxt.A[c.head_id] - w_now * kk
+                        nxt.B[c.head_id] = nxt.B[c.head_id] - w_now * kv
+                        nxt.A_by_scope[c.access_scope][c.head_id] = (
+                            nxt.A_by_scope[c.access_scope][c.head_id] - w_now * kk
+                        )
+                        nxt.B_by_scope[c.access_scope][c.head_id] = (
+                            nxt.B_by_scope[c.access_scope][c.head_id] - w_now * kv
+                        )
                         c.active = False
                         c.superseded_by = str(record_id)
+                        superseded_count += 1
+            # #11: Same-origin repost / self-summary / history replay gets 0.0 extra weight
+            origin = origin_source_id or record_id
+            is_repost = eff_source_kind in ("self_summary", "history_replay") or any(
+                c.active and c.w > 0.0 and c.origin_source_id == origin and c.record_id != record_id
+                for c in nxt.contributions
+            )
             nxt.seen_event_keys.add(key)
+            self._ensure_scope_buckets_(nxt, str(eff_scope))
             ks, vs, ws = self.encode_record(raw_vec)
+            raw_det = raw_vec.detach().clone()
             eff_conf = 0.0 if is_repost else max(0.0, float(confidence))
+            scaled_heads: list[int] = []
             for j in range(len(self.K_heads)):
+                sc_j = nxt.ridge_scales[j] if j < len(nxt.ridge_scales) else 1.0
                 w_val = float(eff_conf * ws[j].detach().item())
                 kd, vd = ks[j].detach(), vs[j].detach()
-                nxt.A[j] = nxt.A[j] + w_val * torch.outer(kd, kd)
-                nxt.B[j] = nxt.B[j] + w_val * torch.outer(kd, vd)
+                kk = torch.outer(kd, kd)
+                kv = torch.outer(kd, vd)
+                nxt.A[j] = nxt.A[j] + (w_val * sc_j) * kk
+                nxt.B[j] = nxt.B[j] + (w_val * sc_j) * kv
+                nxt.A_by_scope[str(eff_scope)][j] = (
+                    nxt.A_by_scope[str(eff_scope)][j] + (w_val * sc_j) * kk
+                )
+                nxt.B_by_scope[str(eff_scope)][j] = (
+                    nxt.B_by_scope[str(eff_scope)][j] + (w_val * sc_j) * kv
+                )
                 nxt.contributions.append(
                     V5EvidenceContribution(
                         record_id=str(record_id),
                         revision=int(revision),
-                        source_kind=str(source_kind),
+                        source_kind=str(eff_source_kind),
                         enc_rev=nxt.enc_rev,
                         head_id=j,
                         k=kd,
@@ -940,66 +1305,127 @@ class TaijiEventGraphV5(nn.Module):
                         t_i=nxt.t_env,
                         dependencies=tuple(dependencies),
                         active=True,
-                        access_scope=str(access_scope),
+                        access_scope=str(eff_scope),
                         origin_source_id=str(origin),
+                        raw_vec=raw_det,
                     )
+                )
+                if self._apply_ridge_mass_scaling_(nxt, j):
+                    scaled_heads.append(j)
+            # #15: Bounded contribution retention; record exact revocation horizon loss cleanly
+            evicted_now = 0
+            while len(nxt.contributions) > self.cfg.max_contributions:
+                nxt.contributions.pop(0)
+                evicted_now += 1
+            if evicted_now > 0:
+                nxt.evicted_contribution_count += evicted_now
+                nxt.exact_revocation_guaranteed = False
+                nxt.exact_revocation_horizon_seq = max(
+                    nxt.exact_revocation_horizon_seq, nxt.event_seq
                 )
             return nxt, {
                 "op": action,
                 "deduplicated": False,
                 "repost_suppressed": is_repost,
+                "superseded_contributions": superseded_count,
+                "scaled_heads": scaled_heads,
+                "evicted_contributions": evicted_now,
                 "record_id": record_id,
             }
 
         if action in ("revoke", "delete"):
             revoked_count = 0
+            deleted_keys: set[tuple[str, int]] = set()
+            deleted_records: set[str] = set()
             remaining_contribs: list[V5EvidenceContribution] = []
+            has_id_or_kind = bool(source_kind) or bool(record_id)
             for c in nxt.contributions:
+                match_id_kind = (bool(source_kind) and c.source_kind == source_kind) or (
+                    bool(record_id) and (c.record_id == record_id or record_id in c.dependencies)
+                )
+                match_scope = bool(access_scope) and c.access_scope == access_scope
                 matched = (
-                    (source_kind and c.source_kind == source_kind)
-                    or (record_id and (c.record_id == record_id or record_id in c.dependencies))
-                    or (
-                        access_scope
-                        and action == "revoke"
-                        and c.access_scope == access_scope
-                        and not source_kind
-                        and not record_id
-                    )
+                    (match_id_kind and (match_scope if access_scope else True))
+                    if has_id_or_kind
+                    else match_scope
                 )
                 if matched:
                     if c.active:
+                        self._ensure_scope_buckets_(nxt, c.access_scope)
+                        sc_j = (
+                            nxt.ridge_scales[c.head_id]
+                            if c.head_id < len(nxt.ridge_scales)
+                            else 1.0
+                        )
                         dt_i = max(0.0, nxt.t_env - c.t_i)
-                        w_now = c.w * math.exp(-self.deltas[c.head_id] * dt_i)
-                        nxt.A[c.head_id] = nxt.A[c.head_id] - w_now * torch.outer(c.k, c.k)
-                        nxt.B[c.head_id] = nxt.B[c.head_id] - w_now * torch.outer(c.k, c.v)
+                        w_now = c.w * math.exp(-self.deltas[c.head_id] * dt_i) * sc_j
+                        kk = torch.outer(c.k, c.k)
+                        kv = torch.outer(c.k, c.v)
+                        nxt.A[c.head_id] = nxt.A[c.head_id] - w_now * kk
+                        nxt.B[c.head_id] = nxt.B[c.head_id] - w_now * kv
+                        nxt.A_by_scope[c.access_scope][c.head_id] = (
+                            nxt.A_by_scope[c.access_scope][c.head_id] - w_now * kk
+                        )
+                        nxt.B_by_scope[c.access_scope][c.head_id] = (
+                            nxt.B_by_scope[c.access_scope][c.head_id] - w_now * kv
+                        )
                         c.active = False
                         revoked_count += 1
                     if action == "delete":
-                        # #12: Hard delete erases vector & contribution completely (never retained)
+                        # #12: Hard delete erases vector, raw_vec, seen key & contribution completely
                         c.k.zero_()
                         c.v.zero_()
+                        if c.raw_vec is not None:
+                            c.raw_vec.zero_()
+                        deleted_keys.add((c.record_id, c.revision))
+                        deleted_records.add(c.record_id)
                         continue
                 remaining_contribs.append(c)
             nxt.contributions = remaining_contribs
+            if action == "delete":
+                nxt.seen_event_keys.difference_update(deleted_keys)
+                for dr in sorted(deleted_records):
+                    if dr not in nxt.param_unlearning_required:
+                        nxt.param_unlearning_required.append(dr)
 
-            kept_buf, kept_src = [], []
-            for bv, srcs in zip(nxt.work_buffer, nxt.work_buffer_sources, strict=True):
-                if (source_kind and source_kind in srcs) or (record_id and record_id in srcs):
+            kept_buf, kept_src, kept_sc = [], [], []
+            padded_scopes = list(nxt.work_buffer_scopes) + [()] * max(
+                0, len(nxt.work_buffer) - len(nxt.work_buffer_scopes)
+            )
+            for bv, srcs, scs in zip(
+                nxt.work_buffer,
+                nxt.work_buffer_sources,
+                padded_scopes[: len(nxt.work_buffer)],
+                strict=True,
+            ):
+                if (
+                    (source_kind and source_kind in srcs)
+                    or (record_id and record_id in srcs)
+                    or (access_scope and not source_kind and not record_id and access_scope in scs)
+                ):
                     continue
                 kept_buf.append(bv)
                 kept_src.append(srcs)
+                kept_sc.append(scs)
             nxt.work_buffer = kept_buf
             nxt.work_buffer_sources = kept_src
+            nxt.work_buffer_scopes = kept_sc
 
             rebuilt = False
             for j in range(len(self.K_heads)):
+                sc_j = nxt.ridge_scales[j] if j < len(nxt.ridge_scales) else 1.0
                 try:
-                    self.solve_F(nxt.A[j], nxt.B[j], j)
+                    self.solve_F(nxt.A[j], nxt.B[j], j, scale=sc_j)
                 except RuntimeError:
                     self._rebuild_evidence_stats_(nxt)
                     rebuilt = True
                     break
-            return nxt, {"op": action, "revoked_contributions": revoked_count, "rebuilt": rebuilt}
+            return nxt, {
+                "op": action,
+                "revoked_contributions": revoked_count,
+                "rebuilt": rebuilt,
+                "exact_revocation_guaranteed": nxt.exact_revocation_guaranteed,
+            }
 
         if action == "reweight":
             reweighted = 0
@@ -1008,12 +1434,22 @@ class TaijiEventGraphV5(nn.Module):
                     (source_kind and c.source_kind == source_kind)
                     or (record_id and c.record_id == record_id)
                 ):
+                    self._ensure_scope_buckets_(nxt, c.access_scope)
+                    sc_j = nxt.ridge_scales[c.head_id] if c.head_id < len(nxt.ridge_scales) else 1.0
                     dt_i = max(0.0, nxt.t_env - c.t_i)
                     decay = math.exp(-self.deltas[c.head_id] * dt_i)
                     new_w = max(0.0, c.w * float(new_weight_scale))
-                    delta_w = (new_w - c.w) * decay
-                    nxt.A[c.head_id] = nxt.A[c.head_id] + delta_w * torch.outer(c.k, c.k)
-                    nxt.B[c.head_id] = nxt.B[c.head_id] + delta_w * torch.outer(c.k, c.v)
+                    delta_w = (new_w - c.w) * decay * sc_j
+                    kk = torch.outer(c.k, c.k)
+                    kv = torch.outer(c.k, c.v)
+                    nxt.A[c.head_id] = nxt.A[c.head_id] + delta_w * kk
+                    nxt.B[c.head_id] = nxt.B[c.head_id] + delta_w * kv
+                    nxt.A_by_scope[c.access_scope][c.head_id] = (
+                        nxt.A_by_scope[c.access_scope][c.head_id] + delta_w * kk
+                    )
+                    nxt.B_by_scope[c.access_scope][c.head_id] = (
+                        nxt.B_by_scope[c.access_scope][c.head_id] + delta_w * kv
+                    )
                     c.w = new_w
                     reweighted += 1
             return nxt, {"op": "reweight", "reweighted_contributions": reweighted}
@@ -1027,24 +1463,54 @@ class TaijiEventGraphV5(nn.Module):
         *,
         allowed_scopes: set[str] | None = None,
     ) -> torch.Tensor:
-        """#9: Scope-isolated evidence read; when `allowed_scopes` is set, builds stats strictly from authorized scopes."""
+        """#9: Scope-isolated evidence read using physically isolated per-scope sufficient statistics."""
         dev, dt = self.device, self.lambdas.dtype
-        reads = []
+        reads: list[torch.Tensor] = []
+        any_evidence = False
+        has_scope_buckets = len(state.A_by_scope) > 0
         for j in range(len(self.K_heads)):
+            sc_j = state.ridge_scales[j] if j < len(state.ridge_scales) else 1.0
             if allowed_scopes is None:
-                A_j, B_j = state.A[j], state.B[j]
+                A_j = (
+                    state.A[j]
+                    if j < len(state.A)
+                    else torch.zeros(self.cfg.mem_k, self.cfg.mem_k, device=dev, dtype=dt)
+                )
+                B_j = (
+                    state.B[j]
+                    if j < len(state.B)
+                    else torch.zeros(self.cfg.mem_k, self.cfg.mem_v, device=dev, dtype=dt)
+                )
+            elif has_scope_buckets:
+                A_j = torch.zeros(self.cfg.mem_k, self.cfg.mem_k, device=dev, dtype=dt)
+                B_j = torch.zeros(self.cfg.mem_k, self.cfg.mem_v, device=dev, dtype=dt)
+                for sc in allowed_scopes:
+                    if sc in state.A_by_scope and j < len(state.A_by_scope[sc]):
+                        A_j = A_j + state.A_by_scope[sc][j]
+                        B_j = B_j + state.B_by_scope[sc][j]
             else:
                 A_j = torch.zeros(self.cfg.mem_k, self.cfg.mem_k, device=dev, dtype=dt)
                 B_j = torch.zeros(self.cfg.mem_k, self.cfg.mem_v, device=dev, dtype=dt)
                 for c in state.contributions:
-                    if c.active and c.head_id == j and c.access_scope in allowed_scopes:
+                    if (
+                        c.active
+                        and c.head_id == j
+                        and c.enc_rev == state.enc_rev
+                        and c.access_scope in allowed_scopes
+                    ):
                         dt_i = max(0.0, state.t_env - c.t_i)
-                        w_now = c.w * math.exp(-self.deltas[j] * dt_i)
+                        w_now = c.w * math.exp(-self.deltas[j] * dt_i) * sc_j
                         A_j = A_j + w_now * torch.outer(c.k, c.k)
                         B_j = B_j + w_now * torch.outer(c.k, c.v)
-            F_j = self.solve_F(A_j, B_j, j)
-            q_j = bound_vec(self.Q_heads[j](query))
-            reads.append(F_j.T @ q_j)
+            if B_j.requires_grad or float(B_j.abs().sum().item()) > 0.0:
+                any_evidence = True
+                F_j = self.solve_F(A_j, B_j, j, scale=sc_j)
+                q_j = bound_vec(self.Q_heads[j](query))
+                reads.append(F_j.T @ q_j)
+            else:
+                reads.append(torch.zeros(self.cfg.mem_v, device=dev, dtype=dt))
+        if not any_evidence:
+            return torch.zeros(self.cfg.d_model, device=dev, dtype=dt)
         return cast(torch.Tensor, self.r_e_out(torch.cat(reads, dim=-1)))
 
     def read_evidence_support_sets(
@@ -1052,28 +1518,47 @@ class TaijiEventGraphV5(nn.Module):
         state: V5SubjectState,
         query: torch.Tensor,
         support_sets: list[set[str]],
+        *,
+        allowed_scopes: set[str] | None = None,
     ) -> list[dict[str, Any]]:
         """§41.6 conflict-isolated query-side reads over up to `max_support_sets` record subsets."""
         out: list[dict[str, Any]] = []
         dev, dt = self.device, self.lambdas.dtype
+        n_heads = len(self.K_heads)
         for subset in support_sets[: self.cfg.max_support_sets]:
             reads = []
-            for j in range(self.cfg.n_evidence_heads):
+            any_ev = False
+            for j in range(n_heads):
                 A_l = torch.zeros(self.cfg.mem_k, self.cfg.mem_k, device=dev, dtype=dt)
                 B_l = torch.zeros(self.cfg.mem_k, self.cfg.mem_v, device=dev, dtype=dt)
                 for c in state.contributions:
-                    if c.active and c.head_id == j and c.record_id in subset:
+                    if (
+                        c.active
+                        and c.head_id == j
+                        and c.enc_rev == state.enc_rev
+                        and c.record_id in subset
+                        and (allowed_scopes is None or c.access_scope in allowed_scopes)
+                    ):
                         dt_i = max(0.0, state.t_env - c.t_i)
                         w_now = c.w * math.exp(-self.deltas[j] * dt_i)
                         A_l = A_l + w_now * torch.outer(c.k, c.k)
                         B_l = B_l + w_now * torch.outer(c.k, c.v)
-                F_l = self.solve_F(A_l, B_l, j)
-                q_j = bound_vec(self.Q_heads[j](query))
-                reads.append(F_l.T @ q_j)
+                if float(B_l.abs().sum().item()) > 0.0:
+                    any_ev = True
+                    F_l = self.solve_F(A_l, B_l, j)
+                    q_j = bound_vec(self.Q_heads[j](query))
+                    reads.append(F_l.T @ q_j)
+                else:
+                    reads.append(torch.zeros(self.cfg.mem_v, device=dev, dtype=dt))
+            read_vec = (
+                cast(torch.Tensor, self.r_e_out(torch.cat(reads, dim=-1)))
+                if any_ev
+                else torch.zeros(self.cfg.d_model, device=dev, dtype=dt)
+            )
             out.append(
                 {
                     "support_record_ids": sorted(subset),
-                    "read_vec": self.r_e_out(torch.cat(reads, dim=-1)),
+                    "read_vec": read_vec,
                 }
             )
         return out
@@ -1092,10 +1577,12 @@ class TaijiEventGraphV5(nn.Module):
         source_emb: torch.Tensor,
         drives: torch.Tensor,
         allowed_scopes: set[str] | None = None,
+        entity_obs: torch.Tensor | None = None,
     ) -> V5SubjectState:
         """Synchronous observation jump using pre-jump `h^-` snapshot (`ell_g` independent of `dt`)."""
         r_e = self.read_evidence(state, goal_n, allowed_scopes=allowed_scopes)
-        next_obj_slots, _ = self.bind_objects(state.obj_slots, u_n.unsqueeze(0))
+        obs_entities = entity_obs if entity_obs is not None else u_n.unsqueeze(0)
+        next_obj_slots, obj_info = self.bind_objects(state.obj_slots, obs_entities)
         obj_rel = self.read_object_relations(next_obj_slots, goal_n)
         r_e = r_e + obj_rel
         h_prev_norm = [scale_floor_norm(h_g) for h_g in state.h]
@@ -1159,6 +1646,9 @@ class TaijiEventGraphV5(nn.Module):
             new_gz.append(gz)
             new_ga.append(ga)
 
+        new_h_agg = self.common_group_readout(new_h, goal_n)
+        next_h_hist = [*state.event_h_history, new_h_agg][-self.cfg.work_buffer_cap :]
+
         return V5SubjectState(
             subject_id=state.subject_id,
             h=new_h,
@@ -1178,6 +1668,17 @@ class TaijiEventGraphV5(nn.Module):
             contributions=state.contributions,
             work_buffer=state.work_buffer,
             work_buffer_sources=state.work_buffer_sources,
+            work_buffer_scopes=state.work_buffer_scopes,
+            event_h_history=next_h_hist,
+            A_by_scope=state.A_by_scope,
+            B_by_scope=state.B_by_scope,
+            ridge_scales=list(state.ridge_scales),
+            last_identity_entropy_norm=float(obj_info["identity_entropy_norm"]),
+            last_identity_uncertain=bool(obj_info["identity_uncertain"]),
+            exact_revocation_horizon_seq=int(state.exact_revocation_horizon_seq),
+            exact_revocation_guaranteed=bool(state.exact_revocation_guaranteed),
+            evicted_contribution_count=int(state.evicted_contribution_count),
+            param_unlearning_required=list(state.param_unlearning_required),
             t_env=state.t_env,
             event_seq=state.event_seq + 1,
             compute_step=state.compute_step + 1,
@@ -1196,11 +1697,61 @@ class TaijiEventGraphV5(nn.Module):
         source_mode: torch.Tensor,
         n_microsteps: int = 2,
         dep_sources: tuple[str, ...] = (),
+        dep_scopes: tuple[str, ...] = (),
         allowed_scopes: set[str] | None = None,
+        differentiable: bool = False,
+        reset_work: bool = False,
     ) -> V5SubjectState:
-        """Goal-conditioned GRU microsteps on `W`; strictly zero mutation to `H/Z/A/M_E/t_env`."""
-        nxt = state.clone_detached()
-        r_e = self.read_evidence(nxt, goal, allowed_scopes=allowed_scopes).detach()
+        """Goal-conditioned GRU microsteps on `W`; zero mutation to `H/Z/A/M_E/t_env`."""
+        nxt = (
+            V5SubjectState(
+                subject_id=state.subject_id,
+                h=list(state.h),
+                z=list(state.z),
+                a=list(state.a),
+                mu_h=list(state.mu_h),
+                mu_z=list(state.mu_z),
+                gamma_h=list(state.gamma_h),
+                gamma_z=list(state.gamma_z),
+                gamma_a=list(state.gamma_a),
+                A=list(state.A),
+                B=list(state.B),
+                w_work=list(state.w_work),
+                expr_state=state.expr_state,
+                res_h=list(state.res_h),
+                obj_slots=state.obj_slots,
+                contributions=list(state.contributions),
+                work_buffer=list(state.work_buffer),
+                work_buffer_sources=list(state.work_buffer_sources),
+                work_buffer_scopes=list(state.work_buffer_scopes),
+                event_h_history=list(state.event_h_history),
+                A_by_scope={k: list(xs) for k, xs in state.A_by_scope.items()},
+                B_by_scope={k: list(xs) for k, xs in state.B_by_scope.items()},
+                ridge_scales=list(state.ridge_scales),
+                last_identity_entropy_norm=float(state.last_identity_entropy_norm),
+                last_identity_uncertain=bool(state.last_identity_uncertain),
+                exact_revocation_horizon_seq=int(state.exact_revocation_horizon_seq),
+                exact_revocation_guaranteed=bool(state.exact_revocation_guaranteed),
+                evicted_contribution_count=int(state.evicted_contribution_count),
+                param_unlearning_required=list(state.param_unlearning_required),
+                t_env=float(state.t_env),
+                event_seq=int(state.event_seq),
+                compute_step=int(state.compute_step),
+                enc_rev=int(state.enc_rev),
+                seen_event_keys=set(state.seen_event_keys),
+            )
+            if differentiable
+            else state.clone_detached()
+        )
+        r_e = self.read_evidence(nxt, goal, allowed_scopes=allowed_scopes)
+        if nxt.obj_slots is not None:
+            r_e = r_e + self.read_object_relations(nxt.obj_slots, goal)
+        if not differentiable:
+            r_e = r_e.detach()
+        if reset_work:
+            nxt.w_work = [
+                torch.tanh(cast(V5EventGroup, gm).W_init_work(goal)) for gm in self.groups
+            ]
         for _ in range(max(0, int(n_microsteps))):
             buf_vec = (
                 torch.stack(nxt.work_buffer[-self.cfg.work_buffer_cap :], dim=0).mean(dim=0)
@@ -1215,11 +1766,14 @@ class TaijiEventGraphV5(nn.Module):
                 j_g = torch.sigmoid(grp.work_j(xi_g))
                 w_hat = torch.tanh(grp.work_u(r_g * nxt.w_work[g_idx]) + grp.work_v(c_g))
                 nxt.w_work[g_idx] = (1.0 - j_g) * nxt.w_work[g_idx] + j_g * w_hat
-            nxt.work_buffer.append(nxt.w_work[0].detach().clone())
+            w_summary = self.common_group_readout(nxt.w_work, goal)
+            nxt.work_buffer.append(w_summary if differentiable else w_summary.detach().clone())
             nxt.work_buffer_sources.append(tuple(dep_sources))
+            nxt.work_buffer_scopes.append(tuple(dep_scopes))
             if len(nxt.work_buffer) > self.cfg.work_buffer_cap:
                 nxt.work_buffer = nxt.work_buffer[-self.cfg.work_buffer_cap :]
                 nxt.work_buffer_sources = nxt.work_buffer_sources[-self.cfg.work_buffer_cap :]
+                nxt.work_buffer_scopes = nxt.work_buffer_scopes[-self.cfg.work_buffer_cap :]
             nxt.compute_step += 1
         return nxt
 
@@ -1238,21 +1792,33 @@ class TaijiEventGraphV5(nn.Module):
         uncertainty: float = 0.0,
         memory_pressure: float = 0.0,
         goal: torch.Tensor | None = None,
+        allowed_scopes: set[str] | None = None,
+        sample_action: bool = False,
+        forced_option_idx: int | None = None,
+        forced_arg_discrete_idx: int | None = None,
+        forced_arg_cont_sample: torch.Tensor | float | None = None,
+        fallback_mode: Literal["wait", "verify", "refuse"] = "wait",
     ) -> dict[str, torch.Tensor]:
-        """Select legal option via conditioned policy `pi(o|s)`, value `V(s)`, termination `beta`."""
-        h_agg = self.common_group_readout(state.h, goal)
+        """Select legal option via conditioned policy `pi(o|s)`, value `V(s)`, Q, risk, & termination `beta`."""
+        base_h = self.common_group_readout(state.h, goal)
+        h_agg = base_h + self._compute_wb_sliding_context_single(base_h, state.event_h_history)
+        if state.res_h:
+            h_agg = h_agg + self.readout_res(torch.stack(state.res_h, dim=0).sum(dim=0))
+        g_q = goal if goal is not None else torch.zeros_like(h_agg)
         if state.obj_slots is not None:
-            g_q = goal if goal is not None else torch.zeros_like(h_agg)
             h_agg = h_agg + self.read_object_relations(state.obj_slots, g_q)
-        w_agg = self.common_group_readout(state.w_work, goal)
+        mem_r = self.read_evidence(state, g_q, allowed_scopes=allowed_scopes)
+        h_agg = h_agg + self.mem_readout_proj(mem_r)
+        w_agg = self.work_readout_proj(self.common_group_readout(state.w_work, goal))
+        eff_unc = float(uncertainty) + (0.25 if state.last_identity_uncertain else 0.0)
         scalars = torch.tensor(
-            [float(time_remaining), float(uncertainty), float(memory_pressure)],
+            [float(time_remaining), eff_unc, float(memory_pressure)],
             device=h_agg.device,
             dtype=h_agg.dtype,
         )
         s = self.opt_state_enc(torch.cat([h_agg, w_agg, drives, scalars], dim=-1))
         ps = self.opt_P(s)
-        logits, qs, risks = [], [], []
+        logits, qs, risks, betas = [], [], [], []
         for idx in range(self.cfg.n_options):
             e_o = self.opt_emb(torch.tensor(idx, device=h_agg.device, dtype=torch.long))
             y_o = torch.cat(
@@ -1262,68 +1828,116 @@ class TaijiEventGraphV5(nn.Module):
             logits.append(out[0])
             qs.append(out[1])
             risks.append(out[2])
+            betas.append(self.term_head(torch.cat([s, e_o], dim=-1)).squeeze(-1))
         logit_vec = torch.stack(logits)
+        q_vec = torch.stack(qs)
+        risk_vec = torch.stack(risks)
+        beta_term_all = torch.sigmoid(torch.stack(betas))
         val = self.value_head(s).squeeze(-1)
-        # #8: Never call softmax on all -inf; return explicit safe fallback exit (`wait`)
-        if not bool(legal_mask.any().item()):
-            wait_idx = V5_OPTION_KINDS.index("wait")
+
+        all_illegal = not bool(legal_mask.any().item())
+        if all_illegal:
+            fb_kind = "verify" if fallback_mode == "verify" else "wait"
+            chosen = V5_OPTION_KINDS.index(fb_kind)
             probs = torch.zeros_like(logit_vec)
-            probs[wait_idx] = 1.0
-            beta_term = torch.sigmoid(
-                self.term_head(
-                    torch.cat(
-                        [
-                            s,
-                            self.opt_emb(
-                                torch.tensor(wait_idx, device=h_agg.device, dtype=torch.long)
-                            ),
-                        ],
-                        dim=-1,
-                    )
-                )
-            ).squeeze(-1)
-            return {
-                "probs": probs,
-                "logits": logit_vec,
-                "value": val,
-                "beta_term": beta_term,
-                "q": torch.stack(qs),
-                "risk": torch.stack(risks),
-                "chosen_idx": torch.tensor(wait_idx, device=h_agg.device, dtype=torch.long),
-                "all_illegal_fallback": torch.tensor(True, device=h_agg.device),
-            }
-        masked_logits = logit_vec.masked_fill(~legal_mask, float("-inf"))
-        probs = F.softmax(masked_logits, dim=-1)
-        chosen = int(torch.argmax(probs).item())
-        beta_term = torch.sigmoid(
-            self.term_head(
-                torch.cat(
-                    [s, self.opt_emb(torch.tensor(chosen, device=h_agg.device, dtype=torch.long))],
-                    dim=-1,
-                )
-            )
-        ).squeeze(-1)
+            probs[chosen] = 1.0
+        else:
+            masked_logits = logit_vec.masked_fill(~legal_mask, float("-inf"))
+            probs = F.softmax(masked_logits, dim=-1)
+            if forced_option_idx is not None and bool(legal_mask[forced_option_idx].item()):
+                chosen = int(forced_option_idx)
+            elif sample_action:
+                chosen = int(torch.multinomial(probs.detach().clamp(min=1e-9), 1).item())
+            else:
+                chosen = int(torch.argmax(probs).item())
+
+        beta_term = beta_term_all[chosen]
+        e_chosen = self.opt_emb(torch.tensor(chosen, device=h_agg.device, dtype=torch.long))
+        arg_in = torch.cat([s, e_chosen], dim=-1)
+        arg_disc_logits = self.arg_discrete_head(arg_in)
+        arg_disc_probs = F.softmax(arg_disc_logits, dim=-1)
+        if forced_arg_discrete_idx is not None:
+            arg_disc_idx = int(forced_arg_discrete_idx)
+        elif sample_action and not all_illegal:
+            arg_disc_idx = int(torch.multinomial(arg_disc_probs.detach().clamp(min=1e-9), 1).item())
+        else:
+            arg_disc_idx = int(torch.argmax(arg_disc_probs).item())
+        arg_cont_raw = self.arg_cont_head(arg_in)
+        cont_mu = arg_cont_raw[0]
+        cont_std = F.softplus(arg_cont_raw[1]).clamp(min=1e-3, max=2.0)
+        if forced_arg_cont_sample is not None:
+            arg_cont_sample = torch.as_tensor(
+                forced_arg_cont_sample, device=cont_mu.device, dtype=cont_mu.dtype
+            ).detach()
+        elif sample_action and not all_illegal:
+            noise = torch.randn_like(cont_mu) * cont_std.detach()
+            arg_cont_sample = (cont_mu + noise).detach()
+        else:
+            arg_cont_sample = cont_mu.detach()
+        log_p_template = torch.log(probs[chosen].clamp(min=1e-9))
+        log_p_disc = torch.log(arg_disc_probs[arg_disc_idx].clamp(min=1e-9))
+        log_p_cont = -0.5 * (
+            ((arg_cont_sample - cont_mu) / cont_std).pow(2)
+            + 2.0 * torch.log(cont_std)
+            + math.log(2.0 * math.pi)
+        )
+        joint_log_prob = log_p_template + log_p_disc + log_p_cont
+
+        q_selected = q_vec[chosen]
         return {
             "probs": probs,
             "logits": logit_vec,
             "value": val,
             "beta_term": beta_term,
-            "q": torch.stack(qs),
-            "risk": torch.stack(risks),
+            "beta_term_all": beta_term_all,
+            "q": q_vec,
+            "q_selected": q_selected,
+            "q_advantage": q_selected - val.detach(),
+            "policy_expected_q": (probs * q_vec).sum(),
+            "risk": risk_vec,
+            "risk_probs": torch.sigmoid(risk_vec),
+            "risk_horizon_s": torch.tensor(
+                self.cfg.risk_horizon_s, device=h_agg.device, dtype=h_agg.dtype
+            ),
+            "arg_discrete_idx": torch.tensor(arg_disc_idx, device=h_agg.device, dtype=torch.long),
+            "arg_discrete_probs": arg_disc_probs,
+            "arg_cont_raw_sample": arg_cont_sample,
+            "arg_cont_budget": torch.sigmoid(arg_cont_sample),
+            "log_p_template": log_p_template,
+            "log_p_args": log_p_disc + log_p_cont,
+            "joint_log_prob": joint_log_prob,
             "chosen_idx": torch.tensor(chosen, device=h_agg.device, dtype=torch.long),
-            "all_illegal_fallback": torch.tensor(False, device=h_agg.device),
+            "all_illegal_fallback": torch.tensor(all_illegal, device=h_agg.device),
         }
 
     # =========================================================================
     # World Prediction & Bounded Imagination (§41.7)
     # =========================================================================
     def predict_world(
-        self, state: V5SubjectState, goal: torch.Tensor, action: torch.Tensor, dt: float
+        self,
+        state: V5SubjectState,
+        goal: torch.Tensor,
+        action: torch.Tensor,
+        dt: float,
+        *,
+        horizon_dt: float | None = None,
+        time_unit_s: float | None = None,
+        allowed_scopes: set[str] | None = None,
     ) -> dict[str, torch.Tensor]:
-        h_agg = self.common_group_readout(state.h, goal)
+        base_h = self.common_group_readout(state.h, goal)
+        h_agg = base_h + self._compute_wb_sliding_context_single(base_h, state.event_h_history)
+        if state.res_h:
+            h_agg = h_agg + self.readout_res(torch.stack(state.res_h, dim=0).sum(dim=0))
         if state.obj_slots is not None:
             h_agg = h_agg + self.read_object_relations(state.obj_slots, goal)
-        dt_feat = torch.tensor([math.log1p(max(0.0, dt))], device=h_agg.device, dtype=h_agg.dtype)
+        h_agg = h_agg + self.mem_readout_proj(
+            self.read_evidence(state, goal, allowed_scopes=allowed_scopes)
+        )
+        h_dt = max(0.0, float(dt if horizon_dt is None else horizon_dt))
+        unit_s = max(
+            1e-6, float(self.cfg.world_time_unit_s if time_unit_s is None else time_unit_s)
+        )
+        dt_feat = torch.tensor([math.log1p(h_dt / unit_s)], device=h_agg.device, dtype=h_agg.dtype)
         inp = torch.cat([h_agg, goal, action, dt_feat], dim=-1)
         d = self.cfg.d_model
         means, logvars, out_logits, log_durs = [], [], [], []
@@ -1334,12 +1948,19 @@ class TaijiEventGraphV5(nn.Module):
             out_logits.append(y[2 * d : 2 * d + 2])
             log_durs.append(y[2 * d + 2])
         mean_stack = torch.stack(means, dim=0)
+        logvar_stack = torch.stack(logvars, dim=0)
+        log_dur = torch.stack(log_durs, dim=0).mean(dim=0)
         epistemic_disagreement = mean_stack.var(dim=0, unbiased=False).mean()
         return {
             "u_next_mean": mean_stack.mean(dim=0),
-            "u_next_logvar": torch.stack(logvars, dim=0).mean(dim=0),
+            "u_next_logvar": logvar_stack.mean(dim=0),
+            "head_u_next_means": mean_stack,
+            "head_u_next_logvars": logvar_stack,
             "outcome_logits": torch.stack(out_logits, dim=0).mean(dim=0),
-            "log_duration": torch.stack(log_durs, dim=0).mean(dim=0),
+            "log_duration": log_dur,
+            "pred_log1p_duration": log_dur,
+            "pred_duration_s": torch.expm1(log_dur.clamp(-6.0, 10.0)).clamp(min=0.0) * unit_s,
+            "horizon_dt": torch.tensor(h_dt, device=h_agg.device, dtype=h_agg.dtype),
             "epistemic_uncertainty": epistemic_disagreement,
         }
 
@@ -1352,6 +1973,7 @@ class TaijiEventGraphV5(nn.Module):
         actions: list[torch.Tensor],
         dts: list[float],
         drives: torch.Tensor,
+        allowed_scopes: set[str] | None = None,
     ) -> list[dict[str, Any]]:
         """Isolated imagination rollout (<= max_imagine_steps); never mutates real `state`."""
         sim = state.clone_detached()
@@ -1364,8 +1986,9 @@ class TaijiEventGraphV5(nn.Module):
                 strict=True,
             )
         ):
-            sim = self.op_flow(sim, max(0.0, float(dt)))
-            pred = self.predict_world(sim, goal, act, max(0.0, float(dt)))
+            dt_pos = max(0.0, float(dt))
+            pred = self.predict_world(sim, goal, act, dt_pos, allowed_scopes=allowed_scopes)
+            sim = self.op_flow(sim, dt_pos)
             sim = self.op_event_jump(
                 sim,
                 u_n=pred["u_next_mean"].detach(),
@@ -1374,6 +1997,7 @@ class TaijiEventGraphV5(nn.Module):
                 time_emb=zero_emb,
                 source_emb=zero_emb,
                 drives=drives,
+                allowed_scopes=allowed_scopes,
             )
             trace.append(
                 {
@@ -1388,14 +2012,42 @@ class TaijiEventGraphV5(nn.Module):
     # =========================================================================
     # Independent Expression Plane `D` (§41.6)
     # =========================================================================
+    def _compute_wb_sliding_context_single(
+        self, h_cur: torch.Tensor, history: list[torch.Tensor]
+    ) -> torch.Tensor:
+        """Runtime causal sliding-window `wb_*` attention matching Stage-1 `forward_stage1_byte_lm`."""
+        d = self.cfg.d_model
+        nh = self.wb_n_heads
+        hd = d // nh
+        seq_items = history[-self.cfg.work_buffer_cap :] if history else [h_cur]
+        k_seq = scale_floor_norm(torch.stack(seq_items, dim=0)).unsqueeze(0)  # (1, L, d)
+        q_item = scale_floor_norm(h_cur).unsqueeze(0).unsqueeze(0)  # (1, 1, d)
+        L = k_seq.shape[1]
+        q_wb = self.wb_q(q_item).reshape(1, 1, nh, hd).transpose(1, 2)
+        k_wb = self.wb_k(k_seq).reshape(1, L, nh, hd).transpose(1, 2)
+        v_wb = self.wb_v(k_seq).reshape(1, L, nh, hd).transpose(1, 2)
+        wb_ctx = F.scaled_dot_product_attention(q_wb, k_wb, v_wb).transpose(1, 2).reshape(d)
+        return cast(torch.Tensor, self.wb_out(wb_ctx))
+
     def decode_next_byte_logits(
-        self, state: V5SubjectState, prev_byte_id: int, goal: torch.Tensor
+        self,
+        state: V5SubjectState,
+        prev_byte_id: int,
+        goal: torch.Tensor,
+        *,
+        allowed_scopes: set[str] | None = None,
     ) -> tuple[torch.Tensor, V5ExpressionState]:
-        """Single byte step on independent expression plane `D` (zero mutation to `H/M_E`)."""
-        h_agg = self.common_group_readout(state.h, goal)
+        """Single byte step on independent expression plane `D` aligned with Stage-1 `wb_*` context."""
+        base_h = self.common_group_readout(state.h, goal)
+        h_agg = base_h + self._compute_wb_sliding_context_single(base_h, state.event_h_history)
+        if state.res_h:
+            h_agg = h_agg + self.readout_res(torch.stack(state.res_h, dim=0).sum(dim=0))
         if state.obj_slots is not None:
             h_agg = h_agg + self.read_object_relations(state.obj_slots, goal)
-        w_agg = self.common_group_readout(state.w_work, goal)
+        h_agg = h_agg + self.mem_readout_proj(
+            self.read_evidence(state, goal, allowed_scopes=allowed_scopes)
+        )
+        w_agg = self.work_readout_proj(self.common_group_readout(state.w_work, goal))
         b_emb = self.expr_byte_emb(
             torch.tensor(int(prev_byte_id), device=h_agg.device, dtype=torch.long)
         )
@@ -1409,14 +2061,16 @@ class TaijiEventGraphV5(nn.Module):
         )
         return logits, next_expr
 
-    def forward_stage1_byte_lm(self, byte_ids: torch.Tensor) -> torch.Tensor:
-        """Strictly causal batched Stage-1 byte LM forward: `(B, T) -> (B, T, vocab_size)`.
-
-        Uses the exact `text_organ`, `groups` (`EventJump`), and independent expression
-        decoder `D` (`expr_byte_emb`, `expr_gru`, `expr_lm_head`). `logits[:, t]` depends
-        strictly on `byte_ids[:, :t+1]` (shifted patch context `p - 1` prevents intra-patch
-        future leakage).
-        """
+    def _forward_stage1_impl(
+        self,
+        byte_ids: torch.Tensor,
+        *,
+        init_h: list[torch.Tensor] | None = None,
+        init_z: list[torch.Tensor] | None = None,
+        init_a: list[torch.Tensor] | None = None,
+        aux_x: torch.Tensor | None = None,
+        goal_vec: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, tuple[list[torch.Tensor], list[torch.Tensor], list[torch.Tensor]]]:
         if byte_ids.ndim != 2:
             raise ValueError(f"Expected 2D byte_ids (B, T), got {tuple(byte_ids.shape)}")
         bsz, seq_len = byte_ids.shape
@@ -1425,135 +2079,185 @@ class TaijiEventGraphV5(nn.Module):
         c = self.cfg
         p_sz = c.patch_size
 
-        # 1. Strictly causal UTF-8 text organ encoding
-        emb = self.text_organ.byte_emb(byte_ids)  # (B, T, E)
-        flat = emb.transpose(1, 2)  # (B, E, T)
-        conv_feat = F.silu(self.text_organ.conv1(F.pad(flat, (2, 0)))).transpose(1, 2)  # (B, T, E)
+        # 1. Shared strictly causal UTF-8 patch encoder
+        u_patches = self.text_organ.encode_patches(byte_ids, patch_size=p_sz)  # (B, N_p, d)
+        n_patches = int(u_patches.shape[1])
 
-        n_patches = (seq_len + p_sz - 1) // p_sz
-        pad_len = n_patches * p_sz - seq_len
-        conv_padded = F.pad(conv_feat, (0, 0, 0, pad_len)) if pad_len > 0 else conv_feat
-        patch_means = conv_padded.reshape(bsz, n_patches, p_sz, c.byte_emb_dim).mean(dim=2)
-        u_patches = self.text_organ.to_event(patch_means)  # (B, N_p, d)
-
-        # 2. Batched EventJump across patches using exact `self.groups` parameters
-        # Vectorized across all G groups in parallel when all groups share equal `u_g`
-        # (4x fewer CUDA kernel launches on GPU; 100% mathematically identical).
+        # 2. Batched EventJump across patches (3d fast slice or full-width 8d+p_drives path)
         d = c.d_model
         d3 = 3 * d
         G = c.n_groups
         scale = 1.0 / math.sqrt(d)
-        same_u = len({cast(V5EventGroup, g).u_g for g in self.groups}) == 1
+        grps = [cast(V5EventGroup, g) for g in self.groups]
+        u_max = max(g.u_g for g in grps)
+        same_u = all(g.u_g == u_max for g in grps)
+        use_full_x = aux_x is not None or goal_vec is not None
+
+        if goal_vec is not None:
+            g_seq = (
+                goal_vec.unsqueeze(1).expand(bsz, n_patches, d) if goal_vec.ndim == 2 else goal_vec
+            ).to(device=dev, dtype=dt)
+        else:
+            g_seq = torch.zeros(bsz, n_patches, d, device=dev, dtype=dt)
+
+        if use_full_x:
+            aux_dim = 5 * d + c.p_drives
+            aux_seq = (
+                aux_x.to(device=dev, dtype=dt)
+                if aux_x is not None
+                else torch.zeros(bsz, n_patches, aux_dim, device=dev, dtype=dt)
+            )
+            if aux_seq.ndim == 2:
+                aux_seq = aux_seq.unsqueeze(1).expand(bsz, n_patches, aux_dim)
+            if aux_x is None and goal_vec is not None:
+                aux_seq = torch.cat(
+                    [
+                        torch.zeros(bsz, n_patches, d, device=dev, dtype=dt),
+                        g_seq,
+                        torch.zeros(bsz, n_patches, 3 * d + c.p_drives, device=dev, dtype=dt),
+                    ],
+                    dim=-1,
+                )
+        else:
+            aux_seq = torch.empty(0, device=dev, dtype=dt)
+
+        def _pad_rows(t: torch.Tensor, target: int) -> torch.Tensor:
+            pad = target - int(t.shape[0])
+            return F.pad(t, (0, 0, 0, pad)) if pad > 0 else t
+
+        def _pad_cols(t: torch.Tensor, target: int) -> torch.Tensor:
+            pad = target - int(t.shape[1])
+            return F.pad(t, (0, pad)) if pad > 0 else t
+
+        def _pad_1d(t: torch.Tensor, target: int) -> torch.Tensor:
+            pad = target - int(t.shape[0])
+            return F.pad(t, (0, pad)) if pad > 0 else t
+
+        def _expand_batch(t: torch.Tensor) -> torch.Tensor:
+            t_dev = t.to(device=dev, dtype=dt)
+            return t_dev.unsqueeze(0).expand(bsz, -1) if t_dev.ndim == 1 else t_dev
+
+        K_w = torch.stack([g.k_proj.weight for g in grps], dim=0)  # (G, d, d)
+        V_w = torch.stack([g.v_proj.weight for g in grps], dim=0)  # (G, d, d)
+        x_slice = 8 * d + c.p_drives if use_full_x else d3
+        q_slice = 3 * d if use_full_x else 2 * d
+        Q_w = torch.stack([g.q_proj.weight[:, :q_slice] for g in grps], dim=0)
+        L_w = torch.stack([g.L_proj.weight[:, :x_slice] for g in grps], dim=0)
+        L_b_s = torch.stack([g.L_proj.bias for g in grps], dim=0)
+        W_w = torch.stack([g.W_proj.weight[:, :x_slice] for g in grps], dim=0)
+        W_b_s = torch.stack([g.W_proj.bias for g in grps], dim=0)
 
         if same_u:
-            u_g = cast(V5EventGroup, self.groups[0]).u_g
-            grps = [cast(V5EventGroup, g) for g in self.groups]
-            K_w = torch.stack([g.k_proj.weight for g in grps], dim=0)  # (G, d, d)
-            V_w = torch.stack([g.v_proj.weight for g in grps], dim=0)  # (G, d, d)
-            Q_w2 = torch.stack([g.q_proj.weight[:, : 2 * d] for g in grps], dim=0)  # (G, d, 2d)
-            R_w3 = torch.stack([g.R[:, :d3] for g in grps], dim=0)  # (G, U, 3d)
-            W_out_s = torch.stack([g.W_out for g in grps], dim=0)  # (G, r, U)
-            W_in_s = torch.stack([g.W_in for g in grps], dim=0)  # (G, U, r)
-            C_w3 = torch.stack([g.C_proj[:, :d3] for g in grps], dim=0)  # (G, U, 3d)
-            c_bias_s = torch.stack([g.c_bias for g in grps], dim=0)  # (G, U)
-            L_w3 = torch.stack([g.L_proj.weight[:, :d3] for g in grps], dim=0)  # (G, d, 3d)
-            L_b_s = torch.stack([g.L_proj.bias for g in grps], dim=0)  # (G, d)
-            W_w3 = torch.stack([g.W_proj.weight[:, :d3] for g in grps], dim=0)  # (G, d, 3d)
-            W_b_s = torch.stack([g.W_proj.bias for g in grps], dim=0)  # (G, d)
-            P_s = torch.stack([g.P for g in grps], dim=0)  # (G, d, U)
-            b_s = 2.0 * torch.sigmoid(torch.stack([g.b_raw for g in grps], dim=0))  # (G, U)
-            eta_s = torch.sigmoid(torch.stack([g.eta_raw for g in grps], dim=0))  # (G, U)
-
-            H = torch.zeros(bsz, G, d, device=dev, dtype=dt)
-            Z = torch.zeros(bsz, G, u_g, device=dev, dtype=dt)
-            A = torch.zeros(bsz, G, u_g, device=dev, dtype=dt)
-            h_agg_steps: list[torch.Tensor] = []
-            for p_idx in range(n_patches):
-                u_p = u_patches[:, p_idx, :].unsqueeze(1).expand(bsz, G, d)  # (B, G, d)
-                H_n = scale_floor_norm(H)  # (B, G, d)
-                K_st = torch.einsum("bgd,gkd->bgk", H_n, K_w)  # (B, G, d)
-                V_st = torch.einsum("bgd,gvd->bgv", H_n, V_w)  # (B, G, d)
-                q_all = torch.einsum("bgx,gdx->bgd", torch.cat([H_n, u_p], dim=-1), Q_w2)
-                scores = torch.einsum("bjd,bgd->bgj", K_st, q_all) * scale
-                attn = F.softmax(scores, dim=-1)  # (B, G, G)
-                m_all = torch.einsum("bgj,bjd->bgd", attn, V_st)  # (B, G, d)
-                x3 = torch.cat([H_n, u_p, m_all], dim=-1)  # (B, G, 3d)
-
-                z_lat = torch.einsum("bgu,gru->bgr", Z, W_out_s)
-                v_all = (
-                    torch.einsum("bgx,gux->bgu", x3, R_w3)
-                    + torch.einsum("bgr,gur->bgu", z_lat, W_in_s)
-                    - b_s.unsqueeze(0) * A
-                )
-                c_all = torch.sigmoid(
-                    torch.einsum("bgx,gux->bgu", x3, C_w3) + c_bias_s.unsqueeze(0)
-                )
-                Z = c_all * Z + (1.0 - c_all) * torch.tanh(v_all)
-                A = (1.0 - eta_s.unsqueeze(0)) * A + eta_s.unsqueeze(0) * Z
-                ell_all = torch.sigmoid(torch.einsum("bgx,gdx->bgd", x3, L_w3) + L_b_s.unsqueeze(0))
-                h_cand = torch.tanh(
-                    torch.einsum("bgx,gdx->bgd", x3, W_w3)
-                    + W_b_s.unsqueeze(0)
-                    + torch.einsum("bgu,gdu->bgd", Z, P_s)
-                )
-                H = (1.0 - ell_all) * H + ell_all * h_cand
-                h_agg_steps.append(H.mean(dim=1))
+            R_w = torch.stack([g.R[:, :x_slice] for g in grps], dim=0)
+            W_out_s = torch.stack([g.W_out for g in grps], dim=0)
+            W_in_s = torch.stack([g.W_in for g in grps], dim=0)
+            C_w = torch.stack([g.C_proj[:, :x_slice] for g in grps], dim=0)
+            c_bias_s = torch.stack([g.c_bias for g in grps], dim=0)
+            P_s = torch.stack([g.P for g in grps], dim=0)
+            b_s = 2.0 * torch.sigmoid(torch.stack([g.b_raw for g in grps], dim=0))
+            eta_s = torch.sigmoid(torch.stack([g.eta_raw for g in grps], dim=0))
+            u_mask: torch.Tensor | None = None
         else:
-            h_list = [torch.zeros(bsz, d, device=dev, dtype=dt) for _ in range(G)]
-            z_list = [
-                torch.zeros(bsz, cast(V5EventGroup, g).u_g, device=dev, dtype=dt)
-                for g in self.groups
-            ]
-            a_list = [
-                torch.zeros(bsz, cast(V5EventGroup, g).u_g, device=dev, dtype=dt)
-                for g in self.groups
-            ]
-            g_cache = [
-                (
-                    cast(V5EventGroup, g_mod),
-                    2.0 * torch.sigmoid(cast(V5EventGroup, g_mod).b_raw),
-                    torch.sigmoid(cast(V5EventGroup, g_mod).eta_raw),
-                    cast(V5EventGroup, g_mod).q_proj.weight[:, : 2 * d],
-                    cast(V5EventGroup, g_mod).R[:, :d3],
-                    cast(V5EventGroup, g_mod).C_proj[:, :d3],
-                    cast(V5EventGroup, g_mod).L_proj.weight[:, :d3],
-                    cast(V5EventGroup, g_mod).W_proj.weight[:, :d3],
-                )
-                for g_mod in self.groups
-            ]
-            h_agg_steps = []
-            for p_idx in range(n_patches):
-                u_p = u_patches[:, p_idx, :]
-                h_norm = [scale_floor_norm(hg) for hg in h_list]
-                K_stack = torch.stack(
-                    [cast(V5EventGroup, self.groups[j]).k_proj(h_norm[j]) for j in range(G)], dim=1
-                )
-                V_stack = torch.stack(
-                    [cast(V5EventGroup, self.groups[j]).v_proj(h_norm[j]) for j in range(G)], dim=1
-                )
-                new_h, new_z, new_a = [], [], []
-                for g_idx, (grp, b_g, eta_g, q_w2, r_w3, c_w3, l_w3, w_w3) in enumerate(g_cache):
-                    q_g = F.linear(torch.cat([h_norm[g_idx], u_p], dim=-1), q_w2)
-                    attn = F.softmax(torch.einsum("bgd,bd->bg", K_stack, q_g) * scale, dim=1)
-                    m_g = torch.einsum("bg,bgd->bd", attn, V_stack)
-                    x_3 = torch.cat([h_norm[g_idx], u_p, m_g], dim=-1)
-                    v_g = (
-                        F.linear(x_3, r_w3)
-                        + F.linear(F.linear(z_list[g_idx], grp.W_out), grp.W_in)
-                        - b_g * a_list[g_idx]
-                    )
-                    c_g = torch.sigmoid(F.linear(x_3, c_w3, grp.c_bias))
-                    z_plus = c_g * z_list[g_idx] + (1.0 - c_g) * torch.tanh(v_g)
-                    a_plus = (1.0 - eta_g) * a_list[g_idx] + eta_g * z_plus
-                    ell_g = torch.sigmoid(F.linear(x_3, l_w3, grp.L_proj.bias))
-                    h_plus = (1.0 - ell_g) * h_list[g_idx] + ell_g * torch.tanh(
-                        F.linear(x_3, w_w3, grp.W_proj.bias) + F.linear(z_plus, grp.P)
-                    )
-                    new_h.append(h_plus)
-                    new_z.append(z_plus)
-                    new_a.append(a_plus)
-                h_list, z_list, a_list = new_h, new_z, new_a
-                h_agg_steps.append(torch.stack(h_list, dim=1).mean(dim=1))
+            R_w = torch.stack([_pad_rows(g.R[:, :x_slice], u_max) for g in grps], dim=0)
+            W_out_s = torch.stack([_pad_cols(g.W_out, u_max) for g in grps], dim=0)
+            W_in_s = torch.stack([_pad_rows(g.W_in, u_max) for g in grps], dim=0)
+            C_w = torch.stack([_pad_rows(g.C_proj[:, :x_slice], u_max) for g in grps], dim=0)
+            c_bias_s = torch.stack([_pad_1d(g.c_bias, u_max) for g in grps], dim=0)
+            P_s = torch.stack([_pad_cols(g.P, u_max) for g in grps], dim=0)
+            b_s = 2.0 * torch.sigmoid(torch.stack([_pad_1d(g.b_raw, u_max) for g in grps], dim=0))
+            eta_s = torch.sigmoid(torch.stack([_pad_1d(g.eta_raw, u_max) for g in grps], dim=0))
+            mask_rows = []
+            for g in grps:
+                row = torch.zeros(u_max, device=dev, dtype=dt)
+                row[: g.u_g] = 1.0
+                mask_rows.append(row)
+            u_mask = torch.stack(mask_rows, dim=0).unsqueeze(0)  # (1, G, u_max)
+
+        H = (
+            torch.stack([_expand_batch(t) for t in init_h], dim=1)
+            if init_h is not None
+            else torch.zeros(bsz, G, d, device=dev, dtype=dt)
+        )
+        if init_z is not None:
+            Z = torch.stack([_pad_cols(_expand_batch(t), u_max) for t in init_z], dim=1)
+        else:
+            Z = torch.zeros(bsz, G, u_max, device=dev, dtype=dt)
+        if init_a is not None:
+            A = torch.stack([_pad_cols(_expand_batch(t), u_max) for t in init_a], dim=1)
+        else:
+            A = torch.zeros(bsz, G, u_max, device=dev, dtype=dt)
+
+        has_res = len(self.residual_groups) > 0
+        res_states = (
+            [torch.zeros(bsz, d, device=dev, dtype=dt) for _ in self.residual_groups]
+            if has_res
+            else []
+        )
+        res_seq_steps: list[torch.Tensor] = []
+        h_agg_steps: list[torch.Tensor] = []
+        for p_idx in range(n_patches):
+            u_raw_p = u_patches[:, p_idx, :]
+            u_p = u_raw_p.unsqueeze(1).expand(bsz, G, d)  # (B, G, d)
+            res_delta: torch.Tensor | None = None
+            if has_res:
+                res_d = torch.zeros(bsz, d, device=dev, dtype=dt)
+                res_s = torch.zeros(bsz, d, device=dev, dtype=dt)
+                for r_idx, rg_mod in enumerate(self.residual_groups):
+                    rg = cast(V5AdditiveResidualGroup, rg_mod)
+                    nxt_rh, d_rh = rg.step(res_states[r_idx], u_raw_p, dt=0.0)
+                    res_states[r_idx] = nxt_rh
+                    res_s = res_s + nxt_rh
+                    res_d = res_d + d_rh
+                res_delta = res_d
+                res_seq_steps.append(res_s)
+            H_n = scale_floor_norm(H)  # (B, G, d)
+            K_st = torch.einsum("bgd,gkd->bgk", H_n, K_w)  # (B, G, d)
+            V_st = torch.einsum("bgd,gvd->bgv", H_n, V_w)  # (B, G, d)
+            if use_full_x:
+                g_p = g_seq[:, p_idx, :].unsqueeze(1).expand(bsz, G, d)
+                q_in = torch.cat([H_n, u_p, g_p], dim=-1)
+            else:
+                q_in = torch.cat([H_n, u_p], dim=-1)
+            q_all = torch.einsum("bgx,gdx->bgd", q_in, Q_w)
+            scores = torch.einsum("bjd,bgd->bgj", K_st, q_all) * scale
+            attn = F.softmax(scores, dim=-1)  # (B, G, G)
+            m_all = torch.einsum("bgj,bjd->bgd", attn, V_st)  # (B, G, d)
+            if use_full_x:
+                aux_p = aux_seq[:, p_idx, :].unsqueeze(1).expand(bsz, G, aux_seq.shape[-1])
+                x_g = torch.cat([H_n, u_p, m_all, aux_p], dim=-1)
+            else:
+                x_g = torch.cat([H_n, u_p, m_all], dim=-1)
+
+            z_lat = torch.einsum("bgu,gru->bgr", Z, W_out_s)
+            v_all = (
+                torch.einsum("bgx,gux->bgu", x_g, R_w)
+                + torch.einsum("bgr,gur->bgu", z_lat, W_in_s)
+                - b_s.unsqueeze(0) * A
+            )
+            c_all = torch.sigmoid(torch.einsum("bgx,gux->bgu", x_g, C_w) + c_bias_s.unsqueeze(0))
+            Z = c_all * Z + (1.0 - c_all) * torch.tanh(v_all)
+            if u_mask is not None:
+                Z = Z * u_mask
+            A = (1.0 - eta_s.unsqueeze(0)) * A + eta_s.unsqueeze(0) * Z
+            if u_mask is not None:
+                A = A * u_mask
+            ell_all = torch.sigmoid(torch.einsum("bgx,gdx->bgd", x_g, L_w) + L_b_s.unsqueeze(0))
+            cand_pre = (
+                torch.einsum("bgx,gdx->bgd", x_g, W_w)
+                + W_b_s.unsqueeze(0)
+                + torch.einsum("bgu,gdu->bgd", Z, P_s)
+            )
+            if res_delta is not None:
+                cand_pre = cand_pre + res_delta.unsqueeze(1)
+            h_cand = torch.tanh(cand_pre)
+            H = (1.0 - ell_all) * H + ell_all * h_cand
+            g_zeros = torch.zeros_like(H)
+            g_read = g_seq[:, p_idx, :].unsqueeze(1).expand(bsz, G, d) if use_full_x else g_zeros
+            r_scores = self.readout_v(
+                torch.tanh(self.readout_q(torch.cat([H, g_read], dim=-1)))
+            ).squeeze(-1)
+            r_weights = F.softmax(r_scores, dim=1).unsqueeze(-1)
+            h_agg_steps.append((r_weights * H).sum(dim=1))
 
         # 3. Strictly causal shift + §41.6 64-segment causal sliding-window work_buffer attention
         h_seq = torch.stack(h_agg_steps, dim=1)  # (B, N_p, d)
@@ -1575,12 +2279,22 @@ class TaijiEventGraphV5(nn.Module):
             .reshape(bsz, n_patches, d)
         )
         h_enriched = h_shifted + self.wb_out(wb_ctx)
+        if has_res:
+            res_seq = torch.stack(res_seq_steps, dim=1)
+            res_shifted = torch.cat(
+                [torch.zeros(bsz, 1, d, device=dev, dtype=dt), res_seq[:, :-1, :]], dim=1
+            )
+            h_enriched = h_enriched + self.readout_res(res_shifted)
         h_per_byte = h_enriched.repeat_interleave(p_sz, dim=1)[:, :seq_len, :]  # (B, T, d)
 
-        # 4. Fused cuDNN/native GRU sharing exact `self.expr_gru` weights (20x-40x faster on GPU)
+        # 4. Fused cuDNN/native GRU sharing exact `self.expr_gru` weights
         b_embs = self.expr_byte_emb(byte_ids)  # (B, T, d)
-        zero_seq = torch.zeros(bsz, seq_len, d, device=dev, dtype=dt)
-        gru_in = torch.cat([b_embs, h_per_byte, zero_seq], dim=-1)  # (B, T, 3d)
+        g_per_byte = (
+            g_seq.repeat_interleave(p_sz, dim=1)[:, :seq_len, :]
+            if use_full_x
+            else torch.zeros(bsz, seq_len, d, device=dev, dtype=dt)
+        )
+        gru_in = torch.cat([b_embs, h_per_byte, g_per_byte], dim=-1)  # (B, T, 3d)
         h0 = torch.zeros(1, bsz, d, device=dev, dtype=dt)
         dec_seq, _ = torch._VF.gru(
             gru_in,
@@ -1598,19 +2312,312 @@ class TaijiEventGraphV5(nn.Module):
             False,
             True,
         )
-        return cast(torch.Tensor, self.expr_lm_head(dec_seq))
+        final_h = [H[:, gi, :] for gi in range(G)]
+        final_z = [Z[:, gi, : grps[gi].u_g] for gi in range(G)]
+        final_a = [A[:, gi, : grps[gi].u_g] for gi in range(G)]
+        return cast(torch.Tensor, self.expr_lm_head(dec_seq)), (final_h, final_z, final_a)
+
+    def forward_stage1_byte_lm(
+        self,
+        byte_ids: torch.Tensor,
+        *,
+        aux_x: torch.Tensor | None = None,
+        goal_vec: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        """Strictly causal batched Stage-1 byte LM forward: `(B, T) -> (B, T, vocab_size)`."""
+        logits, _ = self._forward_stage1_impl(byte_ids, aux_x=aux_x, goal_vec=goal_vec)
+        return logits
+
+    def forward_stage1_with_state(
+        self,
+        byte_ids: torch.Tensor,
+        *,
+        init_h: list[torch.Tensor] | None = None,
+        init_z: list[torch.Tensor] | None = None,
+        init_a: list[torch.Tensor] | None = None,
+        aux_x: torch.Tensor | None = None,
+        goal_vec: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, tuple[list[torch.Tensor], list[torch.Tensor], list[torch.Tensor]]]:
+        """Stateful Stage-1 forward returning `(logits, (final_h, final_z, final_a))`."""
+        return self._forward_stage1_impl(
+            byte_ids,
+            init_h=init_h,
+            init_z=init_z,
+            init_a=init_a,
+            aux_x=aux_x,
+            goal_vec=goal_vec,
+        )
+
+    def forward_cross_event_window(
+        self,
+        events: list[dict[str, Any]],
+        *,
+        state: V5SubjectState | None = None,
+        allowed_scopes: set[str] | None = None,
+    ) -> dict[str, Any]:
+        """#20: Joint differentiable cross-event window coupling `op_flow -> op_event_jump -> world/mem/expr`."""
+        cur = self.init_state() if state is None else state
+        dev, dt = self.device, self.lambdas.dtype
+        zero_emb = torch.zeros(self.cfg.d_model, device=dev, dtype=dt)
+        zero_drives = torch.zeros(self.cfg.p_drives, device=dev, dtype=dt)
+        world_losses: list[torch.Tensor] = []
+        lang_losses: list[torch.Tensor] = []
+        mem_losses: list[torch.Tensor] = []
+
+        for idx, ev in enumerate(events):
+            delta_t = float(ev.get("dt", 0.0))
+            u_n = cast(torch.Tensor, ev["u_n"]).to(device=dev, dtype=dt)
+            goal = cast(torch.Tensor, ev.get("goal", zero_emb)).to(device=dev, dtype=dt)
+            action = cast(torch.Tensor, ev.get("action", zero_emb)).to(device=dev, dtype=dt)
+            drives = cast(torch.Tensor, ev.get("drives", zero_drives)).to(device=dev, dtype=dt)
+            if delta_t > 0.0:
+                h_dec = [
+                    cur.mu_h[g] + torch.exp(-cur.gamma_h[g] * delta_t) * (cur.h[g] - cur.mu_h[g])
+                    for g in range(self.cfg.n_groups)
+                ]
+                z_dec = [
+                    cur.mu_z[g] + torch.exp(-cur.gamma_z[g] * delta_t) * (cur.z[g] - cur.mu_z[g])
+                    for g in range(self.cfg.n_groups)
+                ]
+                a_dec = [
+                    torch.exp(-cur.gamma_a[g] * delta_t) * cur.a[g]
+                    for g in range(self.cfg.n_groups)
+                ]
+                res_dec = [
+                    cur.res_h[r_idx]
+                    * torch.exp(-F.softplus(cast(V5AdditiveResidualGroup, rg).decay_rate) * delta_t)
+                    for r_idx, rg in enumerate(self.residual_groups)
+                    if r_idx < len(cur.res_h)
+                ]
+                n_heads = len(self.K_heads)
+                flow_decay = [math.exp(-self.deltas[j] * delta_t) for j in range(n_heads)]
+                cur = V5SubjectState(
+                    subject_id=cur.subject_id,
+                    h=h_dec,
+                    z=z_dec,
+                    a=a_dec,
+                    mu_h=cur.mu_h,
+                    mu_z=cur.mu_z,
+                    gamma_h=cur.gamma_h,
+                    gamma_z=cur.gamma_z,
+                    gamma_a=cur.gamma_a,
+                    A=[cur.A[j] * flow_decay[j] for j in range(len(cur.A))],
+                    B=[cur.B[j] * flow_decay[j] for j in range(len(cur.B))],
+                    w_work=cur.w_work,
+                    expr_state=cur.expr_state,
+                    res_h=res_dec,
+                    obj_slots=cur.obj_slots,
+                    contributions=cur.contributions,
+                    work_buffer=cur.work_buffer,
+                    work_buffer_sources=cur.work_buffer_sources,
+                    work_buffer_scopes=cur.work_buffer_scopes,
+                    event_h_history=list(cur.event_h_history),
+                    A_by_scope={
+                        sc: [xs[j] * flow_decay[j] for j in range(min(len(xs), n_heads))]
+                        for sc, xs in cur.A_by_scope.items()
+                    },
+                    B_by_scope={
+                        sc: [xs[j] * flow_decay[j] for j in range(min(len(xs), n_heads))]
+                        for sc, xs in cur.B_by_scope.items()
+                    },
+                    ridge_scales=list(cur.ridge_scales),
+                    t_env=cur.t_env + delta_t,
+                    event_seq=cur.event_seq,
+                    compute_step=cur.compute_step,
+                    enc_rev=cur.enc_rev,
+                    seen_event_keys=set(cur.seen_event_keys),
+                )
+
+            cur = self.op_event_jump(
+                cur,
+                u_n=u_n,
+                goal_n=goal,
+                action_n=action,
+                time_emb=cast(torch.Tensor, ev.get("time_emb", zero_emb)).to(device=dev, dtype=dt),
+                source_emb=cast(torch.Tensor, ev.get("source_emb", zero_emb)).to(
+                    device=dev, dtype=dt
+                ),
+                drives=drives,
+                allowed_scopes=allowed_scopes,
+                entity_obs=cast(torch.Tensor | None, ev.get("entity_obs")),
+            )
+
+            # Trainable evidence write-read gradient pathway (preserves graph across both memory & flow)
+            if "evidence_vec" in ev:
+                ev_vec = cast(torch.Tensor, ev["evidence_vec"]).to(device=dev, dtype=dt)
+                ev_scope = str(ev.get("access_scope", "public"))
+                ev_conf = max(0.0, float(ev.get("confidence", 1.0)))
+                self._ensure_scope_buckets_(cur, ev_scope)
+                ks, vs, ws = self.encode_record(ev_vec)
+                next_A = list(cur.A)
+                next_B = list(cur.B)
+                next_A_sc = {sc: list(xs) for sc, xs in cur.A_by_scope.items()}
+                next_B_sc = {sc: list(xs) for sc, xs in cur.B_by_scope.items()}
+                for j in range(len(self.K_heads)):
+                    sc_j = cur.ridge_scales[j] if j < len(cur.ridge_scales) else 1.0
+                    w_live = ev_conf * ws[j] * sc_j
+                    kk = torch.outer(ks[j], ks[j])
+                    kv = torch.outer(ks[j], vs[j])
+                    next_A[j] = next_A[j] + w_live * kk
+                    next_B[j] = next_B[j] + w_live * kv
+                    next_A_sc[ev_scope][j] = next_A_sc[ev_scope][j] + w_live * kk
+                    next_B_sc[ev_scope][j] = next_B_sc[ev_scope][j] + w_live * kv
+                cur = V5SubjectState(
+                    subject_id=cur.subject_id,
+                    h=cur.h,
+                    z=cur.z,
+                    a=cur.a,
+                    mu_h=cur.mu_h,
+                    mu_z=cur.mu_z,
+                    gamma_h=cur.gamma_h,
+                    gamma_z=cur.gamma_z,
+                    gamma_a=cur.gamma_a,
+                    A=next_A,
+                    B=next_B,
+                    w_work=cur.w_work,
+                    expr_state=cur.expr_state,
+                    res_h=cur.res_h,
+                    obj_slots=cur.obj_slots,
+                    contributions=cur.contributions,
+                    work_buffer=cur.work_buffer,
+                    work_buffer_sources=cur.work_buffer_sources,
+                    work_buffer_scopes=cur.work_buffer_scopes,
+                    event_h_history=cur.event_h_history,
+                    A_by_scope=next_A_sc,
+                    B_by_scope=next_B_sc,
+                    ridge_scales=list(cur.ridge_scales),
+                    last_identity_entropy_norm=cur.last_identity_entropy_norm,
+                    last_identity_uncertain=cur.last_identity_uncertain,
+                    exact_revocation_horizon_seq=cur.exact_revocation_horizon_seq,
+                    exact_revocation_guaranteed=cur.exact_revocation_guaranteed,
+                    evicted_contribution_count=cur.evicted_contribution_count,
+                    param_unlearning_required=list(cur.param_unlearning_required),
+                    t_env=cur.t_env,
+                    event_seq=cur.event_seq,
+                    compute_step=cur.compute_step,
+                    enc_rev=cur.enc_rev,
+                    seen_event_keys=set(cur.seen_event_keys),
+                )
+
+            if int(ev.get("work_microsteps", 0)) > 0:
+                cur = self.op_work_step(
+                    cur,
+                    goal=goal,
+                    source_mode=zero_emb,
+                    n_microsteps=int(ev["work_microsteps"]),
+                    allowed_scopes=allowed_scopes,
+                    differentiable=True,
+                    reset_work=(idx == 0),
+                )
+
+            if "target_u_next" in ev:
+                pred_dt = float(ev.get("pred_horizon_dt", ev.get("true_duration_s", delta_t)))
+                wp = self.predict_world(cur, goal, action, pred_dt, allowed_scopes=allowed_scopes)
+                u_tgt = cast(torch.Tensor, ev["target_u_next"]).to(device=dev, dtype=dt)
+                sq_err = (wp["head_u_next_means"] - u_tgt.unsqueeze(0)).pow(2)
+                nll_pos = (
+                    0.5
+                    * (
+                        torch.exp(-wp["head_u_next_logvars"]) * sq_err + wp["head_u_next_logvars"]
+                    ).mean()
+                    + 3.0
+                )
+                world_losses.append(F.mse_loss(wp["u_next_mean"], u_tgt) + 0.25 * nll_pos)
+                if "true_duration_s" in ev:
+                    _, d_loss = world_duration_target_and_loss(
+                        wp["pred_log1p_duration"], float(ev["true_duration_s"])
+                    )
+                    world_losses.append(d_loss)
+                if "outcome_target" in ev:
+                    out_tgt = torch.tensor(int(ev["outcome_target"]), device=dev, dtype=torch.long)
+                    world_losses.append(
+                        F.cross_entropy(wp["outcome_logits"].unsqueeze(0), out_tgt.unsqueeze(0))
+                    )
+
+            if "mem_query" in ev and "mem_target" in ev:
+                mq = cast(torch.Tensor, ev["mem_query"]).to(device=dev, dtype=dt)
+                mt = cast(torch.Tensor, ev["mem_target"]).to(device=dev, dtype=dt)
+                mr = self.read_evidence(cur, mq, allowed_scopes=allowed_scopes)
+                mem_losses.append(F.mse_loss(mr, mt))
+
+            if "byte_ids" in ev:
+                b_seq = [int(b) for b in ev["byte_ids"]]
+                expr_st = cur.expr_state
+                for t_idx in range(max(0, len(b_seq) - 1)):
+                    st_step = V5SubjectState(
+                        subject_id=cur.subject_id,
+                        h=cur.h,
+                        z=cur.z,
+                        a=cur.a,
+                        mu_h=cur.mu_h,
+                        mu_z=cur.mu_z,
+                        gamma_h=cur.gamma_h,
+                        gamma_z=cur.gamma_z,
+                        gamma_a=cur.gamma_a,
+                        A=cur.A,
+                        B=cur.B,
+                        w_work=cur.w_work,
+                        expr_state=expr_st,
+                        res_h=cur.res_h,
+                        obj_slots=cur.obj_slots,
+                        contributions=cur.contributions,
+                        work_buffer=cur.work_buffer,
+                        work_buffer_sources=cur.work_buffer_sources,
+                        work_buffer_scopes=cur.work_buffer_scopes,
+                        event_h_history=cur.event_h_history,
+                        A_by_scope=cur.A_by_scope,
+                        B_by_scope=cur.B_by_scope,
+                        ridge_scales=cur.ridge_scales,
+                        t_env=cur.t_env,
+                        enc_rev=cur.enc_rev,
+                    )
+                    logits, expr_st = self.decode_next_byte_logits(
+                        st_step, b_seq[t_idx], goal, allowed_scopes=allowed_scopes
+                    )
+                    tgt = torch.tensor(b_seq[t_idx + 1], device=dev, dtype=torch.long)
+                    lang_losses.append(F.cross_entropy(logits.unsqueeze(0), tgt.unsqueeze(0)))
+                cur.expr_state = expr_st
+
+        l_world = (
+            torch.stack(world_losses).mean()
+            if world_losses
+            else torch.zeros((), device=dev, dtype=dt)
+        )
+        l_lang = (
+            torch.stack(lang_losses).mean()
+            if lang_losses
+            else torch.zeros((), device=dev, dtype=dt)
+        )
+        l_mem = (
+            torch.stack(mem_losses).mean() if mem_losses else torch.zeros((), device=dev, dtype=dt)
+        )
+        total = l_world + l_lang + l_mem
+        return {
+            "loss": total,
+            "l_world": l_world,
+            "l_lang": l_lang,
+            "l_mem": l_mem,
+            "final_state": cur,
+        }
 
     # =========================================================================
-    # Growth & State Alignment (§41.11)
+    # Growth, Equal-Standing Pruning & State Alignment (§41.11)
     # =========================================================================
     @torch.no_grad()
     def grow_units_v5_neutral_(
-        self, group_idx: int, k_new: int, *, seed: int = 41
+        self,
+        group_idx: int,
+        k_new: int,
+        *,
+        seed: int = 41,
+        credit_directions: torch.Tensor | None = None,
     ) -> dict[str, Any]:
         grp = cast(V5EventGroup, self.groups[group_idx])
         before_params = self.count_parameters()
         tag = f"g{group_idx}_b{len(self.growth_lineage)}"
-        new_ids = grp.grow_units_v5_neutral_(k_new, birth_tag=tag, seed=seed)
+        new_ids = grp.grow_units_v5_neutral_(
+            k_new, birth_tag=tag, seed=seed, credit_directions=credit_directions
+        )
         ev = {
             "op": "grow_units_v5_neutral",
             "group_idx": int(group_idx),
@@ -1636,6 +2643,106 @@ class TaijiEventGraphV5(nn.Module):
         _, gz, ga = cast(V5EventGroup, self.groups[group_idx]).rates()
         nxt.gamma_z[group_idx] = gz.detach().clone()
         nxt.gamma_a[group_idx] = ga.detach().clone()
+        return nxt
+
+    @torch.no_grad()
+    def prune_units_equal_standing_(
+        self,
+        group_idx: int,
+        unit_scores: torch.Tensor,
+        *,
+        prune_k: int = 0,
+        threshold: float | None = None,
+        min_units: int = 8,
+    ) -> dict[str, Any]:
+        """Retire weakest units across BOTH existing base units and newly grown units."""
+        grp = cast(V5EventGroup, self.groups[group_idx])
+        before_params = self.count_parameters()
+        before_u = grp.u_g
+        scores = unit_scores.detach().reshape(-1)
+        if scores.shape[0] != before_u:
+            raise ValueError(f"Expected {before_u} unit_scores, got {scores.shape[0]}")
+        max_removable = max(0, before_u - max(1, min_units))
+        if max_removable == 0:
+            return {
+                "op": "prune_units_equal_standing",
+                "group_idx": int(group_idx),
+                "removed_unit_ids": [],
+                "keep_indices": list(range(before_u)),
+                "before_params": before_params,
+                "after_params": before_params,
+            }
+        order = torch.argsort(scores, dim=0, descending=False).tolist()
+        selected: list[int] = []
+        if threshold is not None:
+            for idx in order:
+                if float(scores[idx].item()) < float(threshold) and len(selected) < max_removable:
+                    selected.append(int(idx))
+        if prune_k > 0 and len(selected) < min(prune_k, max_removable):
+            target_k = min(prune_k, max_removable)
+            for idx in order:
+                if int(idx) not in selected:
+                    selected.append(int(idx))
+                if len(selected) >= target_k:
+                    break
+        remove_set = set(selected)
+        keep_indices = [i for i in range(before_u) if i not in remove_set]
+        removed_ids = grp.retire_and_compact_units_(selected, min_units=min_units)
+        ev = {
+            "op": "prune_units_equal_standing",
+            "group_idx": int(group_idx),
+            "removed_unit_ids": removed_ids,
+            "removed_indices": sorted(remove_set),
+            "keep_indices": keep_indices,
+            "before_u_g": before_u,
+            "after_u_g": grp.u_g,
+            "before_params": before_params,
+            "after_params": self.count_parameters(),
+        }
+        self.growth_lineage.append(ev)
+        return ev
+
+    @torch.no_grad()
+    def align_state_after_unit_pruning(
+        self, state: V5SubjectState, group_idx: int, keep_indices: Sequence[int]
+    ) -> V5SubjectState:
+        nxt = state.clone_detached()
+        keep_t = torch.tensor(list(keep_indices), device=nxt.z[group_idx].device, dtype=torch.long)
+        nxt.z[group_idx] = nxt.z[group_idx].index_select(0, keep_t).clone()
+        nxt.a[group_idx] = nxt.a[group_idx].index_select(0, keep_t).clone()
+        nxt.mu_z[group_idx] = nxt.mu_z[group_idx].index_select(0, keep_t).clone()
+        _, gz, ga = cast(V5EventGroup, self.groups[group_idx]).rates()
+        nxt.gamma_z[group_idx] = gz.detach().clone()
+        nxt.gamma_a[group_idx] = ga.detach().clone()
+        return nxt
+
+    @torch.no_grad()
+    def align_state_after_evidence_head_growth(
+        self, state: V5SubjectState, *, n_added: int = 1
+    ) -> V5SubjectState:
+        nxt = state.clone_detached()
+        dev, dt = self.device, self.lambdas.dtype
+        for _ in range(max(0, int(n_added))):
+            nxt.A.append(torch.zeros(self.cfg.mem_k, self.cfg.mem_k, device=dev, dtype=dt))
+            nxt.B.append(torch.zeros(self.cfg.mem_k, self.cfg.mem_v, device=dev, dtype=dt))
+            for sc in nxt.A_by_scope:
+                nxt.A_by_scope[sc].append(
+                    torch.zeros(self.cfg.mem_k, self.cfg.mem_k, device=dev, dtype=dt)
+                )
+                nxt.B_by_scope[sc].append(
+                    torch.zeros(self.cfg.mem_k, self.cfg.mem_v, device=dev, dtype=dt)
+                )
+            nxt.ridge_scales.append(1.0)
+        return nxt
+
+    @torch.no_grad()
+    def align_state_after_residual_group_growth(
+        self, state: V5SubjectState, *, n_added: int = 1
+    ) -> V5SubjectState:
+        nxt = state.clone_detached()
+        dev, dt = self.device, self.lambdas.dtype
+        for _ in range(max(0, int(n_added))):
+            nxt.res_h.append(torch.zeros(self.cfg.d_model, device=dev, dtype=dt))
         return nxt
 
     @torch.no_grad()
@@ -1665,6 +2772,8 @@ class TaijiEventGraphV5(nn.Module):
             "group_units": [cast(V5EventGroup, g).u_g for g in self.groups],
             "group_unit_ids": [list(cast(V5EventGroup, g).unit_ids) for g in self.groups],
             "n_residual_groups": len(self.residual_groups),
+            "n_evidence_heads": len(self.K_heads),
+            "deltas": list(self.deltas),
             "growth_lineage": copy.deepcopy(self.growth_lineage),
             "dtype": str(self.lambdas.dtype),
             "state_dict": {k: v.detach().cpu() for k, v in self.state_dict().items()},
@@ -1682,15 +2791,28 @@ class TaijiEventGraphV5(nn.Module):
         model = cls(cfg, dtype=dtype).to(device)
         for i, target_u in enumerate(cap.get("group_units", [])):
             grp = cast(V5EventGroup, model.groups[i])
-            if int(target_u) > grp.u_g:
-                grp.grow_units_v5_neutral_(int(target_u) - grp.u_g)
+            t_u = int(target_u)
+            if t_u > grp.u_g:
+                grp.grow_units_v5_neutral_(t_u - grp.u_g)
+            elif t_u < grp.u_g:
+                grp.retire_and_compact_units_(list(range(t_u, grp.u_g)), min_units=max(1, t_u))
             if i < len(cap.get("group_unit_ids", [])):
                 grp.unit_ids = list(cap["group_unit_ids"][i])
         for _ in range(int(cap.get("n_residual_groups", 0))):
             model.grow_residual_group_neutral_()
+        target_heads = int(cap.get("n_evidence_heads", len(model.K_heads)))
+        cap_deltas = list(cap.get("deltas", []))
+        while len(model.K_heads) < target_heads:
+            d_init = (
+                float(cap_deltas[len(model.K_heads)])
+                if len(cap_deltas) > len(model.K_heads)
+                else 0.0
+            )
+            model.grow_evidence_head_neutral_(delta_init=d_init)
         # Neutral backward-compatible load (`strict=False` lets older v5 checkpoints inherit zero-init #1/#2 extensions)
         model.load_state_dict(cap["state_dict"], strict=False)
         model.growth_lineage = copy.deepcopy(cap.get("growth_lineage", []))
+        model._last_enc_digest = model.encoder_param_digest()
         return model
 
     @torch.no_grad()
@@ -1854,25 +2976,38 @@ def compute_v5_option_losses(
     term_action: float,
     cont_return_detached: torch.Tensor,
     entropy_coef: float = 0.01,
+    importance_weight: torch.Tensor | float = 1.0,
+    term_option_idx: int | None = None,
 ) -> dict[str, torch.Tensor]:
-    """#16: Closed computational graph for `V(s)`, `Q_chosen`, `risk` (BCE), `pi`, and `A_term`."""
+    """#16/#17/#19: Closed computational graph for `V(s)`, `Q_chosen`, `risk` (BCE), joint `pi`, and `A_term`."""
     v_curr = opt_out["value"]
     td_tgt = td_target_detached.detach()
+    is_w = (
+        importance_weight.detach()
+        if isinstance(importance_weight, torch.Tensor)
+        else torch.tensor(float(importance_weight), device=v_curr.device, dtype=v_curr.dtype)
+    )
     adv = td_tgt - v_curr
-    l_value = adv.pow(2)
-    l_q = (opt_out["q"][chosen_idx] - td_tgt).pow(2)
+    l_value = is_w * adv.pow(2)
+    l_q = is_w * (opt_out["q"][chosen_idx] - td_tgt).pow(2)
     risk_target = torch.tensor(
         float(failed_within_horizon), device=v_curr.device, dtype=v_curr.dtype
     )
-    l_risk = F.binary_cross_entropy_with_logits(opt_out["risk"][chosen_idx], risk_target)
+    l_risk = is_w * F.binary_cross_entropy_with_logits(opt_out["risk"][chosen_idx], risk_target)
     probs = opt_out["probs"].clamp(min=1e-9)
     ent = -(probs * probs.log()).sum()
-    l_policy = -torch.log(probs[chosen_idx]) * adv.detach() - float(entropy_coef) * ent
-    a_term = cont_return_detached.detach() - v_curr.detach()
+    joint_lp = opt_out.get("joint_log_prob", torch.log(probs[chosen_idx]))
+    l_policy = -is_w * joint_lp * adv.detach() - float(entropy_coef) * ent
+    a_cont = cont_return_detached.detach() - v_curr.detach()
     b_t = torch.tensor(float(term_action), device=v_curr.device, dtype=v_curr.dtype)
-    beta = opt_out["beta_term"].clamp(min=1e-6, max=1.0 - 1e-6)
+    t_idx = chosen_idx if term_option_idx is None else int(term_option_idx)
+    beta_raw = (
+        opt_out["beta_term_all"][t_idx] if "beta_term_all" in opt_out else opt_out["beta_term"]
+    )
+    beta = beta_raw.clamp(min=1e-6, max=1.0 - 1e-6)
     log_bern = b_t * torch.log(beta) + (1.0 - b_t) * torch.log(1.0 - beta)
-    l_term = -log_bern * a_term
+    term_adv = (1.0 - 2.0 * b_t) * a_cont
+    l_term = -is_w * log_bern * term_adv
     total = l_value + l_q + l_risk + l_policy + l_term
     return {
         "loss": total,

@@ -13,7 +13,7 @@ import math
 import shutil
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import torch
@@ -22,6 +22,7 @@ import torch.nn.functional as F
 from taiji.event_graph_v5 import (
     V5_PRESETS,
     TaijiEventGraphV5,
+    V5EventGroup,
     annealed_distill_alpha,
     compute_stage1_annealed_byte_distill_loss,
 )
@@ -51,6 +52,91 @@ def _sample_batch(
     starts = rng.integers(0, max_start, size=batch_size)
     arr = np.stack([data[int(s) : int(s) + seq_len] for s in starts], axis=0).astype(np.int64)
     return torch.from_numpy(arr).to(device=device, dtype=torch.long)
+
+
+class _NonRepeatingWindowSampler:
+    """O(1)-memory coprime-permutation window sampler with exact resume persistence."""
+
+    def __init__(self, data_len: int, seq_len: int, *, seed: int) -> None:
+        self.data_len = int(data_len)
+        self.seq_len = int(seq_len)
+        self.seed = int(seed)
+        self.max_start = max(1, self.data_len - self.seq_len - 1)
+        if self.max_start >= 2 * self.seq_len:
+            self.n_windows = (self.max_start - self.seq_len) // self.seq_len
+            self.window_step = self.seq_len
+            self.max_phase = self.seq_len
+        else:
+            self.n_windows = self.max_start
+            self.window_step = 1
+            self.max_phase = 1
+        self.epoch = 0
+        self.cursor = 0
+        self.stride_a = 1
+        self.offset_b = 0
+        self.phase = 0
+        self._init_epoch_params()
+
+    def _init_epoch_params(self) -> None:
+        ep_rng = np.random.default_rng(self.seed + self.epoch * 1_000_003)
+        if self.n_windows <= 2:
+            self.stride_a = 1
+            self.offset_b = int(ep_rng.integers(0, self.n_windows)) if self.n_windows > 1 else 0
+        else:
+            lo = max(1, self.n_windows // 7)
+            hi = max(lo + 1, self.n_windows - 1)
+            a = int(ep_rng.integers(lo, hi))
+            if a % 2 == 0 and self.n_windows % 2 == 0:
+                a += 1
+            while math.gcd(a, self.n_windows) != 1:
+                a = (a + 1) % self.n_windows
+                if a == 0:
+                    a = 1
+            self.stride_a = a
+            self.offset_b = int(ep_rng.integers(0, self.n_windows))
+        self.phase = int(ep_rng.integers(0, self.max_phase)) if self.max_phase > 1 else 0
+
+    def next_starts(self, batch_size: int) -> list[int]:
+        starts: list[int] = []
+        for _ in range(batch_size):
+            if self.cursor >= self.n_windows:
+                self.epoch += 1
+                self.cursor = 0
+                self._init_epoch_params()
+            win_idx = (self.stride_a * self.cursor + self.offset_b) % self.n_windows
+            starts.append(win_idx * self.window_step + self.phase)
+            self.cursor += 1
+        return starts
+
+    def sample_batch(self, data: np.memmap, batch_size: int, device: torch.device) -> torch.Tensor:
+        starts = self.next_starts(batch_size)
+        arr = np.stack([data[s : s + self.seq_len] for s in starts], axis=0).astype(np.int64)
+        return torch.from_numpy(arr).to(device=device, dtype=torch.long)
+
+    def state_dict(self) -> dict[str, int]:
+        return {
+            "seed": self.seed,
+            "seq_len": self.seq_len,
+            "n_windows": self.n_windows,
+            "epoch": self.epoch,
+            "cursor": self.cursor,
+            "stride_a": self.stride_a,
+            "offset_b": self.offset_b,
+            "phase": self.phase,
+        }
+
+    def load_state_dict(self, state: dict[str, Any]) -> None:
+        if (
+            int(state.get("n_windows", -1)) != self.n_windows
+            or int(state.get("seq_len", -1)) != self.seq_len
+        ):
+            return
+        self.seed = int(state["seed"])
+        self.epoch = int(state["epoch"])
+        self.cursor = int(state["cursor"])
+        self.stride_a = int(state["stride_a"])
+        self.offset_b = int(state["offset_b"])
+        self.phase = int(state["phase"])
 
 
 @torch.no_grad()
@@ -92,8 +178,9 @@ def _rebuild_adamw_preserving_state(
     *,
     lr: float,
     weight_decay: float,
+    keep_indices_by_group: dict[int, list[int]] | None = None,
 ) -> torch.optim.AdamW:
-    """Rebuild AdamW after neutral growth while preserving moments for existing weights."""
+    """Rebuild AdamW after neutral growth/pruning while preserving surviving unit moments."""
     old_state_by_name: dict[str, dict[str, Any]] = {}
     for name, old_p in old_named_params:
         st = old_optimizer.state.get(old_p)
@@ -105,6 +192,11 @@ def _rebuild_adamw_preserving_state(
         old_st = old_state_by_name.get(name)
         if not old_st:
             continue
+        keep_idx: list[int] | None = None
+        if keep_indices_by_group and name.startswith("groups."):
+            parts = name.split(".")
+            if len(parts) >= 2 and parts[1].isdigit():
+                keep_idx = keep_indices_by_group.get(int(parts[1]))
         is_gru_3gate = any(tag in name for tag in ("weight_ih", "weight_hh", "bias_ih", "bias_hh"))
         new_st: dict[str, Any] = {}
         for k, v in old_st.items():
@@ -112,6 +204,25 @@ def _rebuild_adamw_preserving_state(
                 new_st[k] = v
             elif v.ndim == 0 or v.shape == new_p.shape:
                 new_st[k] = v.clone()
+            elif (
+                keep_idx is not None
+                and v.ndim == new_p.ndim
+                and len(keep_idx) == new_p.shape[0]
+                and v.shape[0] > new_p.shape[0]
+                and v.shape[1:] == new_p.shape[1:]
+            ):
+                kt = torch.tensor(keep_idx, device=v.device, dtype=torch.long)
+                new_st[k] = v.index_select(0, kt).clone()
+            elif (
+                keep_idx is not None
+                and v.ndim == 2
+                and new_p.ndim == 2
+                and len(keep_idx) == new_p.shape[1]
+                and v.shape[1] > new_p.shape[1]
+                and v.shape[0] == new_p.shape[0]
+            ):
+                kt = torch.tensor(keep_idx, device=v.device, dtype=torch.long)
+                new_st[k] = v.index_select(1, kt).clone()
             elif (
                 v.ndim == new_p.ndim
                 and all(o <= n for o, n in zip(v.shape, new_p.shape, strict=True))
@@ -140,6 +251,217 @@ def _rebuild_adamw_preserving_state(
         if new_st:
             new_optimizer.state[new_p] = new_st
     return new_optimizer
+
+
+def _compute_scheduled_lr(
+    sched_step: int,
+    total_sched_steps: int,
+    warmup_steps: int,
+    peak_lr: float,
+    min_lr: float,
+) -> float:
+    """Monotonic warmup + cosine decay schedule supporting multi-run continuation."""
+    if warmup_steps > 0 and sched_step <= warmup_steps:
+        return float(peak_lr) * (float(sched_step) / float(warmup_steps))
+    denom = max(1.0, float(total_sched_steps - warmup_steps))
+    prog = min(1.0, max(0.0, float(sched_step - warmup_steps) / denom))
+    return float(min_lr) + 0.5 * float(peak_lr - min_lr) * (1.0 + math.cos(math.pi * prog))
+
+
+def _split_val_memmap(val_data: np.memmap, seq_len: int) -> tuple[np.ndarray, np.ndarray]:
+    """Split validation stream into disjoint 70% best-selection and 30% controller subsets."""
+    n = int(len(val_data))
+    split = int(n * 0.7)
+    min_req = int(seq_len) + 2
+    if split >= min_req and (n - split) >= min_req:
+        return val_data[:split], val_data[split:]
+    return val_data, val_data
+
+
+def _compute_cross_event_window_loss(
+    model: TaijiEventGraphV5, inp: torch.Tensor, device: torch.device
+) -> dict[str, torch.Tensor]:
+    """Construct a 3-event mini-episode from batch bytes to jointly train flow, jump, memory & world."""
+    seq = inp[0]
+    t_len = int(seq.shape[0])
+    c1 = max(4, t_len // 3)
+    c2 = max(c1 + 4, (2 * t_len) // 3)
+    s0 = seq[:c1]
+    s1 = seq[c1:c2] if c2 <= t_len else seq[:c1]
+    s2 = seq[c2:] if t_len - c2 >= 4 else seq[-min(16, t_len) :]
+
+    u0 = model.text_organ.encode_bytes(s0)
+    u1 = model.text_organ.encode_bytes(s1)
+    u2 = model.text_organ.encode_bytes(s2)
+    tail_bytes = s2[-min(16, int(s2.shape[0])) :].tolist()
+    events: list[dict[str, Any]] = [
+        {
+            "dt": 0.0,
+            "u_n": u0,
+            "goal": u0.detach(),
+            "target_u_next": u1.detach(),
+            "pred_horizon_dt": 0.5,
+            "true_duration_s": 0.5,
+            "outcome_target": 1,
+            "evidence_vec": u0,
+            "record_id": "stage1_mix_ev0",
+            "work_microsteps": 1,
+        },
+        {
+            "dt": 0.5,
+            "u_n": u1,
+            "goal": u0.detach(),
+            "target_u_next": u2.detach(),
+            "pred_horizon_dt": 0.25,
+            "true_duration_s": 0.25,
+            "outcome_target": 1,
+            "evidence_vec": u1,
+            "record_id": "stage1_mix_ev1",
+            "mem_query": u0.detach(),
+            "mem_target": u0.detach(),
+            "work_microsteps": 1,
+        },
+        {
+            "dt": 0.25,
+            "u_n": u2,
+            "goal": u0.detach(),
+            "mem_query": u0.detach(),
+            "mem_target": u0.detach(),
+            "byte_ids": [int(b) for b in tail_bytes],
+            "work_microsteps": 1,
+        },
+    ]
+    return model.forward_cross_event_window(events, allowed_scopes={"public"})
+
+
+def _try_equal_standing_prune(
+    *,
+    model: TaijiEventGraphV5,
+    optimizer: torch.optim.AdamW,
+    growth_ctrl: V5PressureGrowthController,
+    val_ctrl_data: np.ndarray,
+    val_ctrl_batches: int,
+    args: argparse.Namespace,
+    device: torch.device,
+    use_bf16: bool,
+    step: int,
+    cur_lr: float,
+    prune_receipts_path: Path,
+    trigger: str,
+) -> tuple[TaijiEventGraphV5, torch.optim.AdamW, bool]:
+    """Prune weakest units equally across old/new units via Taylor saliency with val-ctrl guard."""
+    before_p = model.count_parameters()
+    before_units = [cast(V5EventGroup, g).u_g for g in model.groups]
+    pre_ctrl_loss, _ = _eval_val(
+        model,
+        cast(np.memmap, val_ctrl_data),
+        n_batches=val_ctrl_batches,
+        batch_size=args.batch_size,
+        seq_len=args.seq_len,
+        device=device,
+        use_bf16=use_bf16,
+    )
+    cap_snap = model.export_capsule()
+    old_named_params = list(model.named_parameters())
+
+    keep_indices_by_group: dict[int, list[int]] = {}
+    removed_by_group: dict[int, int] = {}
+    score_modes: list[str] = []
+    old_removed = 0
+    new_removed = 0
+    for g_i in range(len(model.groups)):
+        scores, s_mode = growth_ctrl.get_unit_saliency_scores(model, g_i)
+        score_modes.append(s_mode)
+        med = float(torch.median(scores).item())
+        thresh = float(args.prune_thresh_ratio) * med
+        ev = model.prune_units_equal_standing_(
+            g_i,
+            scores,
+            threshold=thresh,
+            min_units=int(args.prune_min_units),
+        )
+        rem_ids = list(ev["removed_unit_ids"])
+        if rem_ids:
+            removed_by_group[g_i] = len(rem_ids)
+            keep_indices_by_group[g_i] = list(ev["keep_indices"])
+            old_removed += sum(1 for uid in rem_ids if uid.startswith("u"))
+            new_removed += sum(1 for uid in rem_ids if not uid.startswith("u"))
+
+    total_removed = sum(removed_by_group.values())
+    if total_removed == 0:
+        growth_ctrl.record_prune_feedback({}, {})
+        return model, optimizer, False
+
+    post_ctrl_loss, post_ctrl_bpb = _eval_val(
+        model,
+        cast(np.memmap, val_ctrl_data),
+        n_batches=val_ctrl_batches,
+        batch_size=args.batch_size,
+        seq_len=args.seq_len,
+        device=device,
+        use_bf16=use_bf16,
+    )
+    if post_ctrl_loss > pre_ctrl_loss + float(args.prune_max_val_regress):
+        restored = TaijiEventGraphV5.from_capsule(cap_snap, device=device)
+        restored_opt = _rebuild_adamw_preserving_state(
+            optimizer,
+            list(old_named_params),
+            restored,
+            lr=cur_lr,
+            weight_decay=args.weight_decay,
+        )
+        print(
+            f"[v5_stage1] EQUAL_PRUNE_ROLLBACK trigger={trigger} step={step} "
+            f"pre_ctrl={pre_ctrl_loss:.4f} post_ctrl={post_ctrl_loss:.4f} removed={total_removed}",
+            flush=True,
+        )
+        return restored, restored_opt, False
+
+    after_p = model.count_parameters()
+    after_units = [cast(V5EventGroup, g).u_g for g in model.groups]
+    new_opt = _rebuild_adamw_preserving_state(
+        optimizer,
+        old_named_params,
+        model,
+        lr=cur_lr,
+        weight_decay=args.weight_decay,
+        keep_indices_by_group=keep_indices_by_group,
+    )
+    growth_ctrl.val_window.clear()
+    growth_ctrl.train_window.clear()
+    demand_scales = growth_ctrl.record_prune_feedback(keep_indices_by_group, removed_by_group)
+    for g_i in keep_indices_by_group:
+        if 0 <= g_i < len(growth_ctrl.group_stats):
+            growth_ctrl.group_stats[g_i].observations = 0
+
+    mode_str = "taylor_ema" if "taylor_ema" in score_modes else "weight_norm_fallback"
+    p_rec = {
+        "step": int(step),
+        "trigger": trigger,
+        "score_mode": mode_str,
+        "pre_ctrl_loss": round(pre_ctrl_loss, 4),
+        "post_ctrl_loss": round(post_ctrl_loss, 4),
+        "post_ctrl_bpb": round(post_ctrl_bpb, 4),
+        "before_params": before_p,
+        "after_params": after_p,
+        "before_units": before_units,
+        "after_units": after_units,
+        "removed_total": total_removed,
+        "removed_old": old_removed,
+        "removed_new": new_removed,
+        "removed_by_group": {str(k): v for k, v in removed_by_group.items()},
+        "demand_scales": {str(k): round(v, 3) for k, v in demand_scales.items()},
+    }
+    print(
+        f"[v5_stage1] EQUAL_PRUNE trigger={trigger} mode={mode_str} step={step} "
+        f"params={before_p}->{after_p} units={before_units}->{after_units} "
+        f"removed={total_removed} (old={old_removed}, new={new_removed}) "
+        f"ctrl_val={pre_ctrl_loss:.4f}->{post_ctrl_loss:.4f} (bpb={post_ctrl_bpb:.4f})",
+        flush=True,
+    )
+    with prune_receipts_path.open("a", encoding="utf-8") as ph:
+        ph.write(json.dumps(p_rec, ensure_ascii=False) + "\n")
+    return model, new_opt, True
 
 
 def main() -> None:
@@ -172,6 +494,13 @@ def main() -> None:
     parser.add_argument("--temperature", type=float, default=2.0)
     parser.add_argument("--eval-every", type=int, default=50)
     parser.add_argument("--val-batches", type=int, default=4)
+    parser.add_argument("--val-select-batches", type=int, default=None)
+    parser.add_argument("--val-ctrl-batches", type=int, default=None)
+    parser.add_argument("--continue-lr-schedule", action="store_true")
+    parser.add_argument("--total-lr-steps", type=int, default=None)
+    parser.add_argument("--zero-init-aux-cols", action="store_true")
+    parser.add_argument("--cross-event-every", type=int, default=0)
+    parser.add_argument("--cross-event-weight", type=float, default=0.15)
     parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
     parser.add_argument("--bf16", action="store_true")
     parser.add_argument("--threads", type=int, default=12)
@@ -188,6 +517,13 @@ def main() -> None:
     parser.add_argument("--grow-min-unit-util", type=float, default=0.85)
     parser.add_argument("--grow-delta-units", type=int, default=None)
     parser.add_argument("--grow-max-params", type=int, default=36000000)
+    parser.add_argument("--enable-equal-prune", action="store_true")
+    parser.add_argument("--prune-on-resume", action="store_true")
+    parser.add_argument("--prune-thresh-ratio", type=float, default=0.15)
+    parser.add_argument("--prune-min-units", type=int, default=128)
+    parser.add_argument("--prune-every-evals", type=int, default=10)
+    parser.add_argument("--prune-grace-evals", type=int, default=20)
+    parser.add_argument("--prune-max-val-regress", type=float, default=0.005)
     args = parser.parse_args()
 
     if args.device == "auto":
@@ -196,14 +532,26 @@ def main() -> None:
         device = torch.device(args.device)
     if device.type == "cpu" and args.threads > 0:
         torch.set_num_threads(args.threads)
-    use_bf16 = bool(args.bf16 and (device.type == "cuda" or torch.cpu.is_bf16_supported()))
+    bf16_cpu_fn = getattr(torch.cpu, "is_bf16_supported", None)
+    cpu_bf16_ok = bool(bf16_cpu_fn()) if callable(bf16_cpu_fn) else False
+    use_bf16 = bool(args.bf16 and (device.type == "cuda" or cpu_bf16_ok))
 
     torch.manual_seed(args.seed)
-    rng = np.random.default_rng(args.seed)
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
     train_data = np.memmap(args.train_bin, dtype=np.uint16, mode="r")
     val_data = np.memmap(args.val_bin, dtype=np.uint16, mode="r")
+    val_select, val_ctrl = _split_val_memmap(val_data, args.seq_len)
+    val_select_batches = (
+        int(args.val_select_batches)
+        if args.val_select_batches is not None
+        else int(args.val_batches)
+    )
+    val_ctrl_batches = (
+        int(args.val_ctrl_batches)
+        if args.val_ctrl_batches is not None
+        else max(2, int(args.val_batches))
+    )
 
     teacher: TaijiNativeCognitiveBackbone | None = None
     teacher_sd: dict[str, Any] = {}
@@ -225,6 +573,9 @@ def main() -> None:
             if teacher_sd
             else {"copied_keys": [], "copied_count": 0}
         )
+    if args.zero_init_aux_cols:
+        aux_info = model.zero_init_untrained_auxiliary_columns_()
+        warmstart_info["zero_init_aux"] = aux_info
 
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     if resumed_ck is not None:
@@ -239,10 +590,11 @@ def main() -> None:
                 )
 
     if resumed_ck is not None:
+        torch.manual_seed(args.seed + start_step)
         init_val_loss, init_val_bpb = _eval_val(
             model,
-            val_data,
-            n_batches=args.val_batches,
+            cast(np.memmap, val_select),
+            n_batches=val_select_batches,
             batch_size=args.batch_size,
             seq_len=args.seq_len,
             device=device,
@@ -252,19 +604,56 @@ def main() -> None:
         print(
             f"[v5_stage1] resume_baseline step={start_step} "
             f"val={init_val_loss:.4f} bpb={init_val_bpb:.4f} "
-            f"(protocol={args.val_batches}x{args.batch_size}x{args.seq_len})",
+            f"(select={val_select_batches}x{args.batch_size}x{args.seq_len}, "
+            f"ctrl={val_ctrl_batches}x{args.batch_size}x{args.seq_len})",
             flush=True,
         )
+
+    sampler = _NonRepeatingWindowSampler(
+        len(train_data), args.seq_len, seed=args.seed + start_step * 1_000_003
+    )
+    if resumed_ck is not None and isinstance(resumed_ck.get("sampler_state"), dict):
+        sampler.load_state_dict(resumed_ck["sampler_state"])
+
+    sched_offset = 0
+    sched_total = int(args.total_lr_steps) if args.total_lr_steps is not None else int(args.steps)
+    eff_warmup = int(args.warmup_steps)
+    eff_peak_lr = float(args.lr)
+    eff_min_lr = float(args.min_lr)
+    if args.continue_lr_schedule and resumed_ck is not None:
+        lr_st = resumed_ck.get("lr_schedule_state")
+        if isinstance(lr_st, dict):
+            sched_offset = int(lr_st.get("sched_step", start_step))
+            prev_total = int(lr_st.get("total_steps", sched_offset + args.steps))
+            sched_total = (
+                int(args.total_lr_steps)
+                if args.total_lr_steps is not None
+                else max(prev_total, sched_offset + int(args.steps))
+            )
+            eff_warmup = int(lr_st.get("warmup_steps", 0))
+            eff_peak_lr = float(lr_st.get("peak_lr", args.lr))
+            eff_min_lr = float(lr_st.get("min_lr", args.min_lr))
+        else:
+            sched_offset = start_step
+            sched_total = (
+                int(args.total_lr_steps)
+                if args.total_lr_steps is not None
+                else (start_step + int(args.steps))
+            )
+            eff_warmup = 0
 
     print(
         f"[v5_stage1] start device={device} bf16={use_bf16} preset={args.preset} "
         f"params={model.count_parameters()} start_step={start_step} target_steps={args.steps} "
-        f"warmstart={warmstart_info}",
+        f"sched=(offset={sched_offset}/{sched_total} peak={eff_peak_lr:.2e}) "
+        f"warmstart={warmstart_info} sampler=(epoch={sampler.epoch} cursor={sampler.cursor}/"
+        f"{sampler.n_windows} phase={sampler.phase} stride={sampler.stride_a})",
         flush=True,
     )
 
     metrics_path = args.out_dir / "metrics.jsonl"
     growth_receipts_path = args.out_dir / "growth_receipts.jsonl"
+    prune_receipts_path = args.out_dir / "prune_receipts.jsonl"
     t0 = time.perf_counter()
     bytes_done = 0
     grow_window = (
@@ -283,20 +672,31 @@ def main() -> None:
     )
     growth_ctrl = V5PressureGrowthController(model.cfg.n_groups, grow_cfg)
 
+    if resumed_ck is not None and args.prune_on_resume:
+        model, optimizer, _ = _try_equal_standing_prune(
+            model=model,
+            optimizer=optimizer,
+            growth_ctrl=growth_ctrl,
+            val_ctrl_data=val_ctrl,
+            val_ctrl_batches=val_ctrl_batches,
+            args=args,
+            device=device,
+            use_bf16=use_bf16,
+            step=start_step,
+            cur_lr=_compute_scheduled_lr(
+                max(1, sched_offset), sched_total, eff_warmup, eff_peak_lr, eff_min_lr
+            ),
+            prune_receipts_path=prune_receipts_path,
+            trigger="on_resume",
+        )
+
+    eval_counter = 0
+    evals_since_growth = int(args.prune_grace_evals)
+
     for local_idx in range(1, args.steps + 1):
         step = start_step + local_idx
-        if args.warmup_steps > 0 and local_idx <= args.warmup_steps:
-            cur_lr = args.lr * (local_idx / float(args.warmup_steps))
-        else:
-            prog = min(
-                1.0,
-                max(
-                    0.0,
-                    (local_idx - args.warmup_steps)
-                    / max(1.0, float(args.steps - args.warmup_steps)),
-                ),
-            )
-            cur_lr = args.min_lr + 0.5 * (args.lr - args.min_lr) * (1.0 + math.cos(math.pi * prog))
+        sched_step = sched_offset + local_idx
+        cur_lr = _compute_scheduled_lr(sched_step, sched_total, eff_warmup, eff_peak_lr, eff_min_lr)
         for pg in optimizer.param_groups:
             pg["lr"] = cur_lr
         alpha = annealed_distill_alpha(
@@ -305,7 +705,7 @@ def main() -> None:
             alpha_start=args.alpha_start,
             anneal_end_frac=args.anneal_end_frac,
         )
-        xb = _sample_batch(train_data, args.batch_size, args.seq_len, rng, device)
+        xb = sampler.sample_batch(train_data, args.batch_size, device)
         inp = xb[:, :-1]
         tgt = xb[:, 1:]
 
@@ -328,8 +728,14 @@ def main() -> None:
                 alpha=alpha,
                 temperature=args.temperature,
             )
-        losses["loss"].backward()
-        if not args.no_auto_grow:
+            total_loss = losses["loss"]
+            cw_loss_val = 0.0
+            if int(args.cross_event_every) > 0 and local_idx % int(args.cross_event_every) == 0:
+                cw_res = _compute_cross_event_window_loss(model, inp, device)
+                total_loss = total_loss + float(args.cross_event_weight) * cw_res["loss"]
+                cw_loss_val = float(cw_res["loss"].detach().item())
+        total_loss.backward()
+        if not args.no_auto_grow or args.enable_equal_prune:
             growth_ctrl.observe_step(model, float(losses["ce_loss"].item()))
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         optimizer.step()
@@ -340,8 +746,17 @@ def main() -> None:
             bps = bytes_done / elapsed
             val_loss, val_bpb = _eval_val(
                 model,
-                val_data,
-                n_batches=args.val_batches,
+                cast(np.memmap, val_select),
+                n_batches=val_select_batches,
+                batch_size=args.batch_size,
+                seq_len=args.seq_len,
+                device=device,
+                use_bf16=use_bf16,
+            )
+            ctrl_val_loss, _ = _eval_val(
+                model,
+                cast(np.memmap, val_ctrl),
+                n_batches=val_ctrl_batches,
                 batch_size=args.batch_size,
                 seq_len=args.seq_len,
                 device=device,
@@ -355,13 +770,15 @@ def main() -> None:
                 "train_loss": round(float(losses["loss"].item()), 4),
                 "ce_loss": round(float(losses["ce_loss"].item()), 4),
                 "kl_loss": round(float(losses["kl_loss"].item()), 4),
+                "cw_loss": round(cw_loss_val, 4),
                 "val_loss": round(val_loss, 4),
                 "val_bpb": round(val_bpb, 4),
+                "ctrl_val_loss": round(ctrl_val_loss, 4),
             }
             print(
                 f"[v5_stage1] step={step} bps={bps:.1f} elapsed={elapsed:.1f}s "
-                f"lr={cur_lr:.2e} ce={rec['ce_loss']:.4f} kl={rec['kl_loss']:.4f} "
-                f"val={val_loss:.4f} bpb={val_bpb:.4f} alpha={alpha:.3f}",
+                f"lr={cur_lr:.2e} ce={rec['ce_loss']:.4f} cw={cw_loss_val:.4f} "
+                f"val={val_loss:.4f} bpb={val_bpb:.4f} ctrl={ctrl_val_loss:.4f}",
                 flush=True,
             )
             with metrics_path.open("a", encoding="utf-8") as fh:
@@ -384,19 +801,53 @@ def main() -> None:
                 },
                 "capsule": model.export_capsule(),
                 "optimizer_state_dict": optimizer.state_dict(),
+                "sampler_state": sampler.state_dict(),
+                "lr_schedule_state": {
+                    "sched_step": sched_step,
+                    "total_steps": sched_total,
+                    "warmup_steps": eff_warmup,
+                    "peak_lr": eff_peak_lr,
+                    "min_lr": eff_min_lr,
+                },
             }
             torch.save(ckpt_payload, args.out_dir / "latest_v5.pt")
             if val_loss < best_val:
                 best_val = val_loss
                 torch.save(ckpt_payload, args.out_dir / "best_v5.pt")
 
-            # Noise-immune trend + per-group demand-driven double-neutral v5 growth
-            if not args.no_auto_grow and local_idx > 1:
+            # Equal-standing Taylor saliency pruning across old & newly grown units (guarded on val_ctrl)
+            pruned_this_eval = False
+            if local_idx % args.eval_every == 0:
+                eval_counter += 1
+                evals_since_growth += 1
+                if (
+                    args.enable_equal_prune
+                    and eval_counter % max(1, int(args.prune_every_evals)) == 0
+                    and evals_since_growth >= int(args.prune_grace_evals)
+                    and growth_ctrl.cooldown_rem == 0
+                ):
+                    model, optimizer, pruned_this_eval = _try_equal_standing_prune(
+                        model=model,
+                        optimizer=optimizer,
+                        growth_ctrl=growth_ctrl,
+                        val_ctrl_data=val_ctrl,
+                        val_ctrl_batches=val_ctrl_batches,
+                        args=args,
+                        device=device,
+                        use_bf16=use_bf16,
+                        step=step,
+                        cur_lr=cur_lr,
+                        prune_receipts_path=prune_receipts_path,
+                        trigger="periodic",
+                    )
+
+            # Noise-immune trend + per-group demand-driven double-neutral v5 growth (uses disjoint val_ctrl)
+            if not args.no_auto_grow and local_idx > 1 and not pruned_this_eval:
                 decision = growth_ctrl.evaluate_and_plan(
                     model,
-                    val_loss=val_loss,
+                    val_loss=ctrl_val_loss,
                     cur_lr=cur_lr,
-                    peak_lr=args.lr,
+                    peak_lr=eff_peak_lr,
                     fallback_train_ce=float(losses["ce_loss"].item()),
                 )
                 if decision.should_grow and decision.deltas:
@@ -416,6 +867,7 @@ def main() -> None:
                         weight_decay=args.weight_decay,
                     )
                     growth_ctrl.record_growth_applied(decision.deltas)
+                    evals_since_growth = 0
                     g_rec = {
                         "step": step,
                         "val_loss": round(val_loss, 4),
@@ -454,6 +906,7 @@ def main() -> None:
                     "best_v5.pt",
                     "metrics.jsonl",
                     "growth_receipts.jsonl",
+                    "prune_receipts.jsonl",
                 ):
                     src_f = args.out_dir / fname
                     if src_f.is_file():
