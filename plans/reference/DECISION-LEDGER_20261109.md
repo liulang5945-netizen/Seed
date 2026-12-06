@@ -10766,3 +10766,21 @@ eports/n33_1_01_sim.json；CPU 0.02/20。
 - ② **实用价值与逐群除害隔离**：[`taiji/native_growth_controller.py`](../../taiji/native_growth_controller.py) 新增 `measure_group_unit_activity`（`||out|| * 0.5*(|z|+|a|)`），接通 [`n38_2_02_pretrain_native_zh.py`](../../scripts/training/n38_2_02_pretrain_native_zh.py) 与 [`wake_sleep.py`](../../taiji/wake_sleep.py) 真实验证探针；合批超限自动转逐群/半批影子试删并优先保留 `net_gain >= 0`；在 `best_step10750.pt` 实权重探针下联合淘汰 `96` 个单元（含 **`94` 个初始 `base` 老单位**＋`2` 个新生长单位），`retention_drop=0.0, net_gain=+0.015591 nats`。
 - ③ **`FastReflexHead` 全可塑统一池**：[`taiji/fast_reflex.py`](../../taiji/fast_reflex.py) 与 [`taiji/native_runtime.py`](../../taiji/native_runtime.py) 接入中性基础增殖 `grow_base_units_neutral_` 与带闭环双靶场门禁的统一修剪 `prune_weak_reflex_units`（实测 `102 -> 86` 基础单元零跌落通过双靶场）。
 **3. 验收与后续边界**：`black / ruff / mypy` 全 **0 错误**；`test_native_cognitive_backbone_20261127.py + test_n44_1_01_full_pool_utility_pruning_20261203.py` **`25/25`**、`N41–N43` 反射与确认回归 **`23/23`**（合计 **`48/48`**）；`check / final` 继续冻结、零本地 `N38` 重训、待 owner 确认是否本地提交 `N44.1.01` 并上云续训。
+
+### D-20261206-701 CI 五层洋葱修复：notebook lint、N44.1.02 默认值不变量、超时按实测定容、报告归档三联动缺口（链接＋基线 273 改键）——`main` 恢复全绿
+
+**1. 归因（efe9cee04 推送 CI 红的完整因果链，逐层剥洋葱）**：
+- **L1 ruff**：12-04 入库的 4 个 Colab L4 notebook（`scripts/training/colab/*.ipynb`）带 23 处违规（17×I001/E401/F541＋6×SIM115 裸 `open`），`ruff check .` 一分钟内杀死 `test (3.12)` 与 `CI fast lint`，后续门禁从未真正执行（12-04 起每笔推送同死法）。
+- **L2 超时**：套件涨至 ~6200（12-03 起 v5/N44/N45 收编 +2988 行测试）；12-03 run 47193817793 双腿已 2h53m/2h56m 贴顶，12-04/12-05 两轮均在 180m 整点被砍（conclusion=cancelled、从未发布结论）。
+- **L3 冻结不变量**：`test_math_04_zero_kl_and_strict_non_forced_pruning_guard` 读 `data/taiji_ops/growth_policy.json`——该文件在 gitignore（`data/` 160 行），CI 冷检出走 `NativeGrowthPolicy()` 默认（`recycle_weak_ratio=0.0`、`recycle_max_retention_drop=None`）必红 `0.0 < 0.0`；本地能过纯靠未提交的 0.15/0.0002 调参文件遮蔽（「本地文件遮蔽 CI 行为」陷阱类，同 E:\Seed 绝对路径键先例）。
+- **L5 证据链**（L1 修完后暴露）：12-04 报告归档提交挪走 308 个无码历史报告入 `reports/archive/legacy_n1_n30/by-month/`，但（a）`plans/active/roadmap/` 4 文档 7 处链接未跟改（`check_doc_links` 红）；（b）运行条件基线 273 个收编条目停在死路径、同批文件在新路径被当"新违规"（双平台唯一残余 pytest 红）。
+- **L4 pip-audit**（不判红，公告）：setuptools 78.1.0 两 CVE（PYSEC-2025-49/2026-3447），12-03 后公告库更新所致环境漂移。
+
+**2. 三笔修复提交（均全量验证）**：
+- `fd572fd7c`：notebook 23 处 lint 修复（ruff --fix 17＋with 块改写 6，逐 cell 语义等价校验：数量/类型/outputs 与 HEAD 逐字节一致）＋**默认值向冻结不变量对齐**（`recycle_weak_ratio=0.15`、`recycle_max_retention_drop=0.0002`、quantile 保持 0.0——与本机在跑调参逐值相同，非新调参；回收消费路径复核：weak_ratio 只并入中位数×0.15 以下弱单元、quantile=0.0 时分位支路跳过、真摘除受 retention guard 严守）＋超时按实测证据上调（`test` 180→300、`test-windows` 180→360＝GitHub 托管 runner 单 job 硬上限，若再撞顶唯一出路是并行化/瘦身而非再调）。
+- `aaaaabc46`：7 处 roadmap 证据链接改指归档位（纯路径修复，`check_doc_links` 本地 exit 0）。
+- `79c5bbbc6`：基线外科式 re-key——273 新违规↔273 死键逐项核对（basename 唯一对应＋缺失字段集逐项相等，零未匹配、零静默收编，收编范围 669 不变、棘轮语义完整）；按清单 amendments 既有两条 claim_level_admission 先例落第三条 `archive_path_rekey`。**特意不用 `--write-baseline` 全量重建**——那会把真新违规也吞进基线。
+
+**3. 验收（run 47656115116，全绿收官）**：`CI fast lint` ✓（六读数门逐项过）；`m7-ci` ✓；主 `CI` 五 job 全 ✓——`test (3.12)` 2h14m（帽 300m 内）、`test-windows` 2h25m（帽 360m 内，上轮 3h16m 为 runner 池方差）、smoke×2＋docker-build ✓；双平台 5963/5986 全过、math_04 实绿、`report-conditions`/`pytest-full`/`pytest-windows` 三红清零。**判定为工程债清偿而非算法/架构问题**；唯一架构性裁定＝L3 的"冻结不变量住代码默认值、本地 JSON 仅为个人覆盖"（冷检出即严格防掉血态，与 D-700 云端 0.55/0.05 覆盖互不冲突）。
+
+**4. 遗留披露**：L4 setuptools 公告待卫生提交（CI 装包集升 `setuptools==83.0.0`，两 CVE 均清）；Mimosa scanner_enobufs 完整深度审计欠跑；`continue-on-error` 会把步骤 conclusion 装绿——读真终审须看 `steps.<id>.outcome` 汇总表，本次 UI ✓ 与表红的三次反差即此类。

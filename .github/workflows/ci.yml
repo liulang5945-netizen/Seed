@@ -349,7 +349,11 @@ jobs:
         #   split_ci_junit_faces 的自校验（ADR §4.3 失败矩阵）。
         # pyyaml：tests/test_ci_typecheck_gate_contract.py 直接读 ci.yml 的结构（D-20261111-01），
         # 不装它会让整个 pytest 收集阶段中断，比该测试自己要防的"证据被短路"更糟。
-        run: pip install sentencepiece pytest==9.1.1 pytest-cov==7.1.0 httpx fastapi python-multipart pydantic anyio cryptography numpy "psutil>=5.9.0,<7.0.0" ruff==0.16.4 black==26.5.1 mypy==2.3.1 pip-audit==2.10.1 pyyaml
+        # setuptools==83.0.0（2026-12-06）：torch 依赖链拉进 78.1.0 后被 pip-audit 双公告
+        # （PYSEC-2025-49 路径穿越 78.1.1 修、PYSEC-2026-3447 MANIFEST.in Unicode 绕过 83.0.0 修）；
+        # 该步是 continue-on-error 公告位，但按「advisory → blocking when 0 HIGH」的既定方向应清零。
+        # 钉死 83.0.0（R7 纪律），后续新 CVE 显式升钉。
+        run: pip install sentencepiece pytest==9.1.1 pytest-cov==7.1.0 httpx fastapi python-multipart pydantic anyio cryptography numpy "psutil>=5.9.0,<7.0.0" ruff==0.16.4 black==26.5.1 mypy==2.3.1 pip-audit==2.10.1 pyyaml setuptools==83.0.0
 
       - name: Install package (editable)
         run: pip install -e . --no-deps
