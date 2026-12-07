@@ -280,8 +280,8 @@ def _split_val_memmap(val_data: np.memmap, seq_len: int) -> tuple[np.ndarray, np
 
 def _compute_cross_event_window_loss(
     model: TaijiEventGraphV5, inp: torch.Tensor, device: torch.device
-) -> dict[str, torch.Tensor]:
-    """Construct a 3-event mini-episode from batch bytes to jointly train flow, jump, memory & world."""
+) -> dict[str, Any]:
+    """Construct a 3-event mini-episode with cross-doc contrastive retrieval, world & work."""
     seq = inp[0]
     t_len = int(seq.shape[0])
     c1 = max(4, t_len // 3)
@@ -293,6 +293,8 @@ def _compute_cross_event_window_loss(
     u0 = model.text_organ.encode_bytes(s0)
     u1 = model.text_organ.encode_bytes(s1)
     u2 = model.text_organ.encode_bytes(s2)
+    has_other = int(inp.shape[0]) >= 2
+    u_other = model.text_organ.encode_bytes(inp[1, :c1]) if has_other else u1
     tail_bytes = s2[-min(16, int(s2.shape[0])) :].tolist()
     events: list[dict[str, Any]] = [
         {
@@ -315,7 +317,7 @@ def _compute_cross_event_window_loss(
             "pred_horizon_dt": 0.25,
             "true_duration_s": 0.25,
             "outcome_target": 1,
-            "evidence_vec": u1,
+            "evidence_vec": u_other,
             "record_id": "stage1_mix_ev1",
             "mem_query": u0.detach(),
             "mem_target": u0.detach(),
@@ -325,13 +327,79 @@ def _compute_cross_event_window_loss(
             "dt": 0.25,
             "u_n": u2,
             "goal": u0.detach(),
-            "mem_query": u0.detach(),
-            "mem_target": u0.detach(),
+            "mem_query": u_other.detach(),
+            "mem_target": u_other.detach(),
             "byte_ids": [int(b) for b in tail_bytes],
             "work_microsteps": 1,
         },
     ]
-    return model.forward_cross_event_window(events, allowed_scopes={"public"})
+    cw_out = model.forward_cross_event_window(events, allowed_scopes={"public"})
+    if has_other:
+        final_st = cw_out["final_state"]
+        u0_det = u0.detach()
+        uo_det = u_other.detach()
+        mr_a = model.read_evidence(final_st, u0_det, allowed_scopes={"public"})
+        mr_b = model.read_evidence(final_st, uo_det, allowed_scopes={"public"})
+        ka, _, _ = model.encode_record(u0_det)
+        kb, _, _ = model.encode_record(uo_det)
+        key_decorr = torch.stack(
+            [
+                F.cosine_similarity(ka[j].unsqueeze(0), kb[j].unsqueeze(0)).pow(2).squeeze(0)
+                for j in range(len(ka))
+            ]
+        ).mean()
+        cos_aa = F.cosine_similarity(mr_a.unsqueeze(0), u0_det.unsqueeze(0)).squeeze(0)
+        cos_ab = F.cosine_similarity(mr_a.unsqueeze(0), uo_det.unsqueeze(0)).squeeze(0)
+        cos_bb = F.cosine_similarity(mr_b.unsqueeze(0), uo_det.unsqueeze(0)).squeeze(0)
+        cos_ba = F.cosine_similarity(mr_b.unsqueeze(0), u0_det.unsqueeze(0)).squeeze(0)
+        margin_loss = 0.5 * (F.relu(0.35 + cos_ab - cos_aa) + F.relu(0.35 + cos_ba - cos_bb))
+        contrast_loss = (
+            0.5 * (F.mse_loss(mr_a, u0_det) + F.mse_loss(mr_b, uo_det))
+            + 0.5 * margin_loss
+            + 0.25 * key_decorr
+        )
+        cw_out["loss"] = cw_out["loss"] + contrast_loss
+        cw_out["l_contrast"] = contrast_loss
+    return cw_out
+
+
+@torch.no_grad()
+def repair_polluted_group_timescales_(model: TaijiEventGraphV5) -> dict[str, Any]:
+    """Restore slow-group `gamma_z_raw`/`gamma_a_raw` entries polluted by old `0.0` birth padding."""
+    taus = list(model.cfg.taus[: model.cfg.n_groups])
+    while len(taus) < len(model.groups):
+        taus.append(taus[-1] * 10.0 if taus else 10.0)
+    repaired_groups: list[int] = []
+    repaired_z = 0
+    repaired_a = 0
+    for g_idx, gm in enumerate(model.groups):
+        grp = cast(V5EventGroup, gm)
+        tau_i = float(taus[g_idx])
+        init_rate = max(
+            min(1.0 / max(tau_i, 1e-2), grp.gamma_max - 1e-4),
+            grp.gamma_min + 1e-4,
+        )
+        frac = (init_rate - grp.gamma_min) / max(grp.gamma_max - grp.gamma_min, 1e-6)
+        init_logit = math.log(max(frac, 1e-6) / max(1.0 - frac, 1e-6))
+        if init_logit >= -2.0:
+            continue
+        z_mask = grp.gamma_z_raw > -0.5
+        a_mask = grp.gamma_a_raw > -0.5
+        n_z = int(z_mask.sum().item())
+        n_a = int(a_mask.sum().item())
+        if n_z > 0 or n_a > 0:
+            if n_z > 0:
+                grp.gamma_z_raw[z_mask] = init_logit
+            if n_a > 0:
+                grp.gamma_a_raw[a_mask] = init_logit
+            repaired_groups.append(g_idx)
+            repaired_z += n_z
+            repaired_a += n_a
+    return {
+        "repaired_groups": repaired_groups,
+        "repaired_z_units": repaired_z,
+        "repaired_a_units": repaired_a,
+    }
 
 
 def _try_equal_standing_prune(
@@ -524,6 +592,7 @@ def main() -> None:
     parser.add_argument("--prune-every-evals", type=int, default=10)
     parser.add_argument("--prune-grace-evals", type=int, default=20)
     parser.add_argument("--prune-max-val-regress", type=float, default=0.005)
+    parser.add_argument("--repair-group-timescales", action="store_true")
     args = parser.parse_args()
 
     if args.device == "auto":
@@ -576,6 +645,8 @@ def main() -> None:
     if args.zero_init_aux_cols:
         aux_info = model.zero_init_untrained_auxiliary_columns_()
         warmstart_info["zero_init_aux"] = aux_info
+    if args.repair_group_timescales:
+        warmstart_info["repair_timescales"] = repair_polluted_group_timescales_(model)
 
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     if resumed_ck is not None:

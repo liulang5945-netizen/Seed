@@ -12,12 +12,22 @@ from typing import cast
 import numpy as np
 import torch
 
-from scripts.training.distill_v4_to_v5_stage1 import _compute_scheduled_lr, _split_val_memmap
+from scripts.training.build_v8_curriculum_zh_bin import (
+    clean_curriculum_text,
+    generate_synthetic_cognitive_doc,
+)
+from scripts.training.distill_v4_to_v5_stage1 import (
+    _compute_cross_event_window_loss,
+    _compute_scheduled_lr,
+    _split_val_memmap,
+    repair_polluted_group_timescales_,
+)
 from taiji.event_graph_v5 import (
     TaijiEventGraphV5,
     V5AdditiveResidualGroup,
     V5EventGroup,
     V5GraphConfig,
+    V5SubjectState,
     compute_v5_option_losses,
 )
 from taiji.event_v5_runtime import IntervalRewardLedger, V5SubjectSession
@@ -934,3 +944,162 @@ def test_from_capsule_refreshes_enc_digest_no_false_bump() -> None:
         cast(torch.nn.Linear, reloaded.Q_heads[0]).weight.add_(0.1)
     assert reloaded.check_and_bump_enc_rev_(st) is True
     assert st.enc_rev == 2
+
+
+def test_repair_polluted_group_timescales_and_v8_synthetic_drills() -> None:
+    """Verify slow-group timescale repair is Stage-1 zero-perturbation and drills are clean."""
+    torch.manual_seed(501)
+    model = TaijiEventGraphV5(_tiny_cfg(n_groups=4, taus=(0.1, 1.0, 10.0, 100.0)))
+    grp3 = cast(V5EventGroup, model.groups[3])
+    with torch.no_grad():
+        # Simulate polluted slow units from legacy 0.0 padding
+        grp3.gamma_z_raw[-3:].zero_()
+        grp3.gamma_a_raw[-3:].zero_()
+    x = torch.randint(0, 256, (2, 16), dtype=torch.long)
+    with torch.no_grad():
+        logits_before = model.forward_stage1_byte_lm(x)
+    info = repair_polluted_group_timescales_(model)
+    assert 3 in info["repaired_groups"]
+    assert info["repaired_z_units"] == 3 and info["repaired_a_units"] == 3
+    with torch.no_grad():
+        logits_after = model.forward_stage1_byte_lm(x)
+    assert torch.allclose(logits_before, logits_after, atol=1e-7)
+    _, gz, ga = grp3.rates()
+    assert float(gz.mean().item()) < 0.05 and float(ga.mean().item()) < 0.05
+
+    rng_a = np.random.default_rng(1001)
+    rng_b = np.random.default_rng(1002)
+    docs_a = {generate_synthetic_cognitive_doc(rng_a, i)[1] for i in range(40)}
+    docs_b = {generate_synthetic_cognitive_doc(rng_b, i)[1] for i in range(40)}
+    assert len(docs_a) == 40 and docs_a.isdisjoint(docs_b)
+    assert clean_curriculum_text("作者：匿名\n正常正文内容大于二十字节的测试文本。") is not None
+    assert clean_curriculum_text("我是作为一个人工智能助手回答。") is None
+
+
+def test_cross_event_contrastive_memory_loss_and_classroom_filter() -> None:
+    """Verify batch contrastive retrieval loss wakes Q/K/V/write/phi grads & filters classroom."""
+    torch.manual_seed(502)
+    model = TaijiEventGraphV5(_tiny_cfg())
+    inp = torch.randint(0, 256, (2, 48), dtype=torch.long)
+    out = _compute_cross_event_window_loss(model, inp, torch.device("cpu"))
+    assert "l_contrast" in out
+    assert float(out["l_contrast"].item()) >= 0.0
+    out["loss"].backward()
+    assert _has_nonzero_grad(model.K_heads[0])
+    assert _has_nonzero_grad(model.Q_heads[0])
+    assert _has_nonzero_grad(model.V_heads[0])
+    assert _has_nonzero_grad(model.write_heads[0])
+    assert _has_nonzero_grad(model.phi_enc)
+
+    assert clean_curriculum_text("老师：同学们，今天我们一起朗读课文并体会其中的道理。") is None
+    assert clean_curriculum_text("课程过程：\n先介绍背景知识，再进行自由讨论。") is None
+    assert clean_curriculum_text("从0数到400：0,1,2,3,4,5,6,7,8,9,10,11") is None
+    assert clean_curriculum_text("杭州是浙江省省会，位于钱塘江下游与京杭大运河南端。") is not None
+
+
+def test_exact_reference_wb_and_expr_ctx_neutral_parity_and_causality() -> None:
+    """Verify legacy neutral load, Stage-1 vs runtime parity past window cap, causality, & grads."""
+    torch.manual_seed(601)
+    cfg = _tiny_cfg(work_buffer_cap=6)
+    m = TaijiEventGraphV5(cfg)
+    x_short = torch.randint(0, 256, (2, 16), dtype=torch.long)
+
+    # 1. Legacy capsule warmstart (strip new keys) -> exact 0.0 logit delta
+    cap = m.export_capsule()
+    sd_legacy = {
+        k: v
+        for k, v in cap["state_dict"].items()
+        if not (k.startswith(("wb_rel_bias", "wb_u_", "expr_ctx_")))
+    }
+    cap_legacy = {**cap, "state_dict": sd_legacy}
+    m_legacy = TaijiEventGraphV5.from_capsule(cap_legacy, device="cpu")
+    with torch.no_grad():
+        assert torch.allclose(
+            m.forward_stage1_byte_lm(x_short),
+            m_legacy.forward_stage1_byte_lm(x_short),
+            atol=0.0,
+            rtol=0.0,
+        )
+
+    # 2. Step-1 & Step-2 nonzero gradient flow from zero-init
+    opt = torch.optim.SGD(m.parameters(), lr=0.1)
+    m.forward_stage1_byte_lm(x_short).pow(2).mean().backward()
+    assert m.wb_rel_bias.grad is None or float(m.wb_rel_bias.grad.abs().max().item()) == 0.0
+    assert float(m.expr_ctx_out.weight.grad.abs().max().item()) > 0.0  # type: ignore[union-attr]
+    # Also verify wb_rel_bias & wb_u_* wake immediately when wb_out is active, and expr_ctx QKV wake on step 2
+    opt.step()
+    opt.zero_grad()
+    with torch.no_grad():
+        m.wb_out.weight.add_(torch.randn_like(m.wb_out.weight) * 0.2)
+    m.forward_stage1_byte_lm(x_short).pow(2).mean().backward()
+    for p in (
+        m.wb_rel_bias,
+        m.wb_u_q.weight,
+        m.wb_u_k.weight,
+        m.wb_u_v.weight,
+        m.expr_ctx_q.weight,
+        m.expr_ctx_k.weight,
+        m.expr_ctx_v.weight,
+        m.expr_ctx_rel_bias,
+    ):
+        assert p.grad is not None and float(p.grad.abs().max().item()) > 0.0
+    opt.zero_grad()
+
+    # 3. Full parity past work_buffer_cap=6 (seq_len=36 -> 9 patches > 6) with all new modules active
+    m2 = TaijiEventGraphV5(cfg)
+    with torch.no_grad():
+        m2.readout_v.weight.add_(torch.randn_like(m2.readout_v.weight) * 0.2)
+        m2.wb_out.weight.add_(torch.randn_like(m2.wb_out.weight) * 0.2)
+        m2.wb_rel_bias.add_(torch.randn_like(m2.wb_rel_bias) * 0.15)
+        m2.wb_u_q.weight.add_(torch.randn_like(m2.wb_u_q.weight) * 0.15)
+        m2.wb_u_k.weight.add_(torch.randn_like(m2.wb_u_k.weight) * 0.15)
+        m2.wb_u_v.weight.add_(torch.randn_like(m2.wb_u_v.weight) * 0.15)
+        m2.expr_ctx_rel_bias.add_(torch.randn_like(m2.expr_ctx_rel_bias) * 0.15)
+        m2.expr_ctx_out.weight.add_(torch.randn_like(m2.expr_ctx_out.weight) * 0.2)
+    m2.eval()
+
+    x_long = torch.randint(0, 256, (1, 36), dtype=torch.long)
+    d = cfg.d_model
+    zero_d = torch.zeros(d)
+    zero_drv = torch.zeros(cfg.p_drives)
+    with torch.no_grad():
+        s1_logits = m2.forward_stage1_byte_lm(x_long)[0]
+        u_patches = m2.text_organ.encode_patches(x_long[0], patch_size=cfg.patch_size)
+        st = m2.init_state("parity-long")
+        rt_logits: list[torch.Tensor] = []
+        for t in range(36):
+            if t > 0 and t % cfg.patch_size == 0:
+                p_idx = (t // cfg.patch_size) - 1
+                st = m2.op_event_jump(
+                    st,
+                    u_n=u_patches[p_idx],
+                    goal_n=zero_d,
+                    action_n=zero_d,
+                    time_emb=zero_d,
+                    source_emb=zero_d,
+                    drives=zero_drv,
+                )
+            logits_t, expr_t = m2.decode_next_byte_logits(st, int(x_long[0, t].item()), zero_d)
+            st.expr_state = expr_t
+            rt_logits.append(logits_t)
+        rt_stack = torch.stack(rt_logits, dim=0)
+        assert float((s1_logits - rt_stack).abs().max().item()) < 1e-5
+
+        # 4. Strict causality check across every prefix cutoff
+        for cut in (1, 4, 7, 16, 25):
+            x_pert = x_long.clone()
+            x_pert[0, cut:] = (x_pert[0, cut:] + 77) % 256
+            l_pert = m2.forward_stage1_byte_lm(x_pert)[0]
+            assert torch.allclose(s1_logits[:cut], l_pert[:cut], atol=1e-6, rtol=1e-6)
+
+    # 5. SubjectState round-trip & legacy state dict without event_u_history
+    st_rt = V5SubjectState.from_dict(
+        st.clone_detached().to_dict(), device=torch.device("cpu"), dtype=torch.float32
+    )
+    assert len(st_rt.event_u_history) == len(st.event_u_history)
+    assert torch.allclose(st_rt.event_u_history[-1], st.event_u_history[-1])
+    raw_old = st.to_dict()
+    raw_old.pop("event_u_history", None)
+    st_old = V5SubjectState.from_dict(raw_old, device=torch.device("cpu"), dtype=torch.float32)
+    logits_old, _ = m2.decode_next_byte_logits(st_old, 65, zero_d)
+    assert torch.isfinite(logits_old).all()

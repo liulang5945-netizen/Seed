@@ -251,6 +251,7 @@ class V5SubjectState:
     work_buffer_sources: list[tuple[str, ...]] = field(default_factory=list)
     work_buffer_scopes: list[tuple[str, ...]] = field(default_factory=list)
     event_h_history: list[torch.Tensor] = field(default_factory=list)
+    event_u_history: list[torch.Tensor] = field(default_factory=list)
     A_by_scope: dict[str, list[torch.Tensor]] = field(default_factory=dict)
     B_by_scope: dict[str, list[torch.Tensor]] = field(default_factory=dict)
     ridge_scales: list[float] = field(default_factory=list)
@@ -294,6 +295,7 @@ class V5SubjectState:
             work_buffer_sources=[tuple(s) for s in self.work_buffer_sources],
             work_buffer_scopes=[tuple(s) for s in self.work_buffer_scopes],
             event_h_history=[t.detach().clone() for t in self.event_h_history],
+            event_u_history=[t.detach().clone() for t in self.event_u_history],
             A_by_scope={k: [t.detach().clone() for t in xs] for k, xs in self.A_by_scope.items()},
             B_by_scope={k: [t.detach().clone() for t in xs] for k, xs in self.B_by_scope.items()},
             ridge_scales=list(self.ridge_scales),
@@ -333,6 +335,7 @@ class V5SubjectState:
             "work_buffer_sources": [list(s) for s in self.work_buffer_sources],
             "work_buffer_scopes": [list(s) for s in self.work_buffer_scopes],
             "event_h_history": [t.detach().cpu() for t in self.event_h_history],
+            "event_u_history": [t.detach().cpu() for t in self.event_u_history],
             "A_by_scope": {k: [t.detach().cpu() for t in xs] for k, xs in self.A_by_scope.items()},
             "B_by_scope": {k: [t.detach().cpu() for t in xs] for k, xs in self.B_by_scope.items()},
             "ridge_scales": list(self.ridge_scales),
@@ -388,6 +391,7 @@ class V5SubjectState:
                 tuple(str(x) for x in s) for s in data.get("work_buffer_scopes", [])
             ],
             event_h_history=_mv(data.get("event_h_history", [])),
+            event_u_history=_mv(data.get("event_u_history", [])),
             A_by_scope={str(k): _mv(xs) for k, xs in data.get("A_by_scope", {}).items()},
             B_by_scope={str(k): _mv(xs) for k, xs in data.get("B_by_scope", {}).items()},
             ridge_scales=[float(v) for v in data.get("ridge_scales", [])],
@@ -845,6 +849,26 @@ class TaijiEventGraphV5(nn.Module):
         self.wb_v = nn.Linear(c.d_model, c.d_model, bias=False, dtype=dtype)
         self.wb_out = nn.Linear(c.d_model, c.d_model, bias=False, dtype=dtype)
         nn.init.zeros_(self.wb_out.weight)
+        self.wb_rel_bias = nn.Parameter(
+            torch.zeros(self.wb_n_heads, c.work_buffer_cap, dtype=dtype)
+        )
+        self.wb_u_q = nn.Linear(c.d_model, c.d_model, bias=False, dtype=dtype)
+        nn.init.zeros_(self.wb_u_q.weight)
+        self.wb_u_k = nn.Linear(c.d_model, c.d_model, bias=False, dtype=dtype)
+        nn.init.zeros_(self.wb_u_k.weight)
+        self.wb_u_v = nn.Linear(c.d_model, c.d_model, bias=False, dtype=dtype)
+        nn.init.zeros_(self.wb_u_v.weight)
+
+        # §41.6: Per-byte bounded causal patch cross-readout over (h_shifted, u_shifted) (zero-out neutral)
+        self.expr_ctx_n_heads = 4
+        self.expr_ctx_q = nn.Linear(c.d_model, c.d_model, bias=False, dtype=dtype)
+        self.expr_ctx_k = nn.Linear(2 * c.d_model, c.d_model, bias=False, dtype=dtype)
+        self.expr_ctx_v = nn.Linear(2 * c.d_model, c.d_model, bias=False, dtype=dtype)
+        self.expr_ctx_rel_bias = nn.Parameter(
+            torch.zeros(self.expr_ctx_n_heads, c.work_buffer_cap, dtype=dtype)
+        )
+        self.expr_ctx_out = nn.Linear(c.d_model, c.d_model, bias=False, dtype=dtype)
+        nn.init.zeros_(self.expr_ctx_out.weight)
 
         self.growth_lineage: list[dict[str, Any]] = []
         self._last_enc_digest: str = self.encoder_param_digest()
@@ -1027,6 +1051,7 @@ class TaijiEventGraphV5(nn.Module):
             res_h=res_h,
             obj_slots=self.obj_slot_init.detach().clone(),
             event_h_history=[torch.zeros(c.d_model, device=dev, dtype=dt)],
+            event_u_history=[torch.zeros(c.d_model, device=dev, dtype=dt)],
             A_by_scope={"public": a_pub},
             B_by_scope={"public": b_pub},
             ridge_scales=[1.0 for _ in range(n_ev)],
@@ -1648,6 +1673,7 @@ class TaijiEventGraphV5(nn.Module):
 
         new_h_agg = self.common_group_readout(new_h, goal_n)
         next_h_hist = [*state.event_h_history, new_h_agg][-self.cfg.work_buffer_cap :]
+        next_u_hist = [*state.event_u_history, u_n][-self.cfg.work_buffer_cap :]
 
         return V5SubjectState(
             subject_id=state.subject_id,
@@ -1670,6 +1696,7 @@ class TaijiEventGraphV5(nn.Module):
             work_buffer_sources=state.work_buffer_sources,
             work_buffer_scopes=state.work_buffer_scopes,
             event_h_history=next_h_hist,
+            event_u_history=next_u_hist,
             A_by_scope=state.A_by_scope,
             B_by_scope=state.B_by_scope,
             ridge_scales=list(state.ridge_scales),
@@ -1725,6 +1752,7 @@ class TaijiEventGraphV5(nn.Module):
                 work_buffer_sources=list(state.work_buffer_sources),
                 work_buffer_scopes=list(state.work_buffer_scopes),
                 event_h_history=list(state.event_h_history),
+                event_u_history=list(state.event_u_history),
                 A_by_scope={k: list(xs) for k, xs in state.A_by_scope.items()},
                 B_by_scope={k: list(xs) for k, xs in state.B_by_scope.items()},
                 ridge_scales=list(state.ridge_scales),
@@ -1801,7 +1829,13 @@ class TaijiEventGraphV5(nn.Module):
     ) -> dict[str, torch.Tensor]:
         """Select legal option via conditioned policy `pi(o|s)`, value `V(s)`, Q, risk, & termination `beta`."""
         base_h = self.common_group_readout(state.h, goal)
-        h_agg = base_h + self._compute_wb_sliding_context_single(base_h, state.event_h_history)
+        u_cur = state.event_u_history[-1] if state.event_u_history else None
+        h_agg = base_h + self._compute_wb_sliding_context_single(
+            base_h,
+            state.event_h_history,
+            u_cur=u_cur,
+            u_history=state.event_u_history,
+        )
         if state.res_h:
             h_agg = h_agg + self.readout_res(torch.stack(state.res_h, dim=0).sum(dim=0))
         g_q = goal if goal is not None else torch.zeros_like(h_agg)
@@ -1925,7 +1959,13 @@ class TaijiEventGraphV5(nn.Module):
         allowed_scopes: set[str] | None = None,
     ) -> dict[str, torch.Tensor]:
         base_h = self.common_group_readout(state.h, goal)
-        h_agg = base_h + self._compute_wb_sliding_context_single(base_h, state.event_h_history)
+        u_cur = state.event_u_history[-1] if state.event_u_history else None
+        h_agg = base_h + self._compute_wb_sliding_context_single(
+            base_h,
+            state.event_h_history,
+            u_cur=u_cur,
+            u_history=state.event_u_history,
+        )
         if state.res_h:
             h_agg = h_agg + self.readout_res(torch.stack(state.res_h, dim=0).sum(dim=0))
         if state.obj_slots is not None:
@@ -2012,22 +2052,83 @@ class TaijiEventGraphV5(nn.Module):
     # =========================================================================
     # Independent Expression Plane `D` (§41.6)
     # =========================================================================
+    def _align_wb_u_history(
+        self,
+        u_history: list[torch.Tensor] | None,
+        target_len: int,
+        *,
+        device: torch.device,
+        dtype: torch.dtype,
+    ) -> list[torch.Tensor]:
+        d = self.cfg.d_model
+        items = list(u_history[-target_len:]) if u_history else []
+        if len(items) < target_len:
+            pad = [
+                torch.zeros(d, device=device, dtype=dtype) for _ in range(target_len - len(items))
+            ]
+            items = pad + items
+        return items
+
     def _compute_wb_sliding_context_single(
-        self, h_cur: torch.Tensor, history: list[torch.Tensor]
+        self,
+        h_cur: torch.Tensor,
+        history: list[torch.Tensor],
+        *,
+        u_cur: torch.Tensor | None = None,
+        u_history: list[torch.Tensor] | None = None,
     ) -> torch.Tensor:
         """Runtime causal sliding-window `wb_*` attention matching Stage-1 `forward_stage1_byte_lm`."""
         d = self.cfg.d_model
         nh = self.wb_n_heads
         hd = d // nh
         seq_items = history[-self.cfg.work_buffer_cap :] if history else [h_cur]
+        L = len(seq_items)
+        u_items = self._align_wb_u_history(u_history, L, device=h_cur.device, dtype=h_cur.dtype)
+        u_cur_vec = u_cur if u_cur is not None else torch.zeros_like(h_cur)
         k_seq = scale_floor_norm(torch.stack(seq_items, dim=0)).unsqueeze(0)  # (1, L, d)
+        u_seq = scale_floor_norm(torch.stack(u_items, dim=0)).unsqueeze(0)  # (1, L, d)
         q_item = scale_floor_norm(h_cur).unsqueeze(0).unsqueeze(0)  # (1, 1, d)
-        L = k_seq.shape[1]
-        q_wb = self.wb_q(q_item).reshape(1, 1, nh, hd).transpose(1, 2)
-        k_wb = self.wb_k(k_seq).reshape(1, L, nh, hd).transpose(1, 2)
-        v_wb = self.wb_v(k_seq).reshape(1, L, nh, hd).transpose(1, 2)
-        wb_ctx = F.scaled_dot_product_attention(q_wb, k_wb, v_wb).transpose(1, 2).reshape(d)
+        u_item = scale_floor_norm(u_cur_vec).unsqueeze(0).unsqueeze(0)  # (1, 1, d)
+        q_wb = (self.wb_q(q_item) + self.wb_u_q(u_item)).reshape(1, 1, nh, hd).transpose(1, 2)
+        k_wb = (self.wb_k(k_seq) + self.wb_u_k(u_seq)).reshape(1, L, nh, hd).transpose(1, 2)
+        v_wb = (self.wb_v(k_seq) + self.wb_u_v(u_seq)).reshape(1, L, nh, hd).transpose(1, 2)
+        rel_idx = torch.arange(L - 1, -1, -1, device=q_wb.device, dtype=torch.long)
+        rel_b = self.wb_rel_bias[:, rel_idx].to(dtype=q_wb.dtype).unsqueeze(0).unsqueeze(2)
+        wb_ctx = (
+            F.scaled_dot_product_attention(q_wb, k_wb, v_wb, attn_mask=rel_b)
+            .transpose(1, 2)
+            .reshape(d)
+        )
         return cast(torch.Tensor, self.wb_out(wb_ctx))
+
+    def _compute_expr_ctx_single(
+        self,
+        dec_h: torch.Tensor,
+        h_history: list[torch.Tensor],
+        u_history: list[torch.Tensor],
+    ) -> torch.Tensor:
+        """Runtime per-byte causal cross-readout over bounded `(h_shifted, u_shifted)` cache."""
+        d = self.cfg.d_model
+        nh_e = self.expr_ctx_n_heads
+        hd_e = d // nh_e
+        h_items = h_history[-self.cfg.work_buffer_cap :] if h_history else [torch.zeros_like(dec_h)]
+        L = len(h_items)
+        u_items = self._align_wb_u_history(u_history, L, device=dec_h.device, dtype=dec_h.dtype)
+        h_seq = scale_floor_norm(torch.stack(h_items, dim=0))
+        u_seq = scale_floor_norm(torch.stack(u_items, dim=0))
+        kv_mem = torch.cat([h_seq, u_seq], dim=-1).unsqueeze(0)  # (1, L, 2d)
+        q_in = scale_floor_norm(dec_h).unsqueeze(0).unsqueeze(0)  # (1, 1, d)
+        q_ec = self.expr_ctx_q(q_in).reshape(1, 1, nh_e, hd_e).transpose(1, 2)
+        k_ec = self.expr_ctx_k(kv_mem).reshape(1, L, nh_e, hd_e).transpose(1, 2)
+        v_ec = self.expr_ctx_v(kv_mem).reshape(1, L, nh_e, hd_e).transpose(1, 2)
+        rel_idx = torch.arange(L - 1, -1, -1, device=q_ec.device, dtype=torch.long)
+        rel_b = self.expr_ctx_rel_bias[:, rel_idx].to(dtype=q_ec.dtype).unsqueeze(0).unsqueeze(2)
+        ec_ctx = (
+            F.scaled_dot_product_attention(q_ec, k_ec, v_ec, attn_mask=rel_b)
+            .transpose(1, 2)
+            .reshape(d)
+        )
+        return cast(torch.Tensor, self.expr_ctx_out(ec_ctx))
 
     def decode_next_byte_logits(
         self,
@@ -2039,7 +2140,13 @@ class TaijiEventGraphV5(nn.Module):
     ) -> tuple[torch.Tensor, V5ExpressionState]:
         """Single byte step on independent expression plane `D` aligned with Stage-1 `wb_*` context."""
         base_h = self.common_group_readout(state.h, goal)
-        h_agg = base_h + self._compute_wb_sliding_context_single(base_h, state.event_h_history)
+        u_cur = state.event_u_history[-1] if state.event_u_history else None
+        h_agg = base_h + self._compute_wb_sliding_context_single(
+            base_h,
+            state.event_h_history,
+            u_cur=u_cur,
+            u_history=state.event_u_history,
+        )
         if state.res_h:
             h_agg = h_agg + self.readout_res(torch.stack(state.res_h, dim=0).sum(dim=0))
         if state.obj_slots is not None:
@@ -2053,7 +2160,10 @@ class TaijiEventGraphV5(nn.Module):
         )
         gru_in = torch.cat([b_emb, h_agg + w_agg, goal], dim=-1).unsqueeze(0)
         next_dec_h = self.expr_gru(gru_in, state.expr_state.dec_h.unsqueeze(0)).squeeze(0)
-        logits = self.expr_lm_head(next_dec_h)
+        dec_out = next_dec_h + self._compute_expr_ctx_single(
+            next_dec_h, state.event_h_history, state.event_u_history
+        )
+        logits = self.expr_lm_head(dec_out)
         next_expr = V5ExpressionState(
             dec_h=next_dec_h,
             emitted_bytes=[*state.expr_state.emitted_bytes, int(prev_byte_id)],
@@ -2264,17 +2374,40 @@ class TaijiEventGraphV5(nn.Module):
         h_shifted = torch.cat(
             [torch.zeros(bsz, 1, d, device=dev, dtype=dt), h_seq[:, :-1, :]], dim=1
         )
+        u_shifted = torch.cat(
+            [torch.zeros(bsz, 1, d, device=dev, dtype=dt), u_patches[:, :-1, :]], dim=1
+        )
         nh = self.wb_n_heads
         hd = d // nh
         h_wb_in = scale_floor_norm(h_shifted)
-        q_wb = self.wb_q(h_wb_in).reshape(bsz, n_patches, nh, hd).transpose(1, 2)
-        k_wb = self.wb_k(h_wb_in).reshape(bsz, n_patches, nh, hd).transpose(1, 2)
-        v_wb = self.wb_v(h_wb_in).reshape(bsz, n_patches, nh, hd).transpose(1, 2)
+        u_wb_in = scale_floor_norm(u_shifted)
+        q_wb = (
+            (self.wb_q(h_wb_in) + self.wb_u_q(u_wb_in))
+            .reshape(bsz, n_patches, nh, hd)
+            .transpose(1, 2)
+        )
+        k_wb = (
+            (self.wb_k(h_wb_in) + self.wb_u_k(u_wb_in))
+            .reshape(bsz, n_patches, nh, hd)
+            .transpose(1, 2)
+        )
+        v_wb = (
+            (self.wb_v(h_wb_in) + self.wb_u_v(u_wb_in))
+            .reshape(bsz, n_patches, nh, hd)
+            .transpose(1, 2)
+        )
         idx = torch.arange(n_patches, device=dev)
         diff = idx.unsqueeze(1) - idx.unsqueeze(0)  # i - j
         wb_mask = (diff >= 0) & (diff < c.work_buffer_cap)  # Strict causal <= 64-patch window
+        diff_clamped = diff.clamp(min=0, max=c.work_buffer_cap - 1)
+        wb_neg_inf = torch.finfo(q_wb.dtype).min
+        wb_attn_bias = torch.where(
+            wb_mask.unsqueeze(0),
+            self.wb_rel_bias[:, diff_clamped].to(dtype=q_wb.dtype),
+            torch.full((), wb_neg_inf, device=dev, dtype=q_wb.dtype),
+        ).unsqueeze(0)
         wb_ctx = (
-            F.scaled_dot_product_attention(q_wb, k_wb, v_wb, attn_mask=wb_mask)
+            F.scaled_dot_product_attention(q_wb, k_wb, v_wb, attn_mask=wb_attn_bias)
             .transpose(1, 2)
             .reshape(bsz, n_patches, d)
         )
@@ -2287,7 +2420,7 @@ class TaijiEventGraphV5(nn.Module):
             h_enriched = h_enriched + self.readout_res(res_shifted)
         h_per_byte = h_enriched.repeat_interleave(p_sz, dim=1)[:, :seq_len, :]  # (B, T, d)
 
-        # 4. Fused cuDNN/native GRU sharing exact `self.expr_gru` weights
+        # 4. Fused cuDNN/native GRU sharing exact `self.expr_gru` weights + per-byte patch cross-readout
         b_embs = self.expr_byte_emb(byte_ids)  # (B, T, d)
         g_per_byte = (
             g_seq.repeat_interleave(p_sz, dim=1)[:, :seq_len, :]
@@ -2312,10 +2445,36 @@ class TaijiEventGraphV5(nn.Module):
             False,
             True,
         )
+        nh_e = self.expr_ctx_n_heads
+        hd_e = d // nh_e
+        kv_mem = torch.cat([h_wb_in, u_wb_in], dim=-1)  # (B, N_p, 2d)
+        q_ec = (
+            self.expr_ctx_q(scale_floor_norm(dec_seq))
+            .reshape(bsz, seq_len, nh_e, hd_e)
+            .transpose(1, 2)
+        )
+        k_ec = self.expr_ctx_k(kv_mem).reshape(bsz, n_patches, nh_e, hd_e).transpose(1, 2)
+        v_ec = self.expr_ctx_v(kv_mem).reshape(bsz, n_patches, nh_e, hd_e).transpose(1, 2)
+        patch_of_byte = torch.arange(seq_len, device=dev) // p_sz
+        ec_diff = patch_of_byte.unsqueeze(1) - idx.unsqueeze(0)  # (T, N_p)
+        ec_mask = (ec_diff >= 0) & (ec_diff < c.work_buffer_cap)
+        ec_diff_clamped = ec_diff.clamp(min=0, max=c.work_buffer_cap - 1)
+        ec_neg_inf = torch.finfo(q_ec.dtype).min
+        ec_attn_bias = torch.where(
+            ec_mask.unsqueeze(0),
+            self.expr_ctx_rel_bias[:, ec_diff_clamped].to(dtype=q_ec.dtype),
+            torch.full((), ec_neg_inf, device=dev, dtype=q_ec.dtype),
+        ).unsqueeze(0)
+        ec_ctx = (
+            F.scaled_dot_product_attention(q_ec, k_ec, v_ec, attn_mask=ec_attn_bias)
+            .transpose(1, 2)
+            .reshape(bsz, seq_len, d)
+        )
+        dec_out = dec_seq + self.expr_ctx_out(ec_ctx)
         final_h = [H[:, gi, :] for gi in range(G)]
         final_z = [Z[:, gi, : grps[gi].u_g] for gi in range(G)]
         final_a = [A[:, gi, : grps[gi].u_g] for gi in range(G)]
-        return cast(torch.Tensor, self.expr_lm_head(dec_seq)), (final_h, final_z, final_a)
+        return cast(torch.Tensor, self.expr_lm_head(dec_out)), (final_h, final_z, final_a)
 
     def forward_stage1_byte_lm(
         self,
@@ -2412,6 +2571,7 @@ class TaijiEventGraphV5(nn.Module):
                     work_buffer_sources=cur.work_buffer_sources,
                     work_buffer_scopes=cur.work_buffer_scopes,
                     event_h_history=list(cur.event_h_history),
+                    event_u_history=list(cur.event_u_history),
                     A_by_scope={
                         sc: [xs[j] * flow_decay[j] for j in range(min(len(xs), n_heads))]
                         for sc, xs in cur.A_by_scope.items()
@@ -2483,6 +2643,7 @@ class TaijiEventGraphV5(nn.Module):
                     work_buffer_sources=cur.work_buffer_sources,
                     work_buffer_scopes=cur.work_buffer_scopes,
                     event_h_history=cur.event_h_history,
+                    event_u_history=cur.event_u_history,
                     A_by_scope=next_A_sc,
                     B_by_scope=next_B_sc,
                     ridge_scales=list(cur.ridge_scales),
@@ -2565,6 +2726,7 @@ class TaijiEventGraphV5(nn.Module):
                         work_buffer_sources=cur.work_buffer_sources,
                         work_buffer_scopes=cur.work_buffer_scopes,
                         event_h_history=cur.event_h_history,
+                        event_u_history=cur.event_u_history,
                         A_by_scope=cur.A_by_scope,
                         B_by_scope=cur.B_by_scope,
                         ridge_scales=cur.ridge_scales,
