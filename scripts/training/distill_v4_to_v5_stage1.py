@@ -532,6 +532,23 @@ def _try_equal_standing_prune(
     return model, new_opt, True
 
 
+def _clear_non_graph_grads_(model: TaijiEventGraphV5, graph_params: set[torch.nn.Parameter]) -> int:
+    """Reset `.grad = None` for params outside a captured CUDA Graph without touching graph buffers."""
+    cleared = 0
+    for p in model.parameters():
+        if p not in graph_params and p.grad is not None:
+            p.grad = None
+            cleared += 1
+    return cleared
+
+
+def _needs_cuda_graph_invalidation(
+    prev_model: TaijiEventGraphV5, cur_model: TaijiEventGraphV5, pruned: bool
+) -> bool:
+    """Invalidate CUDA Graph whenever pruning mutates shapes or rollback replaces `model`."""
+    return bool(pruned or (cur_model is not prev_model))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Stage-1 v4->v5 annealed byte distillation & pretraining"
@@ -772,17 +789,19 @@ def main() -> None:
     cg_static_loss: torch.Tensor | None = None
     cg_static_ce: torch.Tensor | None = None
     cg_warmup_done = 0
+    cg_grad_params: set[torch.nn.Parameter] = set()
 
     def _invalidate_cuda_graph() -> None:
         nonlocal cg_graph, cg_static_inp, cg_static_tgt, cg_static_loss, cg_static_ce
         nonlocal cg_warmup_done
+        cg_warmup_done = 0
+        cg_grad_params.clear()
         if cg_graph is not None:
             cg_graph = None
             cg_static_inp = None
             cg_static_tgt = None
             cg_static_loss = None
             cg_static_ce = None
-            cg_warmup_done = 0
             if device.type == "cuda":
                 torch.cuda.empty_cache()
 
@@ -878,6 +897,7 @@ def main() -> None:
                 cg_graph = g
                 cg_static_loss = cg_losses["loss"]
                 cg_static_ce = cg_losses["ce_loss"]
+                cg_grad_params = {p for p in model.parameters() if p.grad is not None}
                 cg_graph.replay()
                 losses = {
                     "loss": cg_static_loss,
@@ -924,6 +944,11 @@ def main() -> None:
             growth_ctrl.observe_step(model, float(losses["ce_loss"].item()))
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         optimizer.step()
+        if use_cuda_graph and do_cross_event:
+            if cg_graph is not None:
+                _clear_non_graph_grads_(model, cg_grad_params)
+            else:
+                optimizer.zero_grad(set_to_none=True)
 
         bytes_done += int(inp.numel())
         if local_idx == 1 or local_idx % args.eval_every == 0 or local_idx == args.steps:
@@ -1011,6 +1036,7 @@ def main() -> None:
                     and evals_since_growth >= int(args.prune_grace_evals)
                     and growth_ctrl.cooldown_rem == 0
                 ):
+                    prev_model = model
                     model, optimizer, pruned_this_eval = _try_equal_standing_prune(
                         model=model,
                         optimizer=optimizer,
@@ -1025,7 +1051,7 @@ def main() -> None:
                         prune_receipts_path=prune_receipts_path,
                         trigger="periodic",
                     )
-                    if pruned_this_eval:
+                    if _needs_cuda_graph_invalidation(prev_model, model, pruned_this_eval):
                         _invalidate_cuda_graph()
 
             # Noise-immune trend + per-group demand-driven double-neutral v5 growth (uses disjoint val_ctrl)

@@ -17,8 +17,10 @@ from scripts.training.build_v8_curriculum_zh_bin import (
     generate_synthetic_cognitive_doc,
 )
 from scripts.training.distill_v4_to_v5_stage1 import (
+    _clear_non_graph_grads_,
     _compute_cross_event_window_loss,
     _compute_scheduled_lr,
+    _needs_cuda_graph_invalidation,
     _split_val_memmap,
     repair_polluted_group_timescales_,
 )
@@ -1103,3 +1105,58 @@ def test_exact_reference_wb_and_expr_ctx_neutral_parity_and_causality() -> None:
     st_old = V5SubjectState.from_dict(raw_old, device=torch.device("cpu"), dtype=torch.float32)
     logits_old, _ = m2.decode_next_byte_logits(st_old, 65, zero_d)
     assert torch.isfinite(logits_old).all()
+
+
+def test_cuda_graph_non_graph_grad_cleanup_and_prune_rollback_invalidation() -> None:
+    """Verify non-graph cross-event grads clear to None without breaking graph buffer pointers."""
+    torch.manual_seed(701)
+    model = TaijiEventGraphV5(_tiny_cfg())
+    opt = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=0.01)
+    inp = torch.randint(0, 256, (2, 48), dtype=torch.long)
+
+    # Simulate captured CUDA Graph step: Stage-1 forward + backward populates graph grads only
+    opt.zero_grad(set_to_none=False)
+    model.forward_stage1_byte_lm(inp).pow(2).mean().backward()
+    cg_grad_params = {p for p in model.parameters() if p.grad is not None}
+    grad_ptrs = {p: p.grad.data_ptr() for p in cg_grad_params if p.grad is not None}
+
+    cross_params = (
+        cast(torch.nn.Parameter, model.phi_enc[0].weight),
+        cast(torch.nn.Parameter, model.K_heads[0].weight),
+        cast(torch.nn.Parameter, cast(torch.nn.Sequential, model.world_heads[0])[0].weight),
+        model.mem_readout_proj.weight,
+    )
+    for cp in cross_params:
+        assert cp not in cg_grad_params
+
+    # Simulate do_cross_event step: zero captured grads in-place (set_to_none=False), backward, step
+    opt.zero_grad(set_to_none=False)
+    l_s1 = model.forward_stage1_byte_lm(inp).pow(2).mean()
+    l_cw = _compute_cross_event_window_loss(model, inp, torch.device("cpu"))["loss"]
+    (l_s1 + 0.15 * l_cw).backward()
+    opt.step()
+    assert any(cp.grad is not None for cp in cross_params)
+
+    cleared = _clear_non_graph_grads_(model, cg_grad_params)
+    assert cleared > 0
+    for p, ptr in grad_ptrs.items():
+        assert p.grad is not None
+        assert p.grad.data_ptr() == ptr
+    for cp in cross_params:
+        assert cp.grad is None
+
+    # Next CUDA Graph replay zeroing only graph grads must leave cross_params strictly untouched
+    snap = [cp.detach().clone() for cp in cross_params]
+    for p in cg_grad_params:
+        assert p.grad is not None
+        p.grad.zero_()
+    model.forward_stage1_byte_lm(inp).pow(2).mean().backward()
+    opt.step()
+    for prev, cp in zip(snap, cross_params, strict=True):
+        assert torch.allclose(prev, cp.detach(), atol=0.0, rtol=0.0)
+
+    # Prune rollback replaces model instance even when pruned_this_eval is False
+    model_clone = TaijiEventGraphV5.from_capsule(model.export_capsule(), device="cpu")
+    assert _needs_cuda_graph_invalidation(model, model, False) is False
+    assert _needs_cuda_graph_invalidation(model, model, True) is True
+    assert _needs_cuda_graph_invalidation(model, model_clone, False) is True
