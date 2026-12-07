@@ -834,11 +834,34 @@ def main() -> None:
             try:
                 cg_static_inp = inp.clone()
                 cg_static_tgt = tgt.clone()
-                # Ensure all .grad buffers exist before capture so addresses remain static
-                optimizer.zero_grad(set_to_none=False)
+                # Run warmup + capture on a dedicated side stream so AccumulateGrad nodes bind cleanly
+                override_fn = getattr(
+                    torch.autograd.graph, "set_override_stale_capture_stream", None
+                )
+                if callable(override_fn):
+                    override_fn(True)
+                capture_stream = torch.cuda.Stream()
+                capture_stream.wait_stream(torch.cuda.current_stream())
+                with torch.cuda.stream(capture_stream):
+                    for _ in range(2):
+                        optimizer.zero_grad(set_to_none=False)
+                        with torch.amp.autocast(
+                            device_type="cuda", dtype=torch.bfloat16, enabled=use_bf16
+                        ):
+                            _w_logits = model.forward_stage1_byte_lm(cg_static_inp)
+                            _w_losses = compute_stage1_annealed_byte_distill_loss(
+                                _w_logits,
+                                cg_static_tgt,
+                                None,
+                                alpha=0.0,
+                                temperature=args.temperature,
+                            )
+                        _w_losses["loss"].backward()
+                        del _w_logits, _w_losses
+                torch.cuda.current_stream().wait_stream(capture_stream)
                 torch.cuda.synchronize()
                 g = torch.cuda.CUDAGraph()
-                with torch.cuda.graph(g):
+                with torch.cuda.graph(g, stream=capture_stream):
                     optimizer.zero_grad(set_to_none=False)
                     with torch.amp.autocast(
                         device_type="cuda", dtype=torch.bfloat16, enabled=use_bf16
