@@ -2304,12 +2304,34 @@ class TaijiEventGraphV5(nn.Module):
             else []
         )
         res_seq_steps: list[torch.Tensor] = []
-        h_agg_steps: list[torch.Tensor] = []
+
+        # Fused static weight projections hoisted outside the patch recurrence loop:
+        # 1) Fuse K, V, and Q_h into a single (G, 3*d, d) GEMM on H_n
+        Q_h_w = Q_w[:, :, :d]
+        KVQ_w = torch.cat([K_w, V_w, Q_h_w], dim=1)  # (G, 3*d, d)
+        q_static = torch.einsum("bpd,gkd->bpgk", u_patches, Q_w[:, :, d : 2 * d])
+        if use_full_x:
+            q_static = q_static + torch.einsum("bpd,gkd->bpgk", g_seq, Q_w[:, :, 2 * d : 3 * d])
+
+        # 2) Fuse R, C, L, W into a single (G, 2*u_max + 2*d, x_slice) GEMM and hoist u_patches/aux_seq
+        X_all_w = torch.cat([R_w, C_w, L_w, W_w], dim=1)  # (G, 2*u_max + 2*d, x_slice)
+        X_hm_w = torch.cat([X_all_w[:, :, :d], X_all_w[:, :, 2 * d : 3 * d]], dim=-1)
+        x_static = torch.einsum("bpd,gkd->bpgk", u_patches, X_all_w[:, :, d : 2 * d])
+        if use_full_x:
+            x_static = x_static + torch.einsum("bpx,gkx->bpgk", aux_seq, X_all_w[:, :, 3 * d :])
+
+        b_s_u = b_s.unsqueeze(0)
+        eta_s_u = eta_s.unsqueeze(0)
+        one_minus_eta_u = (1.0 - eta_s).unsqueeze(0)
+        c_bias_u = c_bias_s.unsqueeze(0)
+        L_b_u = L_b_s.unsqueeze(0)
+        W_b_u = W_b_s.unsqueeze(0)
+
+        H_steps: list[torch.Tensor] = []
         for p_idx in range(n_patches):
-            u_raw_p = u_patches[:, p_idx, :]
-            u_p = u_raw_p.unsqueeze(1).expand(bsz, G, d)  # (B, G, d)
             res_delta: torch.Tensor | None = None
             if has_res:
+                u_raw_p = u_patches[:, p_idx, :]
                 res_d = torch.zeros(bsz, d, device=dev, dtype=dt)
                 res_s = torch.zeros(bsz, d, device=dev, dtype=dt)
                 for r_idx, rg_mod in enumerate(self.residual_groups):
@@ -2320,57 +2342,47 @@ class TaijiEventGraphV5(nn.Module):
                     res_d = res_d + d_rh
                 res_delta = res_d
                 res_seq_steps.append(res_s)
+
             H_n = scale_floor_norm(H)  # (B, G, d)
-            K_st = torch.einsum("bgd,gkd->bgk", H_n, K_w)  # (B, G, d)
-            V_st = torch.einsum("bgd,gvd->bgv", H_n, V_w)  # (B, G, d)
-            if use_full_x:
-                g_p = g_seq[:, p_idx, :].unsqueeze(1).expand(bsz, G, d)
-                q_in = torch.cat([H_n, u_p, g_p], dim=-1)
-            else:
-                q_in = torch.cat([H_n, u_p], dim=-1)
-            q_all = torch.einsum("bgx,gdx->bgd", q_in, Q_w)
+            kvq = torch.einsum("bgd,gkd->bgk", H_n, KVQ_w)  # (B, G, 3*d)
+            K_st, V_st, q_h = kvq.chunk(3, dim=-1)
+            q_all = q_h + q_static[:, p_idx]
             scores = torch.einsum("bjd,bgd->bgj", K_st, q_all) * scale
             attn = F.softmax(scores, dim=-1)  # (B, G, G)
             m_all = torch.einsum("bgj,bjd->bgd", attn, V_st)  # (B, G, d)
-            if use_full_x:
-                aux_p = aux_seq[:, p_idx, :].unsqueeze(1).expand(bsz, G, aux_seq.shape[-1])
-                x_g = torch.cat([H_n, u_p, m_all, aux_p], dim=-1)
-            else:
-                x_g = torch.cat([H_n, u_p, m_all], dim=-1)
+
+            hm_g = torch.cat([H_n, m_all], dim=-1)  # (B, G, 2*d)
+            proj_all = torch.einsum("bgx,gkx->bgk", hm_g, X_hm_w) + x_static[:, p_idx]
+            r_proj, c_proj, l_proj, w_proj = proj_all.split((u_max, u_max, d, d), dim=-1)
 
             z_lat = torch.einsum("bgu,gru->bgr", Z, W_out_s)
-            v_all = (
-                torch.einsum("bgx,gux->bgu", x_g, R_w)
-                + torch.einsum("bgr,gur->bgu", z_lat, W_in_s)
-                - b_s.unsqueeze(0) * A
-            )
-            c_all = torch.sigmoid(torch.einsum("bgx,gux->bgu", x_g, C_w) + c_bias_s.unsqueeze(0))
+            v_all = r_proj + torch.einsum("bgr,gur->bgu", z_lat, W_in_s) - b_s_u * A
+            c_all = torch.sigmoid(c_proj + c_bias_u)
             Z = c_all * Z + (1.0 - c_all) * torch.tanh(v_all)
             if u_mask is not None:
                 Z = Z * u_mask
-            A = (1.0 - eta_s.unsqueeze(0)) * A + eta_s.unsqueeze(0) * Z
+            A = one_minus_eta_u * A + eta_s_u * Z
             if u_mask is not None:
                 A = A * u_mask
-            ell_all = torch.sigmoid(torch.einsum("bgx,gdx->bgd", x_g, L_w) + L_b_s.unsqueeze(0))
-            cand_pre = (
-                torch.einsum("bgx,gdx->bgd", x_g, W_w)
-                + W_b_s.unsqueeze(0)
-                + torch.einsum("bgu,gdu->bgd", Z, P_s)
-            )
+            ell_all = torch.sigmoid(l_proj + L_b_u)
+            cand_pre = w_proj + W_b_u + torch.einsum("bgu,gdu->bgd", Z, P_s)
             if res_delta is not None:
                 cand_pre = cand_pre + res_delta.unsqueeze(1)
-            h_cand = torch.tanh(cand_pre)
-            H = (1.0 - ell_all) * H + ell_all * h_cand
-            g_zeros = torch.zeros_like(H)
-            g_read = g_seq[:, p_idx, :].unsqueeze(1).expand(bsz, G, d) if use_full_x else g_zeros
-            r_scores = self.readout_v(
-                torch.tanh(self.readout_q(torch.cat([H, g_read], dim=-1)))
-            ).squeeze(-1)
-            r_weights = F.softmax(r_scores, dim=1).unsqueeze(-1)
-            h_agg_steps.append((r_weights * H).sum(dim=1))
+            H = (1.0 - ell_all) * H + ell_all * torch.tanh(cand_pre)
+            H_steps.append(H)
 
-        # 3. Strictly causal shift + §41.6 64-segment causal sliding-window work_buffer attention
-        h_seq = torch.stack(h_agg_steps, dim=1)  # (B, N_p, d)
+        # 3. Vectorized common-group readout across all patches at once + causal work_buffer attention
+        H_all = torch.stack(H_steps, dim=1)  # (B, N_p, G, d)
+        g_read_all = (
+            g_seq.unsqueeze(2).expand(bsz, n_patches, G, d)
+            if use_full_x
+            else torch.zeros_like(H_all)
+        )
+        r_scores_all = self.readout_v(
+            torch.tanh(self.readout_q(torch.cat([H_all, g_read_all], dim=-1)))
+        ).squeeze(-1)
+        r_weights_all = F.softmax(r_scores_all, dim=2).unsqueeze(-1)
+        h_seq = (r_weights_all * H_all).sum(dim=2)  # (B, N_p, d)
         h_shifted = torch.cat(
             [torch.zeros(bsz, 1, d, device=dev, dtype=dt), h_seq[:, :-1, :]], dim=1
         )

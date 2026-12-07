@@ -571,6 +571,7 @@ def main() -> None:
     parser.add_argument("--cross-event-weight", type=float, default=0.15)
     parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
     parser.add_argument("--bf16", action="store_true")
+    parser.add_argument("--cuda-graph", action="store_true")
     parser.add_argument("--threads", type=int, default=12)
     parser.add_argument("--seed", type=int, default=20261204)
     parser.add_argument("--no-auto-grow", action="store_true")
@@ -764,6 +765,27 @@ def main() -> None:
     eval_counter = 0
     evals_since_growth = int(args.prune_grace_evals)
 
+    use_cuda_graph = bool(args.cuda_graph and device.type == "cuda")
+    cg_graph: torch.cuda.CUDAGraph | None = None
+    cg_static_inp: torch.Tensor | None = None
+    cg_static_tgt: torch.Tensor | None = None
+    cg_static_loss: torch.Tensor | None = None
+    cg_static_ce: torch.Tensor | None = None
+    cg_warmup_done = 0
+
+    def _invalidate_cuda_graph() -> None:
+        nonlocal cg_graph, cg_static_inp, cg_static_tgt, cg_static_loss, cg_static_ce
+        nonlocal cg_warmup_done
+        if cg_graph is not None:
+            cg_graph = None
+            cg_static_inp = None
+            cg_static_tgt = None
+            cg_static_loss = None
+            cg_static_ce = None
+            cg_warmup_done = 0
+            if device.type == "cuda":
+                torch.cuda.empty_cache()
+
     for local_idx in range(1, args.steps + 1):
         step = start_step + local_idx
         sched_step = sched_offset + local_idx
@@ -789,23 +811,92 @@ def main() -> None:
                 t_out, _, _ = teacher(inp, use_batched_fast_path=True)
                 teacher_logits = t_out.detach()
 
-        optimizer.zero_grad(set_to_none=True)
-        with torch.amp.autocast(device_type=device.type, dtype=torch.bfloat16, enabled=use_bf16):
-            v5_logits = model.forward_stage1_byte_lm(inp)
-            losses = compute_stage1_annealed_byte_distill_loss(
-                v5_logits,
-                tgt,
-                teacher_logits,
-                alpha=alpha,
-                temperature=args.temperature,
-            )
-            total_loss = losses["loss"]
-            cw_loss_val = 0.0
-            if int(args.cross_event_every) > 0 and local_idx % int(args.cross_event_every) == 0:
-                cw_res = _compute_cross_event_window_loss(model, inp, device)
-                total_loss = total_loss + float(args.cross_event_weight) * cw_res["loss"]
-                cw_loss_val = float(cw_res["loss"].detach().item())
-        total_loss.backward()
+        do_cross_event = (
+            int(args.cross_event_every) > 0 and local_idx % int(args.cross_event_every) == 0
+        )
+        can_use_cg = use_cuda_graph and teacher is None and alpha == 0.0 and not do_cross_event
+        cw_loss_val = 0.0
+        ran_via_cg = False
+
+        if can_use_cg and cg_graph is not None:
+            assert cg_static_inp is not None and cg_static_tgt is not None
+            assert cg_static_loss is not None and cg_static_ce is not None
+            cg_static_inp.copy_(inp, non_blocking=True)
+            cg_static_tgt.copy_(tgt, non_blocking=True)
+            cg_graph.replay()
+            losses = {
+                "loss": cg_static_loss,
+                "ce_loss": cg_static_ce,
+                "kl_loss": torch.zeros((), device=device),
+            }
+            ran_via_cg = True
+        elif can_use_cg and cg_warmup_done >= 2:
+            try:
+                cg_static_inp = inp.clone()
+                cg_static_tgt = tgt.clone()
+                # Ensure all .grad buffers exist before capture so addresses remain static
+                optimizer.zero_grad(set_to_none=False)
+                torch.cuda.synchronize()
+                g = torch.cuda.CUDAGraph()
+                with torch.cuda.graph(g):
+                    optimizer.zero_grad(set_to_none=False)
+                    with torch.amp.autocast(
+                        device_type="cuda", dtype=torch.bfloat16, enabled=use_bf16
+                    ):
+                        cg_logits = model.forward_stage1_byte_lm(cg_static_inp)
+                        cg_losses = compute_stage1_annealed_byte_distill_loss(
+                            cg_logits,
+                            cg_static_tgt,
+                            None,
+                            alpha=0.0,
+                            temperature=args.temperature,
+                        )
+                    cg_losses["loss"].backward()
+                cg_graph = g
+                cg_static_loss = cg_losses["loss"]
+                cg_static_ce = cg_losses["ce_loss"]
+                cg_graph.replay()
+                losses = {
+                    "loss": cg_static_loss,
+                    "ce_loss": cg_static_ce,
+                    "kl_loss": torch.zeros((), device=device),
+                }
+                ran_via_cg = True
+                print(
+                    f"[v5_stage1] CUDA_GRAPH captured at step={step} "
+                    f"(shape={tuple(inp.shape)}, bf16={use_bf16})",
+                    flush=True,
+                )
+            except RuntimeError as exc:
+                print(
+                    f"[v5_stage1] CUDA_GRAPH capture failed ({exc}); falling back to eager",
+                    flush=True,
+                )
+                use_cuda_graph = False
+                _invalidate_cuda_graph()
+
+        if not ran_via_cg:
+            optimizer.zero_grad(set_to_none=not use_cuda_graph)
+            with torch.amp.autocast(
+                device_type=device.type, dtype=torch.bfloat16, enabled=use_bf16
+            ):
+                v5_logits = model.forward_stage1_byte_lm(inp)
+                losses = compute_stage1_annealed_byte_distill_loss(
+                    v5_logits,
+                    tgt,
+                    teacher_logits,
+                    alpha=alpha,
+                    temperature=args.temperature,
+                )
+                total_loss = losses["loss"]
+                if do_cross_event:
+                    cw_res = _compute_cross_event_window_loss(model, inp, device)
+                    total_loss = total_loss + float(args.cross_event_weight) * cw_res["loss"]
+                    cw_loss_val = float(cw_res["loss"].detach().item())
+            total_loss.backward()
+            if can_use_cg:
+                cg_warmup_done += 1
+
         if not args.no_auto_grow or args.enable_equal_prune:
             growth_ctrl.observe_step(model, float(losses["ce_loss"].item()))
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -911,6 +1002,8 @@ def main() -> None:
                         prune_receipts_path=prune_receipts_path,
                         trigger="periodic",
                     )
+                    if pruned_this_eval:
+                        _invalidate_cuda_graph()
 
             # Noise-immune trend + per-group demand-driven double-neutral v5 growth (uses disjoint val_ctrl)
             if not args.no_auto_grow and local_idx > 1 and not pruned_this_eval:
@@ -922,6 +1015,7 @@ def main() -> None:
                     fallback_train_ce=float(losses["ce_loss"].item()),
                 )
                 if decision.should_grow and decision.deltas:
+                    _invalidate_cuda_graph()
                     before_p = model.count_parameters()
                     old_named_params = list(model.named_parameters())
                     evs = [
