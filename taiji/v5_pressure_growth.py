@@ -48,6 +48,10 @@ class PressureGrowthConfig:
     max_units_per_group: int = 32
     unit_align: int = 4
     max_params: int = 36_000_000
+    min_grad_coherence: float = 0.15
+    min_post_growth_gain: float = 5e-4
+    max_consecutive_ineffective_growths: int = 2
+    unlock_val_shift: float = 0.05
 
 
 @dataclass
@@ -62,14 +66,29 @@ class GroupPressureStats:
     ema_unit_saliency: torch.Tensor | None = None
     effective_demand_scale: float = 1.0
     last_grown_count: int = 0
+    ema_dir_even: torch.Tensor | None = None
+    ema_dir_odd: torch.Tensor | None = None
+    dir_obs: int = 0
+    dir_source: str = ""
+    last_growth_val_loss: float | None = None
+    pending_growth_eval: bool = False
+    consecutive_ineffective_growths: int = 0
+    growth_locked: bool = False
+    lock_reason: str = ""
 
-    def reset_for_growth(self, k_new: int = 0) -> None:
+    def reset_for_growth(self, k_new: int = 0, *, val_loss: float | None = None) -> None:
         self.ema_grad_mean = 0.0
         self.ema_grad_sq = 0.0
         self.ema_saturation = 0.0
         self.ema_unit_util = 0.0
         self.observations = 0
         self.last_grown_count = int(k_new)
+        self.ema_dir_even = None
+        self.ema_dir_odd = None
+        self.dir_obs = 0
+        self.dir_source = ""
+        self.last_growth_val_loss = float(val_loss) if val_loss is not None else None
+        self.pending_growth_eval = True
         if self.ema_unit_saliency is not None and k_new > 0:
             zeros = torch.zeros(
                 k_new,
@@ -88,6 +107,8 @@ class GrowthDecision:
     deltas: dict[int, int] = field(default_factory=dict)
     group_pressures: dict[int, float] = field(default_factory=dict)
     group_utils: dict[int, float] = field(default_factory=dict)
+    group_coherences: dict[int, float] = field(default_factory=dict)
+    locked_groups: dict[int, str] = field(default_factory=dict)
     val_slope: float = 0.0
     val_t_stat: float = 0.0
     val_residual_std: float = 0.0
@@ -244,6 +265,38 @@ class V5PressureGrowthController:
                 st.ema_saturation = beta * st.ema_saturation + (1.0 - beta) * sat
                 st.ema_unit_util = beta * st.ema_unit_util + (1.0 - beta) * active_frac
                 st.ema_unit_saliency = beta * st.ema_unit_saliency + (1.0 - beta) * unit_sal
+
+            w_proj_grad = grp.W_proj.weight.grad
+            if w_proj_grad is not None:
+                dir_grad = w_proj_grad.detach().float()
+                dir_src = "w_proj"
+            elif p_grad is not None:
+                dir_grad = p_grad.detach().float()
+                dir_src = "p_grad"
+            else:
+                assert r_grad is not None
+                dir_grad = r_grad.detach().float()
+                dir_src = "r_grad"
+
+            shape_mismatch = (
+                st.ema_dir_even is None
+                or st.ema_dir_even.shape != dir_grad.shape
+                or st.ema_dir_even.device != dir_grad.device
+            )
+            if st.observations == 0 or st.dir_source != dir_src or shape_mismatch:
+                st.ema_dir_even = dir_grad.clone()
+                st.ema_dir_odd = None
+                st.dir_obs = 1
+                st.dir_source = dir_src
+            else:
+                if st.dir_obs % 2 == 0:
+                    assert st.ema_dir_even is not None
+                    st.ema_dir_even.mul_(beta).add_(dir_grad, alpha=1.0 - beta)
+                elif st.ema_dir_odd is None:
+                    st.ema_dir_odd = dir_grad.clone()
+                else:
+                    st.ema_dir_odd.mul_(beta).add_(dir_grad, alpha=1.0 - beta)
+                st.dir_obs += 1
             st.observations += 1
 
     @torch.no_grad()
@@ -264,12 +317,94 @@ class V5PressureGrowthController:
         w_out = grp.P.detach().float().norm(dim=0) + grp.W_out.detach().float().norm(dim=0)
         return cast(torch.Tensor, w_in * w_out), "weight_norm_fallback"
 
+    def _group_directional_coherence(self, st: GroupPressureStats) -> float:
+        """Cosine coherence between interleaved even/odd signed gradient EMAs."""
+        if st.ema_dir_even is None or st.ema_dir_odd is None or st.dir_obs < 2:
+            return 0.0
+        even_norm = float(st.ema_dir_even.norm().item())
+        odd_norm = float(st.ema_dir_odd.norm().item())
+        denom = even_norm * odd_norm
+        if denom <= 1e-18:
+            return 0.0
+        dot = float((st.ema_dir_even * st.ema_dir_odd).sum().item())
+        return max(-1.0, min(1.0, dot / denom))
+
+    @torch.no_grad()
+    def get_credit_directions(
+        self, model: TaijiEventGraphV5, g_idx: int, max_rank: int
+    ) -> tuple[torch.Tensor | None, dict[str, Any]]:
+        """Extract top left singular vectors from pooled signed credit/gradient EMA."""
+        empty_meta: dict[str, Any] = {
+            "credit_source": "none",
+            "credit_rank": 0,
+            "credit_energy_explained": 0.0,
+        }
+        if (
+            g_idx < 0
+            or g_idx >= len(self.group_stats)
+            or g_idx >= len(model.groups)
+            or max_rank <= 0
+        ):
+            return None, empty_meta
+        st = self.group_stats[g_idx]
+        grp = cast(V5EventGroup, model.groups[g_idx])
+        c_mat: torch.Tensor | None = (
+            0.5 * (st.ema_dir_even + st.ema_dir_odd)
+            if st.ema_dir_even is not None and st.ema_dir_odd is not None
+            else st.ema_dir_even
+        )
+        if (
+            c_mat is None
+            or st.dir_source not in ("w_proj", "p_grad")
+            or c_mat.ndim != 2
+            or c_mat.shape[0] != grp.d_model
+        ):
+            return None, empty_meta
+
+        u, s, _ = torch.linalg.svd(c_mat.detach().float(), full_matrices=False)
+        energy = s.pow(2)
+        total = float(energy.sum().item())
+        if total <= 1e-12 or s.numel() == 0:
+            return None, {
+                "credit_source": st.dir_source,
+                "credit_rank": 0,
+                "credit_energy_explained": 0.0,
+            }
+        valid_rank = int((s > 1e-7 * float(s[0].item())).sum().item())
+        rank = min(int(max_rank), valid_rank, int(u.shape[1]))
+        if rank <= 0:
+            return None, {
+                "credit_source": st.dir_source,
+                "credit_rank": 0,
+                "credit_energy_explained": 0.0,
+            }
+        explained = round(float(energy[:rank].sum().item()) / total, 4)
+        return u[:, :rank].detach().clone(), {
+            "credit_source": st.dir_source,
+            "credit_rank": rank,
+            "credit_energy_explained": explained,
+        }
+
+    def unlock_group(self, g_idx: int) -> None:
+        """Manually unlock a growth-locked group and restore demand scale floor."""
+        if 0 <= g_idx < len(self.group_stats):
+            st = self.group_stats[g_idx]
+            st.growth_locked = False
+            st.lock_reason = ""
+            st.consecutive_ineffective_growths = 0
+            st.effective_demand_scale = max(st.effective_demand_scale, 0.5)
+
+    def unlock_all_groups(self) -> None:
+        """Unlock all groups (e.g. upon new curriculum stage or manual reset)."""
+        for g_idx in range(len(self.group_stats)):
+            self.unlock_group(g_idx)
+
     def record_prune_feedback(
         self,
         keep_indices_by_group: dict[int, list[int]],
         removed_by_group: dict[int, int],
     ) -> dict[int, float]:
-        """Dampen future growth demand when pruned units exceed recent births; recover cleanly otherwise."""
+        """Dampen/lock future growth on high prune churn; recover on zero-prune feedback."""
         scales: dict[int, float] = {}
         high_churn = False
         for g_idx, st in enumerate(self.group_stats):
@@ -278,6 +413,10 @@ class V5PressureGrowthController:
                 kt = torch.tensor(keep, device=st.ema_unit_saliency.device, dtype=torch.long)
                 if int(kt.max().item()) < st.ema_unit_saliency.shape[0]:
                     st.ema_unit_saliency = st.ema_unit_saliency.index_select(0, kt).clone()
+            if g_idx in keep_indices_by_group and st.dir_source != "w_proj":
+                st.ema_dir_even = None
+                st.ema_dir_odd = None
+                st.dir_obs = 0
             removed = int(removed_by_group.get(g_idx, 0))
             if st.last_grown_count > 0:
                 churn = min(1.0, float(removed) / float(max(1, st.last_grown_count)))
@@ -286,8 +425,23 @@ class V5PressureGrowthController:
                         0.25, st.effective_demand_scale * (1.0 - 0.4 * churn)
                     )
                     high_churn = True
+                    if st.pending_growth_eval:
+                        st.consecutive_ineffective_growths += 1
+                        st.pending_growth_eval = False
+                        if (
+                            self.cfg.max_consecutive_ineffective_growths > 0
+                            and st.consecutive_ineffective_growths
+                            >= self.cfg.max_consecutive_ineffective_growths
+                        ):
+                            st.growth_locked = True
+                            st.lock_reason = (
+                                f"consecutive_high_churn({st.consecutive_ineffective_growths})"
+                            )
                 elif removed == 0:
                     st.effective_demand_scale = min(1.0, st.effective_demand_scale * 1.25)
+                    if st.last_growth_val_loss is None:
+                        st.consecutive_ineffective_growths = 0
+                        st.pending_growth_eval = False
                 st.last_grown_count = 0
             elif removed == 0:
                 st.effective_demand_scale = min(1.0, st.effective_demand_scale * 1.15)
@@ -296,29 +450,39 @@ class V5PressureGrowthController:
             self.cooldown_rem = max(self.cooldown_rem, self.cfg.cooldown_evals)
         return scales
 
-    def _compute_group_pressures(self) -> tuple[dict[int, float], dict[int, float]]:
-        """Compute normalized structural pressure score and unit utilization per group."""
+    def _compute_group_pressures(
+        self,
+    ) -> tuple[dict[int, float], dict[int, float], dict[int, float], dict[int, str]]:
+        """Compute normalized structural pressure, utilization, coherence, and lock status per group."""
         pressures: dict[int, float] = {}
         utils: dict[int, float] = {}
+        coherences: dict[int, float] = {}
+        locked_groups: dict[int, str] = {}
         means = [st.ema_grad_mean for st in self.group_stats if st.observations > 0]
         global_mean = (sum(means) / float(len(means))) if means else 0.0
 
         for g_idx, st in enumerate(self.group_stats):
             utils[g_idx] = st.ema_unit_util
+            if st.growth_locked:
+                locked_groups[g_idx] = st.lock_reason or "locked"
+                pressures[g_idx] = 0.0
+                coherences[g_idx] = 0.0
+                continue
             if st.observations < 3 or st.ema_unit_util < self.cfg.min_unit_util:
                 pressures[g_idx] = 0.0
+                coherences[g_idx] = 0.0
                 continue
-            var = max(0.0, st.ema_grad_sq - st.ema_grad_mean * st.ema_grad_mean)
-            std = math.sqrt(var)
-            # Signal-to-noise ratio of gradient load in [0, 1):
-            # steady capacity load -> high SNR; noisy LR oscillation -> low SNR
-            snr = st.ema_grad_mean / (st.ema_grad_mean + std + 1e-12)
+            coh = self._group_directional_coherence(st)
+            coherences[g_idx] = coh
+            if coh < self.cfg.min_grad_coherence:
+                pressures[g_idx] = 0.0
+                continue
             rel_load = st.ema_grad_mean / max(global_mean, 1e-12) if global_mean > 1e-12 else 1.0
             rel_factor = min(1.5, max(0.5, rel_load))
-            # Pressure combines participation saturation, gradient consistency (SNR), and relative load
-            score = st.ema_saturation * (0.5 + 0.5 * snr) * rel_factor
+            # Pressure combines participation saturation, directional coherence, and relative load
+            score = st.ema_saturation * (0.5 + 0.5 * max(0.0, coh)) * rel_factor
             pressures[g_idx] = float(score)
-        return pressures, utils
+        return pressures, utils, coherences, locked_groups
 
     def evaluate_and_plan(
         self,
@@ -338,7 +502,7 @@ class V5PressureGrowthController:
         self._interval_train_sum = 0.0
         self._interval_train_count = 0
 
-        pressures, utils = self._compute_group_pressures()
+        pressures, utils, coherences, locked_groups = self._compute_group_pressures()
 
         # Gate 1: Strict cooldown pause (do NOT accumulate stagnation history during cooldown)
         if self.cooldown_rem > 0:
@@ -348,6 +512,8 @@ class V5PressureGrowthController:
                 reason=f"cooldown({self.cooldown_rem}_rem)",
                 group_pressures=pressures,
                 group_utils=utils,
+                group_coherences=coherences,
+                locked_groups=locked_groups,
             )
 
         self.val_window.append(float(val_loss))
@@ -362,6 +528,8 @@ class V5PressureGrowthController:
                 reason=f"warmup_window({len(self.val_window)}/{cfg.window_size})",
                 group_pressures=pressures,
                 group_utils=utils,
+                group_coherences=coherences,
+                locked_groups=locked_groups,
             )
 
         # Gate 2: Active LR floor
@@ -371,15 +539,42 @@ class V5PressureGrowthController:
                 reason="lr_below_floor",
                 group_pressures=pressures,
                 group_utils=utils,
+                group_coherences=coherences,
+                locked_groups=locked_groups,
             )
 
         # Gate 3: Denoised OLS trend + residual noise check on val_loss
         val_slope, val_t, val_res_std = _ols_slope_stats(self.val_window)
         train_slope, train_t, _ = _ols_slope_stats(self.train_window)
 
+        half = cfg.window_size // 2
+        prev_half_mean = sum(self.val_window[:half]) / float(half)
+        recent_half_mean = sum(self.val_window[half:]) / float(cfg.window_size - half)
+
+        # Auto-unlock on distribution shift & reward verified post-growth val gain
+        for g_idx, st in enumerate(self.group_stats):
+            if (
+                st.growth_locked
+                and cfg.unlock_val_shift > 0.0
+                and st.last_growth_val_loss is not None
+                and recent_half_mean > st.last_growth_val_loss + cfg.unlock_val_shift
+            ):
+                self.unlock_group(g_idx)
+            elif (
+                st.pending_growth_eval
+                and st.last_growth_val_loss is not None
+                and (st.last_growth_val_loss - recent_half_mean) >= cfg.min_post_growth_gain
+            ):
+                st.pending_growth_eval = False
+                st.consecutive_ineffective_growths = 0
+                st.effective_demand_scale = min(1.0, st.effective_demand_scale * 1.15)
+
+        pressures, utils, coherences, locked_groups = self._compute_group_pressures()
         base_kw: dict[str, Any] = {
             "group_pressures": pressures,
             "group_utils": utils,
+            "group_coherences": coherences,
+            "locked_groups": locked_groups,
             "val_slope": val_slope,
             "val_t_stat": val_t,
             "val_residual_std": val_res_std,
@@ -391,9 +586,6 @@ class V5PressureGrowthController:
             return GrowthDecision(should_grow=False, reason="val_noise_too_high", **base_kw)
 
         # If val is still meaningfully descending (including warm-restart recovery), NEVER grow
-        half = cfg.window_size // 2
-        prev_half_mean = sum(self.val_window[:half]) / float(half)
-        recent_half_mean = sum(self.val_window[half:]) / float(cfg.window_size - half)
         if (
             val_t < -cfg.descend_t_thresh
             or val_slope < -cfg.min_val_slope
@@ -404,6 +596,31 @@ class V5PressureGrowthController:
         # Gate 4: Train CE must also be plateaued (otherwise model is still fitting, not capacity-bound)
         if train_t < -cfg.descend_t_thresh or train_slope < -cfg.min_train_slope:
             return GrowthDecision(should_grow=False, reason="train_still_descending", **base_kw)
+
+        # Plateau confirmed: close any pending post-growth check that failed to deliver net val gain
+        for st in self.group_stats:
+            if st.pending_growth_eval and st.last_growth_val_loss is not None:
+                net_gain = st.last_growth_val_loss - recent_half_mean
+                st.pending_growth_eval = False
+                if net_gain < cfg.min_post_growth_gain:
+                    st.consecutive_ineffective_growths += 1
+                    st.effective_demand_scale = max(0.25, st.effective_demand_scale * 0.7)
+                    if (
+                        cfg.max_consecutive_ineffective_growths > 0
+                        and st.consecutive_ineffective_growths
+                        >= cfg.max_consecutive_ineffective_growths
+                    ):
+                        st.growth_locked = True
+                        st.lock_reason = (
+                            f"no_val_gain({st.consecutive_ineffective_growths},"
+                            f"gain={net_gain:.5f})"
+                        )
+
+        pressures, utils, coherences, locked_groups = self._compute_group_pressures()
+        base_kw["group_pressures"] = pressures
+        base_kw["group_utils"] = utils
+        base_kw["group_coherences"] = coherences
+        base_kw["locked_groups"] = locked_groups
 
         # Gate 5: Per-group demand-driven allocation within parameter budget
         cur_params = model.count_parameters()
@@ -446,6 +663,20 @@ class V5PressureGrowthController:
                 k_new -= max(1, cfg.unit_align)
 
         if not deltas:
+            if self.group_stats and all(st.growth_locked for st in self.group_stats):
+                return GrowthDecision(
+                    should_grow=False, reason="all_groups_growth_locked", **base_kw
+                )
+            has_incoherent = any(
+                not st.growth_locked
+                and st.observations >= 3
+                and st.ema_unit_util >= cfg.min_unit_util
+                and coherences.get(g_idx, 0.0) < cfg.min_grad_coherence
+                and st.ema_saturation > 0.0
+                for g_idx, st in enumerate(self.group_stats)
+            )
+            if has_incoherent:
+                return GrowthDecision(should_grow=False, reason="incoherent_grad_noise", **base_kw)
             return GrowthDecision(should_grow=False, reason="no_bottleneck_group", **base_kw)
 
         return GrowthDecision(
@@ -455,7 +686,9 @@ class V5PressureGrowthController:
             **base_kw,
         )
 
-    def record_growth_applied(self, deltas: dict[int, int]) -> None:
+    def record_growth_applied(
+        self, deltas: dict[int, int], *, val_loss: float | None = None
+    ) -> None:
         """Reset stagnation history, start cooldown, and reset grown groups' absorption stats."""
         self.val_window.clear()
         self.train_window.clear()
@@ -463,4 +696,4 @@ class V5PressureGrowthController:
         self.total_growth_events += 1
         for g_idx, k_new in deltas.items():
             if 0 <= g_idx < len(self.group_stats):
-                self.group_stats[g_idx].reset_for_growth(int(k_new))
+                self.group_stats[g_idx].reset_for_growth(int(k_new), val_loss=val_loss)

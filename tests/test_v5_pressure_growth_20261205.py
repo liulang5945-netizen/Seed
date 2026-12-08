@@ -479,3 +479,179 @@ def test_non_repeating_window_sampler_coverage_and_resume() -> None:
         data_len=1_000_000, seq_len=512, seed=20261204 + 135801 * 1_000_003
     )
     assert sa.next_starts(16) != sb.next_starts(16)
+
+
+def test_incoherent_entropy_noise_blocked_while_coherent_signal_grows() -> None:
+    """Zero-mean entropy noise gradients fail directional coherence; systematic underfitting grows."""
+    torch.manual_seed(2026)
+    model = TaijiEventGraphV5(V5_PRESETS["v5_ref_small"])
+    cfg = PressureGrowthConfig(
+        window_size=6,
+        cooldown_evals=2,
+        pressure_threshold=0.55,
+        min_grad_coherence=0.15,
+    )
+    ctrl = V5PressureGrowthController(model.cfg.n_groups, cfg)
+
+    dec = None
+    for _ in range(6):
+        for _ in range(12):
+            for gm in model.groups:
+                grp = cast(V5EventGroup, gm)
+                grp.R.grad = torch.randn_like(grp.R)
+                grp.P.grad = torch.randn_like(grp.P)
+                grp.W_proj.weight.grad = torch.randn_like(grp.W_proj.weight)
+            ctrl.observe_step(model, 1.80)
+        dec = ctrl.evaluate_and_plan(model, val_loss=1.80, cur_lr=8e-5, peak_lr=1e-4)
+
+    assert dec is not None
+    assert not dec.should_grow
+    assert dec.reason == "incoherent_grad_noise"
+    assert all(coh < cfg.min_grad_coherence for coh in dec.group_coherences.values())
+
+    # Now inject systematic signal + noise on the same plateau -> coherence rises & growth triggers
+    sig_dirs = [torch.randn_like(cast(V5EventGroup, gm).W_proj.weight) for gm in model.groups]
+    for _ in range(6):
+        for _ in range(12):
+            for g_idx, gm in enumerate(model.groups):
+                grp = cast(V5EventGroup, gm)
+                grp.R.grad = torch.ones_like(grp.R) + 0.2 * torch.randn_like(grp.R)
+                grp.P.grad = torch.ones_like(grp.P) + 0.2 * torch.randn_like(grp.P)
+                grp.W_proj.weight.grad = sig_dirs[g_idx] + 0.5 * torch.randn_like(grp.W_proj.weight)
+            ctrl.observe_step(model, 1.80)
+        dec = ctrl.evaluate_and_plan(model, val_loss=1.80, cur_lr=8e-5, peak_lr=1e-4)
+
+    assert dec is not None
+    assert dec.should_grow
+    assert dec.reason == "pressure_plateau_confirmed"
+    assert all(coh >= cfg.min_grad_coherence for coh in dec.group_coherences.values())
+
+
+def test_ineffective_growth_circuit_breaker_churn_no_gain_and_unlock() -> None:
+    """Consecutive high-churn or zero-gain growths lock groups; val shift or real gain unlocks/resets."""
+    torch.manual_seed(2027)
+    model = TaijiEventGraphV5(V5_PRESETS["v5_ref_small"])
+    cfg = PressureGrowthConfig(
+        window_size=4,
+        cooldown_evals=0,
+        pressure_threshold=0.50,
+        min_post_growth_gain=1e-3,
+        max_consecutive_ineffective_growths=2,
+        unlock_val_shift=0.05,
+    )
+
+    # Part A: High prune churn locks after 2 consecutive occurrences (1 churn does NOT lock)
+    ctrl_churn = V5PressureGrowthController(model.cfg.n_groups, cfg)
+    ctrl_churn.record_growth_applied({0: 4}, val_loss=1.85)
+    ctrl_churn.record_prune_feedback({0: [0, 1]}, {0: 3})
+    assert not ctrl_churn.group_stats[0].growth_locked
+    assert ctrl_churn.group_stats[0].consecutive_ineffective_growths == 1
+
+    ctrl_churn.record_growth_applied({0: 4}, val_loss=1.85)
+    ctrl_churn.record_prune_feedback({0: [0, 1]}, {0: 4})
+    assert ctrl_churn.group_stats[0].growth_locked
+    assert ctrl_churn.group_stats[0].lock_reason.startswith("consecutive_high_churn")
+
+    # Part B: Zero post-growth val gain locks groups before a 3rd growth, and val shift unlocks them
+    ctrl = V5PressureGrowthController(model.cfg.n_groups, cfg)
+
+    def _run_plateau(v_loss: float) -> object:
+        res = None
+        for _ in range(cfg.window_size):
+            _inject_saturated_group_grads(
+                model, ctrl, group_scales={0: 1.0, 1: 1.0, 2: 1.0, 3: 1.0}, steps=4, train_ce=v_loss
+            )
+            res = ctrl.evaluate_and_plan(model, val_loss=v_loss, cur_lr=8e-5, peak_lr=1e-4)
+        return res
+
+    # Growth #1 at 1.850
+    dec1 = _run_plateau(1.850)
+    assert dec1.should_grow  # type: ignore[attr-defined]
+    ctrl.record_growth_applied(dec1.deltas, val_loss=1.850)  # type: ignore[attr-defined]
+
+    # Growth #2 at 1.850 (0 gain from #1 -> ineffective=1), but real drop afterwards resets counter
+    dec2 = _run_plateau(1.850)
+    assert dec2.should_grow  # type: ignore[attr-defined]
+    assert all(st.consecutive_ineffective_growths == 1 for st in ctrl.group_stats)
+    ctrl.record_growth_applied(dec2.deltas, val_loss=1.850)  # type: ignore[attr-defined]
+
+    # Real drop to 1.845 (>= min_post_growth_gain=1e-3) resets consecutive_ineffective_growths -> 0
+    dec_gain = _run_plateau(1.845)
+    assert dec_gain.should_grow  # type: ignore[attr-defined]
+    assert all(st.consecutive_ineffective_growths == 0 for st in ctrl.group_stats)
+    ctrl.record_growth_applied(dec_gain.deltas, val_loss=1.845)  # type: ignore[attr-defined]
+
+    # Now two consecutive zero-gain plateaus at 1.845 -> 2nd must lock all groups immediately
+    dec_fail1 = _run_plateau(1.845)
+    assert dec_fail1.should_grow  # type: ignore[attr-defined]
+    assert all(st.consecutive_ineffective_growths == 1 for st in ctrl.group_stats)
+    ctrl.record_growth_applied(dec_fail1.deltas, val_loss=1.845)  # type: ignore[attr-defined]
+
+    dec_locked = _run_plateau(1.845)
+    assert not dec_locked.should_grow  # type: ignore[attr-defined]
+    assert dec_locked.reason == "all_groups_growth_locked"  # type: ignore[attr-defined]
+    assert all(st.growth_locked for st in ctrl.group_stats)
+    assert all(st.lock_reason.startswith("no_val_gain") for st in ctrl.group_stats)
+
+    # Upward distribution shift (> 1.845 + 0.05) auto-unlocks and allows growth again
+    dec_unlocked = _run_plateau(1.920)
+    assert dec_unlocked.should_grow  # type: ignore[attr-defined]
+    assert all(not st.growth_locked for st in ctrl.group_stats)
+
+
+def test_w_proj_svd_credit_directions_align_birth_and_stay_neutral() -> None:
+    """`get_credit_directions` extracts SVD subspace from W_proj grad and preserves birth neutrality."""
+    torch.manual_seed(2028)
+    model = TaijiEventGraphV5(_tiny_cfg_for_credit())
+    ctrl = V5PressureGrowthController(model.cfg.n_groups)
+    grp0 = cast(V5EventGroup, model.groups[0])
+    d = grp0.d_model
+    x_dim = grp0.W_proj.weight.shape[1]
+
+    u_raw = torch.randn(d, 2)
+    u_true, _ = torch.linalg.qr(u_raw)
+    v_true = torch.randn(x_dim, 2)
+    rank2_grad = u_true @ v_true.T
+
+    for _ in range(4):
+        grp0.R.grad = torch.ones_like(grp0.R)
+        grp0.P.grad = torch.ones_like(grp0.P)
+        grp0.W_proj.weight.grad = rank2_grad.clone()
+        ctrl.observe_step(model, 1.80)
+
+    dirs, meta = ctrl.get_credit_directions(model, 0, max_rank=4)
+    assert dirs is not None
+    assert meta["credit_source"] == "w_proj"
+    assert meta["credit_rank"] == 2
+    assert meta["credit_energy_explained"] > 0.99
+    # Subspace alignment: ||U_true^T dirs||_F^2 / 2 == 1.0
+    align = float((u_true.T @ dirs).pow(2).sum().item()) / 2.0
+    assert align > 0.99
+
+    x = torch.randint(0, 256, (2, 16), dtype=torch.long)
+    model.eval()
+    with torch.no_grad():
+        logits_before = model.forward_stage1_byte_lm(x)
+    model.grow_units_v5_neutral_(0, 4, seed=77, credit_directions=dirs)
+    with torch.no_grad():
+        logits_after = model.forward_stage1_byte_lm(x)
+    assert float((logits_before - logits_after).abs().max().item()) < 1e-5
+    # First 2 newborn columns of P span u_true
+    p_new_sub = grp0.P[:, -4:-2].detach().float()
+    p_align = float((u_true.T @ p_new_sub).pow(2).sum().item()) / 2.0
+    assert p_align > 0.99
+
+
+def _tiny_cfg_for_credit() -> V5GraphConfig:
+    return V5GraphConfig(
+        n_groups=3,
+        d_model=32,
+        u_per_group=16,
+        rec_rank=8,
+        n_evidence_heads=2,
+        mem_k=16,
+        mem_v=16,
+        p_drives=5,
+        work_buffer_cap=16,
+        patch_size=4,
+    )

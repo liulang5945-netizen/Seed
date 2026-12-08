@@ -603,6 +603,10 @@ def main() -> None:
     parser.add_argument("--grow-min-unit-util", type=float, default=0.85)
     parser.add_argument("--grow-delta-units", type=int, default=None)
     parser.add_argument("--grow-max-params", type=int, default=36000000)
+    parser.add_argument("--grow-min-coherence", type=float, default=0.15)
+    parser.add_argument("--grow-min-post-gain", type=float, default=5e-4)
+    parser.add_argument("--grow-max-ineffective", type=int, default=2)
+    parser.add_argument("--grow-unlock-val-shift", type=float, default=0.05)
     parser.add_argument("--enable-equal-prune", action="store_true")
     parser.add_argument("--prune-on-resume", action="store_true")
     parser.add_argument("--prune-thresh-ratio", type=float, default=0.15)
@@ -758,6 +762,10 @@ def main() -> None:
         pressure_threshold=float(args.grow_pressure_threshold),
         min_unit_util=float(args.grow_min_unit_util),
         max_params=int(args.grow_max_params),
+        min_grad_coherence=float(args.grow_min_coherence),
+        min_post_growth_gain=float(args.grow_min_post_gain),
+        max_consecutive_ineffective_growths=int(args.grow_max_ineffective),
+        unlock_val_shift=float(args.grow_unlock_val_shift),
     )
     growth_ctrl = V5PressureGrowthController(model.cfg.n_groups, grow_cfg)
 
@@ -1067,11 +1075,23 @@ def main() -> None:
                     _invalidate_cuda_graph()
                     before_p = model.count_parameters()
                     old_named_params = list(model.named_parameters())
-                    evs = [
-                        model.grow_units_v5_neutral_(g_i, k_new, seed=args.seed + step + g_i)
-                        for g_i, k_new in sorted(decision.deltas.items())
-                        if k_new > 0
-                    ]
+                    evs: list[dict[str, Any]] = []
+                    credit_meta_by_group: dict[str, dict[str, Any]] = {}
+                    for g_i, k_new in sorted(decision.deltas.items()):
+                        if k_new <= 0:
+                            continue
+                        credit_dirs, credit_meta = growth_ctrl.get_credit_directions(
+                            model, g_i, k_new
+                        )
+                        credit_meta_by_group[str(g_i)] = credit_meta
+                        evs.append(
+                            model.grow_units_v5_neutral_(
+                                g_i,
+                                k_new,
+                                seed=args.seed + step + g_i,
+                                credit_directions=credit_dirs,
+                            )
+                        )
                     after_p = model.count_parameters()
                     optimizer = _rebuild_adamw_preserving_state(
                         optimizer,
@@ -1080,7 +1100,7 @@ def main() -> None:
                         lr=cur_lr,
                         weight_decay=args.weight_decay,
                     )
-                    growth_ctrl.record_growth_applied(decision.deltas)
+                    growth_ctrl.record_growth_applied(decision.deltas, val_loss=ctrl_val_loss)
                     evals_since_growth = 0
                     g_rec = {
                         "step": step,
@@ -1097,6 +1117,14 @@ def main() -> None:
                         "group_utils": {
                             str(k): round(v, 4) for k, v in sorted(decision.group_utils.items())
                         },
+                        "group_coherences": {
+                            str(k): round(v, 4)
+                            for k, v in sorted(decision.group_coherences.items())
+                        },
+                        "locked_groups": {
+                            str(k): v for k, v in sorted(decision.locked_groups.items())
+                        },
+                        "credit_meta": credit_meta_by_group,
                         "val_slope": round(decision.val_slope, 6),
                         "val_t_stat": round(decision.val_t_stat, 3),
                         "val_residual_std": round(decision.val_residual_std, 5),
@@ -1104,10 +1132,14 @@ def main() -> None:
                         "train_t_stat": round(decision.train_t_stat, 3),
                         "events": len(evs),
                     }
+                    coh_summary = {
+                        k: round(v, 3) for k, v in sorted(decision.group_coherences.items())
+                    }
                     print(
                         f"[v5_stage1] PRESSURE_GROWTH step={step} params={before_p}->{after_p} "
-                        f"deltas={decision.deltas} val_t={decision.val_t_stat:.2f} "
-                        f"train_t={decision.train_t_stat:.2f} (demand-driven, zero-perturbation)",
+                        f"deltas={decision.deltas} coh={coh_summary} "
+                        f"val_t={decision.val_t_stat:.2f} "
+                        f"train_t={decision.train_t_stat:.2f} (demand-driven, credit-aligned)",
                         flush=True,
                     )
                     with growth_receipts_path.open("a", encoding="utf-8") as gh:
