@@ -361,7 +361,13 @@ class V5PressureGrowthController:
         ):
             return None, empty_meta
 
-        u, s, _ = torch.linalg.svd(c_mat.detach().float(), full_matrices=False)
+        # SVD 与秩阈值判定在 float64 上做：池化矩阵来自 float32 梯度 EMA，其逐元素
+        # 舍入噪声的奇异值就在 ~1e-7*s[0] 量级、与下方 1e-7 相对阈值同阶——float32 下
+        # valid_rank 判定是 LAPACK 平台掷硬币（CI linux 判 4、windows 判 2，
+        # run 47989014559 的 test_w_proj_svd_credit_directions 红）。float64 后判定跨
+        # 平台确定；真实训练数据的判定语义不变（奇异值远离阈值时结果逐点相同）。
+        c_pool = c_mat.detach().to(torch.float64)
+        u, s, _ = torch.linalg.svd(c_pool, full_matrices=False)
         energy = s.pow(2)
         total = float(energy.sum().item())
         if total <= 1e-12 or s.numel() == 0:
@@ -379,7 +385,7 @@ class V5PressureGrowthController:
                 "credit_energy_explained": 0.0,
             }
         explained = round(float(energy[:rank].sum().item()) / total, 4)
-        return u[:, :rank].detach().clone(), {
+        return u[:, :rank].to(dtype=c_mat.dtype).detach().clone(), {
             "credit_source": st.dir_source,
             "credit_rank": rank,
             "credit_energy_explained": explained,
