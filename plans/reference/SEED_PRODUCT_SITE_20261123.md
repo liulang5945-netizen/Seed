@@ -61,3 +61,26 @@ read_when: 需要维护、重新部署或核对 Seed 中文产品官网时阅读
 - 「进行中」里程碑里的 `step≈69,200 / val≈1.9698 bpb` 是 2026-12-10 的取证时刻，训练继续推进后会过期；重新发布前应按 `data/v6_stage1_local/metrics.jsonl` 的最新行更新，或改为不写具体步数。
 - `ctrl` 在训练脚本里是验证集按 7:3 切分后的**留出控制器切片**（`_split_val_memmap`：前 70% 选优、后 30% 控制器），不是独立训练的对照臂；页面按此口径表述。
 - 仓库 `README` 的 V6 快速开始示例与实际签名不符（`feed_text_stream(stream_id, chunk: bytes, *, is_final, control_kind, access_scope, allowed_scopes, goal_id)` 没有 `max_new_bytes`，返回体也没有 `generated_text`）。官网未沿用该写法；README 本身的修正另立任务。
+
+## 2026-12-10 原理图与英文支持
+
+**范围**：`design/seed-product-site/`，新增 `content.js`（唯一文案来源），改造 `technical.js`（交互与语言切换），`index.html` / `technical.css` 增补原理图与切换样式。未改部署身份。
+
+**模型原理图（新增 `02 · HOW THE MODEL WORKS`）**
+
+- 内联 SVG（`viewBox 1200×760`），放在「项目定位」与「原生内核」之间，章节编号顺延（内核 03 / 进展 04 / 合同 05 / 愿景 06 / 架构 07 / 记忆 08 / 生态 09 / 边界 10 / 快速开始 11）。
+- 表达路径：原始 UTF-8 字节 → 字节器官（因果卷积）→ 4 字节 patch 事件 `u_n` → 共享加法事件总线（四个 τ 分层事件群 + 工作缓冲滑窗）→ 共同读出 → 三个读出头（世界预测 / 证据记忆 / 选项策略）→ 类型化动作提案 → 环境真实回执 → 区间奖励账；底部为五轴零扰动生长，图例区分「必经路径 / 生长轴 / 回执后结算」。
+- 标签全部走 `data-i18n`，随语言切换；移动端容器内横向滚动并显示滑动提示。
+
+**英文支持**
+
+- `content.js` 持有全部中英文案：`strings[key] = { zh, en }`（`zh` 为 HTML 节点的归一化文本，用于匹配与漂移检测）、`kernel` / `rules` 双语数据、`meta` / `aria`。
+- `technical.js` 启动时先快照 HTML 原文，再按 `?lang=` → `localStorage` → 默认中文 判定语言；切换时中文侧逐字还原，英文侧写入词典。内核六步与 22 条合同按语言重渲染。
+- 页面共 240+ 节点带 `data-i18n` / `data-i18n-html`；`<noscript>` 兜底文案不参与双语。
+- 导航新增语言切换按钮（移动端同样可见）。
+
+**校验**：中英两种语言下无控制台错误与警告；英文模式除切换按钮自身的「中文」外零中文残留；22 条规则在两种语言下均完整渲染；1440px 与 390px 截图逐段人工核对（含英文标题溢出与原理图标签溢出修正）。
+
+**维护约定**：改 `index.html` 里的中文文案，必须同步改 `content.js` 对应键的 `zh`，否则启动时控制台报 `[i18n] stale translation`；新增文案先加键再写 HTML。
+
+**已知事项**：移动端原理图需横向滑动查看（已加提示）；390px 下 `documentElement.scrollWidth = 590` 为既存现象（`HEAD` 同样），`body { overflow-x: hidden }` 下无实际横向滚动，本轮未改动。

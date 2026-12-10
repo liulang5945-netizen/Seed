@@ -434,3 +434,103 @@
   .bets { padding: 28px 22px; }
   .milestone { padding: 26px 0; }
 }
+
+/* ---------- 语言切换 ---------- */
+
+.lang-toggle {
+  margin-left: auto;
+  margin-right: 34px;
+  padding: 9px 14px;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 100px;
+  font: 600 11px/1 var(--sans);
+  letter-spacing: .08em;
+  cursor: pointer;
+  transition: color .25s ease, border-color .25s ease;
+}
+
+.lang-toggle:hover { color: var(--orange); border-color: var(--orange); }
+
+/* ---------- 02 · 模型原理图 ---------- */
+
+.schematic { padding: 130px 0 120px; }
+
+.schematic-heading {
+  display: grid;
+  grid-template-columns: 1.1fr .9fr;
+  gap: 70px;
+  align-items: end;
+  margin-bottom: 48px;
+}
+
+.schematic-heading h2 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: clamp(36px, 4.2vw, 58px);
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: -.04em;
+}
+
+.schematic-heading p { margin: 0 0 8px; color: var(--ink-soft); font-size: 14px; line-height: 1.95; }
+
+.schematic-figure {
+  margin: 0;
+  padding: 34px 34px 26px;
+  background: var(--white);
+  border: 1px solid var(--line);
+  overflow-x: auto;
+}
+
+.schematic-svg { display: block; width: 100%; min-width: 980px; height: auto; }
+.schematic-svg text { font-family: var(--sans); fill: var(--ink); }
+.sch-text { font-size: 15px; font-weight: 600; }
+.sch-sub { font-size: 12px; fill: var(--ink-soft); }
+.sch-mono { font-family: "SFMono-Regular", Consolas, monospace; font-size: 11px; fill: var(--ink-soft); }
+.sch-rect { fill: var(--paper); stroke: rgba(23, 63, 50, .32); }
+.sch-rect-soft { fill: var(--paper-deep); stroke: rgba(23, 63, 50, .28); }
+.sch-bus { fill: var(--white); stroke: var(--ink); stroke-width: 1.2; }
+.sch-chip { fill: rgba(183, 216, 120, .35); stroke: rgba(23, 63, 50, .28); }
+.sch-line { stroke: var(--ink); stroke-width: 1.4; fill: none; }
+.sch-line-muted { stroke: rgba(23, 63, 50, .5); stroke-width: 1.4; stroke-dasharray: 6 5; fill: none; }
+.sch-line-growth { stroke: #799d54; stroke-width: 1.6; stroke-dasharray: 6 5; fill: none; }
+
+.schematic-figure figcaption {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-soft);
+  font-size: 11px;
+  line-height: 1.8;
+}
+
+@media (max-width: 1020px) {
+  .schematic-heading { grid-template-columns: 1fr; gap: 28px; }
+}
+
+@media (max-width: 760px) {
+  .schematic { padding: 95px 0; }
+  .schematic-figure { padding: 22px 18px 18px; }
+  .lang-toggle { order: 2; margin-right: 8px; }
+  .menu-toggle { order: 3; }
+}
+
+/* ---------- 英文排版：拉丁字形更宽，标题需要更小的字号与更松的字距 ---------- */
+
+html[lang="en"] h1,
+html[lang="en"] h2 { letter-spacing: -.02em; }
+
+html[lang="en"] .hero h1 { font-size: clamp(36px, 4.2vw, 60px); }
+html[lang="en"] .hero h1 em { white-space: normal; }
+
+html[lang="en"] section h2 { font-size: clamp(30px, 3.2vw, 44px); }
+
+html[lang="en"] .kernel-detail h3 { font-size: clamp(22px, 2.4vw, 31px); }
+
+.schematic-hint { display: none; margin: 0 0 14px; color: var(--ink-soft); font-size: 11px; letter-spacing: .04em; }
+
+@media (max-width: 760px) {
+  .schematic-hint { display: block; }
+}
