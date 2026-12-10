@@ -30,14 +30,12 @@ Observations → Perception → State, memory and reasoning → Action
      └──────────── Environment feedback and learning ──────┘
 ```
 
-The active research path is the **`taiji-native-byte-group-v4` native byte-group backbone**, implemented in [native_cognitive_backbone.py](taiji/native_cognitive_backbone.py):
+The active research path is the **`taiji-native-event-graph-v6` (`TaijiEventGraphV6`) native event-graph architecture**, implemented in [event_graph_v6.py](taiji/event_graph_v6.py), [event_v6_runtime.py](taiji/event_v6_runtime.py) and [v6_growth_controller.py](taiji/v6_growth_controller.py):
 
-- **Byte encoding and generation:** raw UTF-8 input (259 base symbols), three causal convolution layers and four-byte patches; the decoder combines prior-patch context with current-byte features to predict 257 output classes, with UTF-8 validity constraints during generation.
-- **Hierarchical persistent state:** two stages and six neural groups with distinct timescale bands by default, input-conditioned gates and low-rank recurrence; [RoPE working-buffer attention](taiji/native_working_attention.py) and SwiGLU residual transforms connect the stages rather than a standard Transformer layer stack.
-- **Fast memory and verbatim copy:** per-patch Delta error-correcting memory updates with a norm bound, per-byte memory reads and the U2 §7 generate/copy head; the general FP1/KKT solver remains in [u2_operators.py](taiji/u2_operators.py), separate from the v4 per-tick hot path.
-- **Inherited growth:** SVD credit directions, neutral unit birth, a five-stage lifecycle and [shadow growth verification](taiji/native_growth_controller.py); birth neutrality, post-adaptation retention and net growth benefit are evaluated separately, and engineering triggers are not evidence of learned autonomous growth.
-
-[TaijiNativeRuntime](taiji/native_runtime.py) hosts the backbone and persistent state alongside a conditional value head, a nine-state external-action ledger and five-plane outcome governance; real-feedback learning and joint decision-making remain work in progress. The earlier `TSK-v8` remains a compatibility path and is still the default behind `Seed()`; the [code wiki](TAIJI_CODE_WIKI.md) primarily documents that historical path, not the complete current v4 specification.
+- **Shared additive event bus and byte organ:** raw UTF-8 input (259 base symbols), causal convolutions and four-byte patches feeding a shared `d_model` additive bus with `d_ref`-anchored `scale_floor_norm_v6` (removing the `v5` `8d+5` concatenation bottleneck).
+- **Multi-timescale recurrent event graph and sliding context:** four timescale-banded event groups (`taus = [0.1, 1.0, 10.0, 100.0]`), low-rank recurrence, serial SwiGLU residual transforms (`serial_stages` / `expr_layers`) and an expandable sliding working-buffer attention horizon (`work_buffer_cap`), paired with scoped ridge-regression evidence memory supporting exact revocation and object binding.
+- **Noise-immune 5-axis zero-perturbation natural growth and equal-standing pruning:** fixed-weight split-half gradient coherence probes (`_probe_fixed_weight_coherence_v6`) trigger demand-driven online expansion along `units → rec_rank → serial_stage / expr_layer → bus_dim → window / evidence_head` with strict local-axis gating, AdamW moment preservation and ineffective-growth circuit breakers, while Taylor-EMA equal-standing pruning trims redundant units with automatic rollback.
+- **22-rule live runtime parity:** [V6SubjectSession](taiji/event_v6_runtime.py) hosts `TaijiEventGraphV6` with full §41.16 persistent subject-state serialization, evidence lineage, dependency propagation and cross-event microstep semantics; earlier `taiji-native-event-graph-v5` ([event_graph_v5.py](taiji/event_graph_v5.py)), `taiji-native-byte-group-v4` ([native_cognitive_backbone.py](taiji/native_cognitive_backbone.py)) and `TSK-v8` remain predecessor and compatibility paths (see [code wiki](TAIJI_CODE_WIKI.md)).
 
 ## What is in this repository
 
@@ -61,7 +59,31 @@ python -m pip install -e ".[dev]"
 python -m pytest tests/seed/test_project_identity.py -q
 ```
 
-### Load the current v4 backbone
+### Train, evaluate, or load the current v6 event graph
+
+Prepared local/cloud checkpoints and binary datasets are stored outside Git under `data/`. Using Python 3.12+ and PyTorch:
+
+```powershell
+# Local Windows CPU Stage-1 annealed V5->V6 distillation / seamless resume / 4-pillar capability eval
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/training/run_local_v6_stage1.ps1 -Mode continue -ContinueLrSchedule -Steps 14800 -MaxHours 3 -GrowMaxParams 20000000
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/training/run_local_v6_stage1.ps1 -Mode eval -UseBest
+```
+
+```python
+import torch
+from taiji.event_graph_v6 import TaijiEventGraphV6
+from taiji.event_v6_runtime import V6SubjectSession
+
+ck = torch.load("data/v6_stage1_local/best_v6.pt", map_location="cpu", weights_only=False)
+model = TaijiEventGraphV6.from_capsule(ck["capsule"], device="cpu")
+session = V6SubjectSession(model)
+reply = session.feed_text_stream("清晨的阳光洒在湖面上，", max_new_bytes=64)
+print(reply["generated_text"])
+```
+
+This is a stateful byte-level event-graph research interface, not a qualified general-purpose chat model.
+
+### Compatibility: load the earlier v4 backbone
 
 Prepare a local v4 training checkpoint first; model weights and training corpora are not distributed with the Git repository. The example uses the current local destination for the L4 checkpoint; replace it with your own compatible checkpoint if needed:
 
@@ -115,16 +137,14 @@ Client setup and build instructions are in [Taiji Harness contributing](taiji-ha
 
 ## Recent research
 
-As of **2026-12-02**, **`N38` cloud pretraining and `N39` runtime engineering proceed in parallel**; the current work item is `N39.1.01`, followed by the `N39 → N40 → N41 → N42` sequence in [MAINLINE §0.3′](plans/MAINLINE.md) and the [N39–N42 roadmap](plans/reference/PLAN-N39-N42_NATIVE_CLOSED_LOOP_LIVING_REFLEX_20261202.md).
+As of **2026-12-10**, development has progressed from the `v4` / `N38–N39` exploration into **`v5` validation and active `TaijiEventGraphV6` live multi-axis growth** ([distill_v5_to_v6_stage1.py](scripts/training/distill_v5_to_v6_stage1.py), [eval_v6_capability_suite.py](scripts/training/eval_v6_capability_suite.py)):
 
-- **Bounded mainline closed out (`N31–N37`):** the scope remains `bounded_closed_vocab_and_multimodule_v1`, covering 100-session multi-module durability, closed-vocabulary Chinese coreference, synthetic physical causal transfer, credibility learning and uncertainty calibration; `N35.1.91` is a bounded partial confirmation with 8/9 gates passing across 3/3 seeds, not confirmation of the complete cognitive architecture.
-- **Bounded delivery and operations (`N36 / N37`):** the [takeover package](plans/reference/CLOSEOUT-N36_20261126.md) passed `D1..D5` 5/5 and the [operational state machine](plans/reference/CLOSEOUT-N37_20261126.md) passed `O1..O6` 6/6; evidence from these historical scopes does not automatically qualify v4 capabilities.
-- **`N38` native v4 pretraining:** the locally restored L4 checkpoint snapshot is at `opt_step=3750` with `22,693,675` parameters and two SVD unit-growth events; retention-set `val_bpb=1.6708` and separate clean-validation `bpb=1.7866` are recorded in the [baseline](plans/reference/PLAN-N39-N42_NATIVE_CLOSED_LOOP_LIVING_REFLEX_20261202.md#0-衔接基线n38-当前资产与约束), not live cloud progress or general-chat scores. The [training entrypoint](scripts/training/n38_2_02_pretrain_native_zh.py) supports continuous state, truncated backpropagation, AdamW, mixed precision, prefetching and CUDA Graphs; the Transformer remains an external comparison only.
-- **`N39` algorithm/runtime integration:** training-checkpoint loading, identity/logical-time persistence, hot-swap and the `Seed.open_native_runtime()` hosting entrypoint are implemented with [bridge regression tests](tests/test_n39_1_01_native_runtime_bridge_20261202.py); real-feedback online learning, fast/slow consolidation, joint value training/calibration and non-text observations remain upcoming work, not a completed-stage claim.
-- **Corpus preparation:** the [budget measurement](plans/reference/CORPUS-BUDGET_20261202.md) records 3.61 million curated records and 14.48 GB of text UTF-8 bytes, approximately 76.6% of which are tool transcripts that must be accounted for separately from natural-text pretraining data; Ultra-FineWeb download/filter tools and a [single-shard trial import](reports/ultrafineweb_import_20261202.json) retaining 91,336 records are available, without implying that this new data has already trained the current checkpoint.
-- **Planned stages:** `N40` continuous activity and wake/sleep consolidation, `N41` fast/slow reflex pathways, and `N42` joint confirmation after a new-backbone hot-swap remain staged research work rather than released capabilities.
+- **`v5` baseline and live equal-standing pruning (`2026-12-04 – 2026-12-08`):** `v5_r11` on Colab L4 (`20,836,059` total / `10,343,165` Stage-1 active parameters at `step=220,301`) verified live equal-standing unit pruning (`20,853,192 → 20,836,059` at `step=215,801`) and reached `val_select=1.4307` (`2.0640 bpb`) on the 1.0B-byte `v9` curriculum corpus ([build_v9_curriculum_zh_bin.py](scripts/training/build_v9_curriculum_zh_bin.py)).
+- **`v6` architecture, 22-rule parity and annealed `v5 → v6` distillation (`2026-12-08 – 2026-12-10`):** removing `v5`'s `8d+5` bus bottleneck yielded an `8,078,173`-parameter `v6_seed_small` model (`2,892,227` Stage-1 active parameters, `3.58×` fewer active parameters than `v5_r11`). Trained locally on CPU (`B=32, L=512`, 3k annealed distillation steps followed by pure `v6`), it surpassed `v5_r11` by `step=50,200` (`val_select=1.4028 / 2.0238 bpb`, `val_v9_16x8x512=1.9325 bpb`, all six domain probes improved). Full V6+V5 suite stands at `87` passing unit tests.
+- **First live zero-perturbation natural growth milestone (`2026-12-10`):** fixed-weight split-half coherence probes replaced AdamW step-to-step zigzag measurements, enabling the `8.08M` `v6` seed to detect a confirmed training plateau at `step=64,000` (`val_slope=-6.2e-5, t=-0.453, bus_coh=0.254`), execute online zero-perturbation `bus_dim` expansion (`d_model: 192 → 224`, `8,078,173 → 10,785,277` params) with preserved optimizer moments and zero loss disruption (`val: 1.3757 → 1.3758`), and break through the old ceiling within 1,200 steps to `val_select=1.3723` (`1.9798 bpb`, `ctrl=1.3860`) at `step=65,200`. The controller was then refined for strict light-to-heavy escalation (`units → rec_rank → serial_stage / expr_layer → bus_dim(step=16) → window / evidence_head`, `pressure_threshold=0.45`) and training resumed seamlessly from `step=65,200`.
+- **Bounded historical baselines (`N31–N37`) and `v4 / N38–N39` runtime lineage:** earlier bounded scopes (`N31–N37`), the [N36 takeover package](plans/reference/CLOSEOUT-N36_20261126.md) (`5/5`), [N37 operational state machine](plans/reference/CLOSEOUT-N37_20261126.md) (`6/6`), `N38` v4 L4 snapshot (`22,693,675` params, `opt_step=3750`) and `N39` runtime bridge remain preserved for regression traceability ([N39–N42 roadmap](plans/reference/PLAN-N39-N42_NATIVE_CLOSED_LOOP_LIVING_REFLEX_20261202.md)).
 
-Open-vocabulary general Chinese dialogue, real multimodal/physical control, 24-hour field operation and complete autonomous development remain **unconfirmed**; this mainline continuation maintains **0 `check` / 0 `final` reads**, and engineering interfaces, local tests and pretraining metrics do not replace capability acceptance. Historical scope boundaries are recorded in [CONSOLIDATION_20261126](plans/reference/CONSOLIDATION_20261126.md).
+Open-vocabulary general Chinese dialogue, reliable multi-step arithmetic/logical reasoning, long-context generalization beyond the local training sequence length, real multimodal/physical control and complete autonomous development remain **unconfirmed**; small-capacity checkpoints still exhibit greedy repetition on reasoning/memory prompts and require scaled cloud training, multi-round growth and Stage-2/3 closed-loop training. Historical scope boundaries are recorded in [CONSOLIDATION_20261126](plans/reference/CONSOLIDATION_20261126.md).
 
 ## Read more
 

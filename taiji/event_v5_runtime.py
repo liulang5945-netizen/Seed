@@ -13,7 +13,7 @@ import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import torch
 
@@ -23,6 +23,10 @@ from taiji.event_graph_v5 import (
     V5SubjectState,
     compute_v5_option_losses,
 )
+from taiji.event_graph_v6 import TaijiEventGraphV6, V6SubjectState
+
+SubjectGraphModel = TaijiEventGraphV5 | TaijiEventGraphV6
+SubjectGraphState = V5SubjectState | V6SubjectState
 
 
 # =============================================================================
@@ -610,7 +614,7 @@ class V5SubjectSession:
 
     def __init__(
         self,
-        model: TaijiEventGraphV5,
+        model: SubjectGraphModel,
         *,
         subject_id: str = "taiji-v5-subject",
         max_contributions: int | None = None,
@@ -624,7 +628,7 @@ class V5SubjectSession:
         max_replay_log: int = 256,
         max_action_log: int = 1024,
     ) -> None:
-        self.model = model
+        self.model: SubjectGraphModel = model
         self.default_sample_action = bool(default_sample_action)
         self.max_replay_log = max(1, int(max_replay_log))
         self.max_action_log = max(1, int(max_action_log))
@@ -633,7 +637,7 @@ class V5SubjectSession:
             if max_contributions is not None
             else int(model.cfg.max_contributions)
         )
-        self.state: V5SubjectState = model.init_state(subject_id=subject_id)
+        self.state: SubjectGraphState = model.init_state(subject_id=subject_id)
         self.goal_tree = GoalTreeManager()
         self.conclusions = DerivedConclusionStore()
         self.input_stream = IncrementalInputStream(max_chunk_bytes=max_chunk_bytes)
@@ -652,7 +656,7 @@ class V5SubjectSession:
         self.revocation_barriers: list[dict[str, Any]] = []
         self.last_option_idx: int | None = None
         self.cancelled: bool = False
-        self.snapshots: list[tuple[int, float, V5SubjectState, dict[str, Any]]] = [
+        self.snapshots: list[tuple[int, float, SubjectGraphState, dict[str, Any]]] = [
             (
                 0,
                 0.0,
@@ -663,7 +667,13 @@ class V5SubjectSession:
 
     def current_policy_chain(self) -> PolicyChainRevision:
         """#19: Snapshot complete decision-chain revision across enc_rev, topology, mask, weights."""
-        topo_sig = str([g.u_g for g in self.model.groups]) + f":r{len(self.model.residual_groups)}"
+        if isinstance(self.model, TaijiEventGraphV6):
+            topo_sig = str(sorted(self.model.topology_summary().items()))
+        else:
+            topo_sig = (
+                str([cast(Any, g).u_g for g in self.model.groups])
+                + f":r{len(self.model.residual_groups)}"
+            )
         rev = PolicyChainRevision(
             enc_rev=int(self.state.enc_rev),
             topology_sig=topo_sig,
@@ -760,17 +770,18 @@ class V5SubjectSession:
         evidence_raw_vec: torch.Tensor | None = None,
     ) -> dict[str, Any]:
         # §41.12 Step 1: Analytical Flow `op_flow`
+        m = cast(Any, self.model)
         dt = max(0.0, float(t_observed) - float(self.state.t_env))
         t_start = float(self.state.t_env)
         if dt > 0.0:
-            self.state = self.model.op_flow(self.state, dt)
+            self.state = m.op_flow(self.state, dt)
         self.reward_ledger.expire_timed_out(self.state.t_env)
 
         # §41.12 Step 2: Transactional Evidence Edit `op_evidence_edit`
         edit_info: dict[str, Any] = {"op": "noop"}
         if evidence_action is not None:
             ev_raw = u_n if evidence_raw_vec is None else evidence_raw_vec
-            self.state, edit_info = self.model.op_evidence_edit(
+            self.state, edit_info = m.op_evidence_edit(
                 self.state,
                 action=evidence_action,
                 record_id=event_id,
@@ -801,7 +812,7 @@ class V5SubjectSession:
         if prefix_u_patches:
             for p_u in prefix_u_patches:
                 with torch.no_grad():
-                    self.state = self.model.op_event_jump(
+                    self.state = m.op_event_jump(
                         self.state,
                         u_n=p_u,
                         goal_n=zero_emb,
@@ -811,7 +822,7 @@ class V5SubjectSession:
                         drives=zero_drv,
                         allowed_scopes=allowed_scopes,
                     )
-        self.state = self.model.op_event_jump(
+        self.state = m.op_event_jump(
             self.state,
             u_n=u_n,
             goal_n=goal_vec,
@@ -825,7 +836,7 @@ class V5SubjectSession:
 
         # §41.12 Step 4: Isolated Working Microsteps `op_work_step` + Derived Conclusion
         if n_work_microsteps > 0:
-            self.state = self.model.op_work_step(
+            self.state = m.op_work_step(
                 self.state,
                 goal=goal_vec,
                 source_mode=zero_emb,
@@ -867,7 +878,7 @@ class V5SubjectSession:
         eff_mem_pressure = min(
             1.0, len(self.state.contributions) / max(1, self.model.cfg.max_contributions)
         )
-        opt_out = self.model.op_option_step(
+        opt_out = m.op_option_step(
             self.state,
             drives=drives,
             legal_mask=legal_mask,
@@ -1102,7 +1113,7 @@ class V5SubjectSession:
                 if iv_id is not None:
                     self.reward_ledger.claim_incremental_reward_delta(iv_id)
             for barrier in self.revocation_barriers:
-                self.state, _ = self.model.op_evidence_edit(
+                self.state, _ = cast(Any, self.model).op_evidence_edit(
                     self.state,
                     action=barrier["action"],
                     record_id=barrier["record_id"],
@@ -1197,7 +1208,8 @@ class V5SubjectSession:
         access_scope: str | None = None,
     ) -> dict[str, Any]:
         """#4/#9/#12: Revoke/delete evidence, scrub snapshots/replay log & record barriers."""
-        self.state, info = self.model.op_evidence_edit(
+        m = cast(Any, self.model)
+        self.state, raw_info = m.op_evidence_edit(
             self.state,
             action=action,
             record_id=record_id,
@@ -1218,9 +1230,9 @@ class V5SubjectSession:
             }
         )
         if action == "delete":
-            scrubbed_snaps: list[tuple[int, float, V5SubjectState, dict[str, Any]]] = []
+            scrubbed_snaps: list[tuple[int, float, SubjectGraphState, dict[str, Any]]] = []
             for s_seq, s_t, s_state, s_meta in self.snapshots:
-                clean_st, _ = self.model.op_evidence_edit(
+                clean_st, _ = m.op_evidence_edit(
                     s_state,
                     action="delete",
                     record_id=record_id,
@@ -1242,6 +1254,7 @@ class V5SubjectSession:
                 if match_id or match_kind or match_scope:
                     kw["evidence_action"] = None
                     kw["evidence_raw_vec"] = None
+        info: dict[str, Any] = cast(dict[str, Any], raw_info)
         info["invalidated_conclusions"] = invalidated_conclusions
         return info
 
@@ -1307,12 +1320,13 @@ class V5SubjectSession:
         rejected = 0
         used_is = 0
         updated = 0
+        m = cast(Any, self.model)
         for item in self.trajectory_buffer:
             is_on_policy = cur_chain.is_on_policy_compatible(item["chain_id"])
             if not is_on_policy and not allow_off_policy_is:
                 rejected += 1
                 continue
-            cur_out = self.model.op_option_step(
+            cur_out = m.op_option_step(
                 item["state_snapshot"],
                 drives=item["drives"],
                 legal_mask=item["legal_mask"],
@@ -1364,7 +1378,7 @@ class V5SubjectSession:
         total_loss.backward()
         optimizer.step()
         self.trajectory_buffer.clear()
-        self.state, enc_mig = self.model.migrate_enc_rev_(self.state, bump_if_changed=True)
+        self.state, enc_mig = m.migrate_enc_rev_(self.state, bump_if_changed=True)
         self.current_policy_chain()
         return {
             "updated": updated,

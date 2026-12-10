@@ -495,12 +495,16 @@ def _try_equal_standing_prune(
         weight_decay=args.weight_decay,
         keep_indices_by_group=keep_indices_by_group,
     )
-    growth_ctrl.val_window.clear()
-    growth_ctrl.train_window.clear()
     demand_scales = growth_ctrl.record_prune_feedback(keep_indices_by_group, removed_by_group)
+    significant_prune = (total_removed >= 8) or (abs(post_ctrl_loss - pre_ctrl_loss) >= 5e-4)
+    if significant_prune:
+        growth_ctrl.val_window.clear()
+        growth_ctrl.train_window.clear()
     for g_i in keep_indices_by_group:
         if 0 <= g_i < len(growth_ctrl.group_stats):
-            growth_ctrl.group_stats[g_i].observations = 0
+            st_g = growth_ctrl.group_stats[g_i]
+            if significant_prune or st_g.dir_source != "w_proj":
+                st_g.observations = 0
 
     mode_str = "taylor_ema" if "taylor_ema" in score_modes else "weight_norm_fallback"
     p_rec = {
@@ -746,6 +750,7 @@ def main() -> None:
 
     metrics_path = args.out_dir / "metrics.jsonl"
     growth_receipts_path = args.out_dir / "growth_receipts.jsonl"
+    growth_diag_path = args.out_dir / "growth_diag.jsonl"
     prune_receipts_path = args.out_dir / "prune_receipts.jsonl"
     t0 = time.perf_counter()
     bytes_done = 0
@@ -1071,6 +1076,35 @@ def main() -> None:
                     peak_lr=eff_peak_lr,
                     fallback_train_ce=float(losses["ce_loss"].item()),
                 )
+                p_summary = {
+                    str(k): round(v, 4) for k, v in sorted(decision.group_pressures.items())
+                }
+                u_summary = {str(k): round(v, 4) for k, v in sorted(decision.group_utils.items())}
+                c_summary = {
+                    str(k): round(v, 4) for k, v in sorted(decision.group_coherences.items())
+                }
+                l_summary = {str(k): v for k, v in sorted(decision.locked_groups.items())}
+                print(
+                    f"[v5_stage1] grow_diag step={step} reason={decision.reason} "
+                    f"p={p_summary} coh={c_summary} locked={l_summary}",
+                    flush=True,
+                )
+                diag_rec = {
+                    "step": step,
+                    "ctrl_val_loss": round(ctrl_val_loss, 4),
+                    "should_grow": bool(decision.should_grow),
+                    "reason": str(decision.reason),
+                    "group_pressures": p_summary,
+                    "group_utils": u_summary,
+                    "group_coherences": c_summary,
+                    "locked_groups": l_summary,
+                    "val_slope": round(decision.val_slope, 6),
+                    "val_t_stat": round(decision.val_t_stat, 3),
+                    "train_slope": round(decision.train_slope, 6),
+                    "train_t_stat": round(decision.train_t_stat, 3),
+                }
+                with growth_diag_path.open("a", encoding="utf-8") as dh:
+                    dh.write(json.dumps(diag_rec, ensure_ascii=False) + "\n")
                 if decision.should_grow and decision.deltas:
                     _invalidate_cuda_graph()
                     before_p = model.count_parameters()
@@ -1152,6 +1186,7 @@ def main() -> None:
                     "best_v5.pt",
                     "metrics.jsonl",
                     "growth_receipts.jsonl",
+                    "growth_diag.jsonl",
                     "prune_receipts.jsonl",
                 ):
                     src_f = args.out_dir / fname

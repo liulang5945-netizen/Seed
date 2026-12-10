@@ -30,14 +30,12 @@ Taiji 的设计围绕五个相互关联的方向展开：
    └──────── 环境反馈与学习 ──────────┘
 ```
 
-当前研究主线是 **`taiji-native-byte-group-v4` 原生字节组骨干**，实现见 [native_cognitive_backbone.py](taiji/native_cognitive_backbone.py)：
+当前活跃研究主线是 **`taiji-native-event-graph-v6`（`TaijiEventGraphV6`）原生事件图架构**，核心实现见 [event_graph_v6.py](taiji/event_graph_v6.py)、[event_v6_runtime.py](taiji/event_v6_runtime.py) 与 [v6_growth_controller.py](taiji/v6_growth_controller.py)：
 
-- **字节编码与生成**：原始 UTF-8 字节输入（259 个基础符号）、三层因果卷积、每 4 字节一个 patch；结合前一 patch 上下文与当前字节特征，输出 257 类下一字节分布，并约束生成结果为合法 UTF-8。
-- **分层持久状态**：默认两阶段、六个不同时间尺度的神经群，输入条件化门控与低秩递归；层间使用 [RoPE 窗口工作注意力](taiji/native_working_attention.py) 和 SwiGLU 残差变换，而非标准 Transformer 层堆叠。
-- **快记忆与原文复制**：逐 patch 的 Delta 误差修正快记忆、范数约束与逐字节读取，以及 U2 §7 生成/复制头；通用 FP1/KKT 求解器另保留在 [u2_operators.py](taiji/u2_operators.py)，不是 v4 热路径每步调用的求解器。
-- **继承式生长**：SVD 信用方向、中性单元出生、五态生命周期与 [影子生长验证](taiji/native_growth_controller.py)；出生中性、适应后保持和生长净收益分别检验，工程触发器不等于已学得的自主成长。
-
-[TaijiNativeRuntime](taiji/native_runtime.py) 托管骨干和持续状态，并接入条件价值头、九态外部行动台账与五平面反馈治理；真实反馈学习和联合决策闭环仍在推进。早期 `TSK-v8` 保留为兼容路径，默认 `Seed()` 仍使用该适配器；[代码 Wiki](TAIJI_CODE_WIKI.md)主要记录这条历史路径，不是当前 v4 的完整规格。
+- **共享加法事件总线与字节器官**：原始 UTF-8 字节输入（259 个基础符号）、因果卷积与 4 字节 patch，接入共享 `d_model` 加法总线，并用锚定 `d_ref` 的 `scale_floor_norm_v6` 消除 `v5` 中 `8d+5` 宽拼接瓶颈。
+- **多尺度递归事件图与可扩展滑窗上下文**：四个时间常数分层事件群（`taus = [0.1, 1.0, 10.0, 100.0]`）、低秩递归、串联 SwiGLU 残差阶段（`serial_stages` / `expr_layers`）及可扩展工作记忆滑窗注意力（`work_buffer_cap`），配合支持作用域隔离、精确撤销与对象绑定的岭回归证据记忆。
+- **抗噪五轴零扰动自然生长与等权修剪**：通过固定权重分半梯度相干探针（`_probe_fixed_weight_coherence_v6`）过滤步间噪声，按由轻到重顺序（`units → rec_rank → serial_stage / expr_layer → bus_dim → window / evidence_head`）在线零扰动按需生长，并配套局部轴防跨级门控、无效生长熔断器与基于 Taylor EMA 的等权修剪（验证回退自动回滚）。
+- **22 条运行时合同全对齐**：[V6SubjectSession](taiji/event_v6_runtime.py) 完整对齐 §41.16 持久化状态、证据溯源、依赖传播与跨事件微步语义；早期 `taiji-native-event-graph-v5`（[event_graph_v5.py](taiji/event_graph_v5.py)）、`taiji-native-byte-group-v4`（[native_cognitive_backbone.py](taiji/native_cognitive_backbone.py)）与 `TSK-v8` 保留为前代与兼容路径（历史文档见 [代码 Wiki](TAIJI_CODE_WIKI.md)）。
 
 ## 仓库里有什么
 
@@ -61,7 +59,31 @@ python -m pip install -e ".[dev]"
 python -m pytest tests/seed/test_project_identity.py -q
 ```
 
-### 加载当前 v4 骨干
+### 训练、评测或加载当前 v6 事件图
+
+本地/云端 checkpoint 与二进制语料存放在 Git 之外的 `data/` 目录。使用 Python 3.12+ 与 PyTorch：
+
+```powershell
+# 本地 Windows CPU 阶段一退火蒸馏 / 无缝续训 / 四支柱能力评测
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/training/run_local_v6_stage1.ps1 -Mode continue -ContinueLrSchedule -Steps 14800 -MaxHours 3 -GrowMaxParams 20000000
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/training/run_local_v6_stage1.ps1 -Mode eval -UseBest
+```
+
+```python
+import torch
+from taiji.event_graph_v6 import TaijiEventGraphV6
+from taiji.event_v6_runtime import V6SubjectSession
+
+ck = torch.load("data/v6_stage1_local/best_v6.pt", map_location="cpu", weights_only=False)
+model = TaijiEventGraphV6.from_capsule(ck["capsule"], device="cpu")
+session = V6SubjectSession(model)
+reply = session.feed_text_stream("清晨的阳光洒在湖面上，", max_new_bytes=64)
+print(reply["generated_text"])
+```
+
+这是有状态字节级事件图研究入口，不是已通过通用对话验收的聊天模型。
+
+### 兼容路径：加载早期 v4 骨干
 
 需要先准备本地 v4 训练 checkpoint；模型权重和训练语料不随 Git 仓库分发。下面的路径对应当前 L4 权重归位位置，也可以替换为自己的同类 checkpoint：
 
@@ -115,16 +137,14 @@ python scripts/taiji_n37_ops.py init-ops --bundle-dir ./taiji_bundle --initial-s
 
 ## 近期成果
 
-截至 **2026-12-02**，**`N38` 云端预训练与 `N39` 运行时配套工程并行推进**；当前队首为 `N39.1.01`，后续顺序为 `N39 → N40 → N41 → N42`，见 [主线总纲 §0.3′](plans/MAINLINE.md) 与 [N39–N42 路线](plans/reference/PLAN-N39-N42_NATIVE_CLOSED_LOOP_LIVING_REFLEX_20261202.md)。
+截至 **2026-12-10**，项目主线已从 `v4` / `N38–N39` 演进至 **`v5` 验证闭环与 `TaijiEventGraphV6` 真实多轴自主生长**（[distill_v5_to_v6_stage1.py](scripts/training/distill_v5_to_v6_stage1.py)、[eval_v6_capability_suite.py](scripts/training/eval_v6_capability_suite.py)）：
 
-- **有界主线已收口（`N31–N37`）**：范围仍为 `bounded_closed_vocab_and_multimodule_v1`；包括百会话多模块耐久、封闭词表中文指代、合成物理因果迁移、可信度学习及不确定性校准，`N35.1.91` 为 8/9 门、3/3 种子通过的有界部分确认，不代表完整认知能力。
-- **有界交付与运营（`N36 / N37`）**：[接管包](plans/reference/CLOSEOUT-N36_20261126.md) `D1..D5` 5/5 过，[运营状态机](plans/reference/CLOSEOUT-N37_20261126.md) `O1..O6` 6/6 过；这些历史范围的结果不自动转移为 v4 的能力证明。
-- **`N38` 原生 v4 预训练**：已归位的 L4 checkpoint 快照为 `opt_step=3750`、`22,693,675` 参数，含两次 SVD 单元生长；保留集 `val_bpb=1.6708`、独立清洗验证集 `bpb=1.7866`（[基线记录](plans/reference/PLAN-N39-N42_NATIVE_CLOSED_LOOP_LIVING_REFLEX_20261202.md#0-衔接基线n38-当前资产与约束)），不是实时云端进度或通用对话评分。[训练入口](scripts/training/n38_2_02_pretrain_native_zh.py)支持连续状态、截断反向传播、AdamW、混合精度、预取与 CUDA Graph；Transformer 仅保留为外部对照。
-- **`N39` 算法与运行时闭环**：已加入训练 checkpoint 加载、身份/逻辑时间保存恢复、热替换及 `Seed.open_native_runtime()` 托管入口，并有[桥接回归测试](tests/test_n39_1_01_native_runtime_bridge_20261202.py)；真实反馈驱动的在线学习、快慢巩固、价值联合训练/校准和非文本观测接入仍待推进，未宣称整个阶段完成。
-- **语料配套**：[预算实测](plans/reference/CORPUS-BUDGET_20261202.md)记录策展集 361 万条、14.48 GB 文本 UTF-8 字节，其中工具转录约占 76.6%，须与自然文本预训练料分账；已加入 Ultra-FineWeb 下载/筛选工具，[单分片试导入](reports/ultrafineweb_import_20261202.json)保留 91,336 条，不等于这些新增语料已训练进当前权重。
-- **后续规划**：`N40` 持续活动与清醒–睡眠巩固、`N41` 快慢反射弧、`N42` 新基底热替换后的联合确认，均按路线逐阶段验证，不作为现有能力发布。
+- **`v5` 基线与在线等权修剪验证（`2026-12-04 – 2026-12-08`）**：Colab L4 上的 `v5_r11`（`20,836,059` 总参数 / 阶段一 `10,343,165` 活跃参数，跑至 `step=220,301`）跑通了在线等权单元修剪（`step=215,801` 从 `20,853,192` 精简至 `20,836,059` 而不损验证集），在 1.0B 字节 `v9` 课程语料（[build_v9_curriculum_zh_bin.py](scripts/training/build_v9_curriculum_zh_bin.py)）同口径验证集达到 `val_select=1.4307`（`2.0640 bpb`）。
+- **`v6` 架构、22 条运行时对齐与 `v5 → v6` 退火蒸馏（`2026-12-08 – 2026-12-10`）**：去除 `v5` 的 `8d+5` 总线拼接瓶颈后，`8,078,173` 参数的 `v6_seed_small`（阶段一仅 `2,892,227` 活跃参数，不到 `v5_r11` 活跃参数的 1/3.5）在本地 CPU（`B=32, L=512`，前 3k 步退火蒸馏 + 纯 `v6` 续训）于 `step=50,200` 正式反超 `v5_r11`：`val_select=1.4028`（`2.0238 bpb`）、`val_v9_16x8x512=1.9325 bpb`、六大领域探针全线下降；V6+V5 全套共 `87` 项单测全部通过。
+- **首次真实训练零扰动自然生长里程碑（`2026-12-10`）**：以固定权重分半梯度相干探针替代易受 AdamW 步间振荡影响的滑动 EMA 后，`8.08M` 的 `v6` 种子于 `step=64,000` 自主识别验证集确认平台期（`val_slope=-6.2e-5, t=-0.453, bus_coh=0.254`），在线触发零扰动全局总线扩宽 `bus_dim`（`d_model: 192 → 224`，参数 `8,078,173 → 10,785,277`）并无损迁移 AdamW 动量（迁移前后 `val: 1.3757 → 1.3758` 无抖动）；仅 1,200 步后即于 `step=65,200` 打破旧天花板跌至 `val_select=1.3723`（`1.9798 bpb`, `ctrl=1.3860`）。随后控制器微调为严格“由轻到重”升级链条（`units → rec_rank → serial_stage / expr_layer → bus_dim(step=16) → window / evidence_head`，`pressure_threshold=0.45`），已从 `step=65,200` 无缝恢复长训。
+- **历史有界主线（`N31–N37`）与 `v4 / N38–N39` 谱系沉淀**：前期有界范围确认（`N31–N37`）、[N36 交付接管包](plans/reference/CLOSEOUT-N36_20261126.md)（`5/5`）、[N37 运营状态机](plans/reference/CLOSEOUT-N37_20261126.md)（`6/6`）、`N38` v4 L4 快照（`22,693,675` 参数，`opt_step=3750`）与 `N39` 运行时桥接代码完整保留用于回归对照（[N39–N42 路线](plans/reference/PLAN-N39-N42_NATIVE_CLOSED_LOOP_LIVING_REFLEX_20261202.md)）。
 
-开放词表通用中文对话、真实多模态/真机控制、24 小时现场运行及完整自主发展仍**未确认**；上述主线接续保持 **`check` / `final` 零读取**，工程接口、局部测试和预训练指标不替代能力验收。历史阶段边界见 [CONSOLIDATION_20261126](plans/reference/CONSOLIDATION_20261126.md)。
+开放词表通用中文对话、稳定多步算术/逻辑推理、超越本地训练窗口的超长上下文泛化、真实多模态/真机控制及完整自主发展仍**未确认**；当前小容量阶段模型在局部推理与记忆提示上仍有贪心复读，尚需上云放大训练、多轮生长以及阶段二/三闭环训练验证。历史阶段边界见 [CONSOLIDATION_20261126](plans/reference/CONSOLIDATION_20261126.md)。
 
 ## 进一步了解
 
