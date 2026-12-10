@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Seed 为态极（Taiji）原生纯字节有状态神经群认知模型提供运行时、治理机制与实验平台，探索持续性、记忆、因果推理、行动与长期发展。">
+  <meta name="description" content="Seed 为态极（Taiji）原生事件神经图认知模型提供运行时、治理机制与实验平台。V6 事件图、22 条运行时合同与五轴零扰动自然生长已在真实训练中跑通。">
   <meta name="theme-color" content="#173f32">
   <link rel="canonical" href="https://taij-seed-liulang.traesite.cn/">
   <title>Seed × 态极 — 让智能继续生长</title>
@@ -221,7 +221,7 @@
     .feed-index { color: var(--leaf); }
     .feed-row span:nth-child(2) { color: rgba(255, 253, 247, .78); }
     .feed-row time { color: rgba(255, 253, 247, .38); font-variant-numeric: tabular-nums; }
-    .hero-stats { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 60px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+    .hero-stats { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 60px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
     .stat { padding: 24px 0; display: flex; align-items: baseline; gap: 14px; }
     .stat + .stat { padding-left: 34px; border-left: 1px solid var(--line); }
     .stat strong { font-family: var(--display); font-size: 33px; font-weight: 600; }
@@ -243,7 +243,7 @@
       line-height: 1.5;
       letter-spacing: -.035em;
     }
-    .manifesto h2 em { color: var(--orange); font-style: normal; }
+    .manifesto h2 em { color: var(--orange); font-style: normal; white-space: nowrap; }
     .manifesto-copy { display: grid; grid-template-columns: 1fr 1fr; gap: 36px; margin-top: 50px; padding-top: 28px; border-top: 1px solid var(--line); }
     .manifesto-copy p { margin: 0; color: var(--ink-soft); font-size: 14px; line-height: 2; }
 
@@ -466,7 +466,8 @@
       </button>
       <div class="nav-links" id="nav-links">
         <a href="#how-it-works">原生内核</a>
-        <a href="#architecture">认知架构</a>
+        <a href="#progress">研究进展</a>
+        <a href="#contracts">22 条合同</a>
         <a href="#source-map">源码地图</a>
         <a class="nav-cta" href="https://github.com/liulang5945-netizen/Seed" target="_blank" rel="noreferrer">GitHub 仓库 <span aria-hidden="true">↗</span></a>
       </div>
@@ -479,16 +480,16 @@
         <div class="hero-copy">
           <p class="eyebrow">SEED × 态极 TAIJI · 原生认知研究</p>
           <h1>不只是回应。<br><em>让智能继续生长。</em></h1>
-          <p class="hero-intro">从纯 UTF-8 原始字节到持续演化的有状态神经群。<strong>Seed</strong> 承载<strong>态极（Taiji）</strong>原生认知底座，将零 Transformer 神经动力学、KKT 在线快记忆、SVD 中性出生与受治理行动闭环带入同一个生命循环。</p>
+          <p class="hero-intro">从纯 UTF-8 原始字节，到会自己长出结构的事件图。<strong>Seed</strong> 承载<strong>态极（Taiji）</strong>原生认知底座：共享加法事件总线、可按来源撤销的证据记忆、五个各有合同的显式算子，以及已在真实训练中跑通的五轴零扰动自然生长。</p>
           <div class="hero-actions">
             <a class="button button-primary" href="https://github.com/liulang5945-netizen/Seed" target="_blank" rel="noreferrer">查看 GitHub 仓库 <span class="arrow" aria-hidden="true">↗</span></a>
-            <a class="button button-ghost" href="#how-it-works">探索原生底座 <span aria-hidden="true">→</span></a>
+            <a class="button button-ghost" href="#positioning">这个项目在做什么 <span aria-hidden="true">→</span></a>
           </div>
-          <div class="hero-note"><span class="status-dot"></span>Apache License 2.0 · 有界主线 N31–N37 已收口 / N38 纯字节底座预训练进行中</div>
+          <div class="hero-note"><span class="status-dot"></span>Apache License 2.0 · 主线 <code>taiji-native-event-graph-v6</code> · 2026-12-10 首次真实训练零扰动生长达成</div>
         </div>
 
-        <div class="living-system" aria-label="纯字节感知、异质神经群、KKT快记忆与受治理生长循环示意图">
-          <div class="system-top"><span>TAIJI NATIVE V2 / 01</span><span>0 CHECK · 0 FINAL</span></div>
+        <div class="living-system" aria-label="纯字节感知、共享加法事件总线、可撤销证据记忆与五轴零扰动生长循环示意图">
+          <div class="system-top"><span>TAIJI EVENT GRAPH V6 / 01</span><span>22 RULES · 5 AXES</span></div>
           <div class="orbit-stage">
             <div class="orbit orbit-one"></div>
             <div class="orbit orbit-two"></div>
@@ -498,113 +499,226 @@
             <span class="pulse-line pulse-three"></span>
             <span class="pulse-line pulse-four"></span>
             <div class="seed-core"><img src="seed-mark-color.svg" alt="Seed 种子树标识" width="64" height="64"></div>
-            <span class="node node-a">纯字节</span>
-            <span class="node node-b">快记忆</span>
-            <span class="node node-c">神经群</span>
-            <span class="node node-d">受治理生长</span>
+            <span class="node node-a">字节器官</span>
+            <span class="node node-b">事件总线</span>
+            <span class="node node-c">证据记忆</span>
+            <span class="node node-d">五轴生长</span>
           </div>
           <div class="system-feed" aria-hidden="true">
-            <div class="feed-row"><span class="feed-index">01</span><span>纯 UTF-8 字节编码 · 3 层因果卷积与宏词表挂接</span><time>BYTE</time></div>
-            <div class="feed-row"><span class="feed-index">02</span><span>4 组异质神经群 · 有状态单元与 FP1 KKT 在线写入</span><time>STATE</time></div>
-            <div class="feed-row"><span class="feed-index">03</span><span>SVD 中性出生 · 影子沙盒与 9 态行动台账验证提交</span><time>GROW</time></div>
+            <div class="feed-row"><span class="feed-index">01</span><span>259 个原始 UTF-8 字节 · 4 字节 patch 聚合成事件</span><time>BYTE</time></div>
+            <div class="feed-row"><span class="feed-index">02</span><span>四时间尺度事件群 τ ∈ {0.1, 1, 10, 100} · 低秩递归</span><time>STATE</time></div>
+            <div class="feed-row"><span class="feed-index">03</span><span>岭回归证据记忆 · 按来源记账 · 作用域隔离 · 精确撤销</span><time>MEMORY</time></div>
+            <div class="feed-row"><span class="feed-index">04</span><span>五轴零扰动生长 · 等权修剪 · 动量无损迁移</span><time>GROW</time></div>
           </div>
         </div>
 
         <div class="hero-stats">
           <div class="stat"><strong>259</strong><span>纯 UTF-8 字节基元（零 BPE · 零 Transformer）</span></div>
-          <div class="stat"><strong>04</strong><span>异质时间尺度持久神经群（τ ∈ {1,4,16,64}）</span></div>
-          <div class="stat"><strong>08</strong><span>运营状态机与影子升级闭环（N31–N37 收口）</span></div>
+          <div class="stat"><strong>04</strong><span>时间尺度事件群（τ ∈ {0.1, 1, 10, 100}）</span></div>
+          <div class="stat"><strong>22</strong><span>条运行时合同（§41.16 全对齐 · V6SubjectSession）</span></div>
+          <div class="stat"><strong>05</strong><span>零扰动生长轴（单元 / 秩 / 总线 / 深度 / 窗口与记忆头）</span></div>
         </div>
       </div>
     </section>
 
     <div class="word-stream" aria-hidden="true">
       <div class="stream-track">
-        <span>RAW BYTES</span><i></i><span>STATEFUL GROUPS</span><i></i><span>FP1 KKT MEMORY</span><i></i><span>SVD NEUTRAL BIRTH</span><i></i><span>9-STATE LEDGER</span><i></i><span>TAIJI NATIVE</span><i></i>
-        <span>RAW BYTES</span><i></i><span>STATEFUL GROUPS</span><i></i><span>FP1 KKT MEMORY</span><i></i><span>SVD NEUTRAL BIRTH</span><i></i><span>9-STATE LEDGER</span><i></i><span>TAIJI NATIVE</span><i></i>
+        <span>RAW UTF-8 BYTES</span><i></i><span>ADDITIVE EVENT BUS</span><i></i><span>REVOCABLE EVIDENCE MEMORY</span><i></i><span>5-AXIS NEUTRAL GROWTH</span><i></i><span>22-RULE RUNTIME PARITY</span><i></i><span>TAIJI EVENT GRAPH V6</span><i></i>
+        <span>RAW UTF-8 BYTES</span><i></i><span>ADDITIVE EVENT BUS</span><i></i><span>REVOCABLE EVIDENCE MEMORY</span><i></i><span>5-AXIS NEUTRAL GROWTH</span><i></i><span>22-RULE RUNTIME PARITY</span><i></i><span>TAIJI EVENT GRAPH V6</span><i></i>
       </div>
     </div>
+
+    <section class="positioning shell reveal" id="positioning">
+      <div class="positioning-heading">
+        <div>
+          <p class="eyebrow">01 · WHAT THIS PROJECT IS</p>
+          <h2>一个模型、一套运行时，<br>和一条可核验的研究线。</h2>
+        </div>
+        <p>态极（Taiji）是被研发的原生认知模型；Seed 是承载它的运行时、实验平台与产品入口；Taiji Harness 是 Web 与桌面客户端。三者职责不重叠：模型负责认知，运行时负责持久与治理，界面负责交互。</p>
+      </div>
+
+      <div class="layers">
+        <article class="layer">
+          <span>01 / COGNITION</span>
+          <h3>态极 Taiji</h3>
+          <p>原生认知机制本体：字节器官、事件图、可撤销证据记忆、世界预测与有界想象、学习式活动选择，以及结构自身的生长与修剪。</p>
+          <ul><li>事件神经图 v6（当前主线）</li><li>五轴零扰动生长控制器</li><li>22 条运行时合同</li></ul>
+        </article>
+        <article class="layer">
+          <span>02 / RUNTIME</span>
+          <h3>Seed</h3>
+          <p>让认知机制能被持续运行、测量与恢复：进程与设备、数据集与课程语料、实验与 checkpoint 谱系、API 与环境适配。</p>
+          <ul><li>持久化、谱系与崩溃恢复</li><li>训练 / 蒸馏 / 评测脚本</li><li>后端接口与安全门</li></ul>
+        </article>
+        <article class="layer">
+          <span>03 / INTERACTION</span>
+          <h3>Taiji Harness</h3>
+          <p>把研究能力接到真实使用场景：Web 与桌面客户端、交互界面与工作区、产品打包与分发。</p>
+          <ul><li>独立 TypeScript 工作区</li><li>Web 与桌面双端</li><li>打包与更新链路</li></ul>
+        </article>
+      </div>
+
+      <div class="questions">
+        <article class="question"><span>Q1</span><h4>状态能否跨交互延续？</h4><p>不是把历史重新塞回上下文，而是让主体内部状态在事件之间真实地延续、衰减与修订。</p></article>
+        <article class="question"><span>Q2</span><h4>后果能否真正回到学习？</h4><p>只有外部真实回执才计入信用；自生成、虚构与未授权的反馈被路由隔离，不污染参数。</p></article>
+        <article class="question"><span>Q3</span><h4>结构能否在保留旧能力的前提下生长？</h4><p>新生结构必须零扰动接入：出生瞬间输出逐位不变，同时首步即有可用梯度。</p></article>
+      </div>
+
+      <div class="bets">
+        <h3>三条设计取向</h3>
+        <div class="bet-grid">
+          <div class="bet"><strong>事件驱动，而不是固定窗口</strong><p>外部时间流与模型内部计算解耦：一次观察形成一次事件，世界不会因为模型多想了几个微步就“过去”得更快。</p></div>
+          <div class="bet"><strong>记忆按来源记账，而不是混写</strong><p>每条记录以可减除的贡献进入统计，因此撤销、覆盖与删除是精确运算，而不是“再训练一遍”。</p></div>
+          <div class="bet"><strong>拓扑可生长，而不是一次定型</strong><p>单元、递归秩、总线宽度、深度与记忆容量都留了中性扩展接口，结构变化被当作一等公民纳入训练与恢复。</p></div>
+        </div>
+        <p class="bet-note">这三条是研究取向，不是已证明的优势：它们换来了可撤销性与可生长性，也带来了存储、求解与工程复杂度上的真实代价。</p>
+      </div>
+    </section>
 
     <section class="kernel shell" id="how-it-works">
       <div class="kernel-heading reveal">
         <div>
-          <p class="eyebrow">01 · THE NATIVE COGNITIVE BACKBONE</p>
-          <h2>一次 <code>native forward()</code>，<br>实际发生什么？</h2>
+          <p class="eyebrow">02 · THE NATIVE COGNITIVE BACKBONE</p>
+          <h2>一次事件，<br>在 <code>TaijiEventGraphV6</code> 里实际发生什么？</h2>
         </div>
         <div class="kernel-intro">
-          <span class="implementation-badge">IMPLEMENTED · TAIJI NATIVE V2 + TSK-V8</span>
-          <p>下面不是概念草图，而是仓库中真实可跑的<strong>态极原生字节-神经群底座</strong>（<code>taiji-native-byte-group-v2</code>）与统一运行时 <code>TaijiNativeRuntime</code>（保留早期 <code>TSK-v8</code> 局部稀疏内核兼容）。</p>
-          <a class="repo-inline" href="https://github.com/liulang5945-netizen/Seed/blob/main/taiji/native_cognitive_backbone.py" target="_blank" rel="noreferrer">阅读原生底座源码 <span>↗</span></a>
+          <span class="implementation-badge">IMPLEMENTED · TAIJI EVENT GRAPH V6</span>
+          <p>下面不是概念草图，而是仓库中真实可跑的 <strong>V6 原生事件神经图</strong>（<code>taiji/event_graph_v6.py</code>）、五轴生长控制器（<code>taiji/v6_growth_controller.py</code>）与 22 条合同运行时 <code>V6SubjectSession</code>。</p>
+          <a class="repo-inline" href="https://github.com/liulang5945-netizen/Seed/blob/main/taiji/event_graph_v6.py" target="_blank" rel="noreferrer">阅读 V6 事件图源码 <span>↗</span></a>
         </div>
       </div>
 
       <div class="kernel-workbench reveal">
-        <div class="kernel-steps" role="tablist" aria-label="态极原生核心执行流程">
-          <button class="kernel-step" id="kernel-step-0" type="button" role="tab" aria-selected="true" aria-controls="kernel-detail"><span class="kernel-step-number">01</span><span><strong>纯字节与宏词表</strong><small>BytePatchEncoder</small></span></button>
-          <button class="kernel-step" id="kernel-step-1" type="button" role="tab" aria-selected="false" aria-controls="kernel-detail" tabindex="-1"><span class="kernel-step-number">02</span><span><strong>异质持久神经群</strong><small>StatefulNeuralGroup</small></span></button>
-          <button class="kernel-step" id="kernel-step-2" type="button" role="tab" aria-selected="false" aria-controls="kernel-detail" tabindex="-1"><span class="kernel-step-number">03</span><span><strong>FP1 KKT 快记忆</strong><small>u2_operators.fp1</small></span></button>
-          <button class="kernel-step" id="kernel-step-3" type="button" role="tab" aria-selected="false" aria-controls="kernel-detail" tabindex="-1"><span class="kernel-step-number">04</span><span><strong>SVD 中性出生与回收</strong><small>5-stage lifecycle</small></span></button>
-          <button class="kernel-step" id="kernel-step-4" type="button" role="tab" aria-selected="false" aria-controls="kernel-detail" tabindex="-1"><span class="kernel-step-number">05</span><span><strong>U2 复制头与 UTF-8</strong><small>NativeExperienceCopyHead</small></span></button>
-          <button class="kernel-step" id="kernel-step-5" type="button" role="tab" aria-selected="false" aria-controls="kernel-detail" tabindex="-1"><span class="kernel-step-number">06</span><span><strong>受治理运行时闭环</strong><small>TaijiNativeRuntime</small></span></button>
+        <div class="kernel-steps" role="tablist" aria-label="态极 V6 事件图核心执行流程">
+          <button class="kernel-step" id="kernel-step-0" type="button" role="tab" aria-selected="true" aria-controls="kernel-detail"><span class="kernel-step-number">01</span><span><strong>字节器官与加法总线</strong><small>V6ByteTextOrgan</small></span></button>
+          <button class="kernel-step" id="kernel-step-1" type="button" role="tab" aria-selected="false" aria-controls="kernel-detail" tabindex="-1"><span class="kernel-step-number">02</span><span><strong>四时间尺度事件群</strong><small>V6EventGroup</small></span></button>
+          <button class="kernel-step" id="kernel-step-2" type="button" role="tab" aria-selected="false" aria-controls="kernel-detail" tabindex="-1"><span class="kernel-step-number">03</span><span><strong>五个显式算子</strong><small>op_flow / op_event_jump / …</small></span></button>
+          <button class="kernel-step" id="kernel-step-3" type="button" role="tab" aria-selected="false" aria-controls="kernel-detail" tabindex="-1"><span class="kernel-step-number">04</span><span><strong>可撤销证据记忆</strong><small>op_evidence_edit</small></span></button>
+          <button class="kernel-step" id="kernel-step-4" type="button" role="tab" aria-selected="false" aria-controls="kernel-detail" tabindex="-1"><span class="kernel-step-number">05</span><span><strong>五轴生长与等权修剪</strong><small>grow_*_neutral_ / prune_*</small></span></button>
+          <button class="kernel-step" id="kernel-step-5" type="button" role="tab" aria-selected="false" aria-controls="kernel-detail" tabindex="-1"><span class="kernel-step-number">06</span><span><strong>22 条合同运行时</strong><small>V6SubjectSession</small></span></button>
         </div>
         <article class="kernel-detail" id="kernel-detail" role="tabpanel" aria-labelledby="kernel-step-0" aria-live="polite">
-          <div class="kernel-detail-top"><code class="kernel-method" id="kernel-method">BytePatchEncoder.forward(byte_ids)</code><a class="kernel-source" id="kernel-source" href="https://github.com/liulang5945-netizen/Seed/blob/main/taiji/native_cognitive_backbone.py" target="_blank" rel="noreferrer">在 GitHub 查看 ↗</a></div>
-          <span class="kernel-stage" id="kernel-stage">STEP 01 / PURE UTF-8 BYTE & MACRO VOCAB</span>
-          <h3 id="kernel-title">纯 UTF-8 字节基元，以及可中性生长的宏词表</h3>
-          <p class="kernel-description" id="kernel-description">全面移除 BPE 与固定词表限制：0–255 直入原始 UTF-8 字节，256–258 为流边界与填充符；3 层严格因果卷积（dilation=1,2,4）构成本地字节特征，并支持通过 DynamicByteVocab 无损中性挂接新宏词元。</p>
-          <pre class="kernel-code"><code id="kernel-code"># BYTE_VOCAB = 259 (0..255 raw bytes, EOS/BOS/PAD)
-# 3-layer causal Conv1d (k=3, d=1/2/4) -> 8-byte patch
-a_byte, e_patch = self.encoder(byte_ids)
-# Lossless dynamic macro birth (0.0 perturbation):
-model.grow_macro_symbol_neutral_(b'\xe5\x8e\x9f\xe7\x94\x9f')</code></pre>
-          <ul class="kernel-facts" id="kernel-facts"><li>259 纯字节基元</li><li>0% OOV</li><li>零扰动宏词元扩展</li></ul>
+          <div class="kernel-detail-top"><code class="kernel-method" id="kernel-method">V6ByteTextOrgan.encode_patches(byte_ids, patch_size=4)</code><a class="kernel-source" id="kernel-source" href="https://github.com/liulang5945-netizen/Seed/blob/main/taiji/event_graph_v6.py" target="_blank" rel="noreferrer">在 GitHub 查看 ↗</a></div>
+          <span class="kernel-stage" id="kernel-stage">STEP 01 / RAW UTF-8 BYTE ORGAN &amp; ADDITIVE BUS</span>
+          <h3 id="kernel-title">259 个字节基元，直接接到一条共享的加法事件总线</h3>
+          <p class="kernel-description" id="kernel-description">文本不经过 BPE，也不经过 Transformer：0–255 原始 UTF-8 字节先嵌入、经因果卷积，再按 4 字节 patch 聚合成事件向量 u_n，投递到所有器官共享的 d_model 加法总线。总线上的每个端口都是可加项，因此扩宽总线时只需追加零通道。</p>
+          <pre class="kernel-code"><code id="kernel-code"># 259 base symbols: 0..255 raw UTF-8 bytes + EOS/BOS/PAD
+u_patches = model.text_organ.encode_patches(byte_ids, patch_size=4)
+# 每个 patch 成为一次事件输入 u_n，投递到共享 d_model 加法总线
+state = model.op_event_jump(state, u_n=u_patches[-1], goal_n=goal,
+                            action_n=action, time_emb=t_emb,
+                            source_emb=src_emb, drives=drives)</code></pre>
+          <ul class="kernel-facts" id="kernel-facts"><li>259 纯字节基元</li><li>4 字节 patch → 事件</li><li>总线端口全部可加</li></ul>
         </article>
       </div>
 
-      <div class="equation-heading reveal"><h3>原生核心数学不变量</h3><p>这些不是套在黑盒网络外层的工程补丁，而是换成固定 Transformer 就立刻失效的态极原生算子约束。</p></div>
+      <div class="equation-heading reveal"><h3>让“可生长”与“可撤销”成立的数学不变量</h3><p>这三组约束不是包装，而是生长与撤销能够在线发生的前提：任何一条被破坏，结构变化就只能靠重训来吸收。</p></div>
       <div class="equation-grid reveal">
-        <article class="equation-card"><span>01 / STATEFUL UNIT TICK</span><code>zₜ₊₁ = (c·zₜ + (1−c)·tanh(r·x + W_rec·zₜ − b·aₜ)) ⊙ alive</code><h4>有状态神经群动力学</h4><p>单元保留持续膜电位 z、自适应阈值 a、循环连接 W_rec 与五态生命周期，在群级时间尺度 τ ∈ {1,4,16,64} 下同步推进。</p></article>
-        <article class="equation-card"><span>02 / FP1 KKT FAST MEMORY</span><code>min_F ½‖F − F_prev‖²_F + ½Σ gᵢ‖Fᵀkᵢ − vᵢ‖²   s.t. ‖F‖_F ≤ R</code><h4>精确 KKT 约束在线快记忆</h4><p>以对偶球投影 KKT 求解器与精确 VJP 更新快记忆矩阵 F；权限关闭时逐位冻结，并显式支持 no-F 强对照开关。</p></article>
-        <article class="equation-card"><span>03 / NEUTRAL SVD BIRTH</span><code>r_new = 0,   p_new = c · Uₖ   ⇒   Δy_birth = 0,  ∇r_new ≠ 0</code><h4>零输入 / SVD 输出中性出生</h4><p>新生单元输入端归零保证生长瞬间输出完全无微扰，同时沿误差-输入信用矩阵左奇异方向初始化出边，首步即获稳定启动梯度。</p></article>
+        <article class="equation-card"><span>01 / EXPANSION-INVARIANT NORM</span><code>rms = √( Σᵢ xᵢ² / d_ref + floor² )
+⇒ norm([x, 0]) = [norm(x), 0]</code><h4>扩宽总线不改变已有输出</h4><p>归一化分母锚定在固定参考维度 d_ref 上，因此给总线追加零通道时分母不变：生长瞬间的输出与生长前逐位相同。</p></article>
+        <article class="equation-card"><span>02 / RIDGE EVIDENCE MEMORY</span><code>F = (λI + A)⁻¹B
+F = (αλI + αA)⁻¹(αB)  ⇒  解严格不变</code><h4>按来源记账的记忆</h4><p>每条记录以可减除的贡献进入充分统计 (A, B)；缩放统计量时必须按方程同步缩放 λ 才能保证解不变。撤销、覆盖与删除因此是精确运算。</p></article>
+        <article class="equation-card"><span>03 / NEUTRAL BIRTH &amp; CREDIT</span><code>Δy_birth = 0  （新出边置零）
+δ_g = ∂L / ∂(W_proj x_g + P_g z_g⁺)</code><h4>零扰动出生，非零启动梯度</h4><p>新生单元、残差群与证据记忆头的出边置零，保证出生瞬间输出零微扰；信用方向 δ_g 的左奇异向量给出首步即可用的梯度，避免新结构“生而不长”。</p></article>
       </div>
 
       <div class="call-chain reveal">
-        <div class="call-chain-intro"><h3>从原始字节到动作台账，<br>每一层都可核验。</h3><p><strong>Taiji</strong> 持有原生动力学、KKT 快记忆、中性生长与动作评价；<strong>Seed</strong> 托管持久化、安全门与实验基准，二者通过零反向依赖的 CR-1 边界严格解耦。</p><a class="repo-inline" href="https://github.com/liulang5945-netizen/Seed/blob/main/taiji/native_runtime.py" target="_blank" rel="noreferrer">查看 TaijiNativeRuntime <span>↗</span></a></div>
+        <div class="call-chain-intro"><h3>从原始字节到动作提案，<br>每一层都可核验。</h3><p><strong>Taiji</strong> 持有事件图、证据记忆、生长与动作评价；<strong>Seed</strong> 托管持久化、安全门与实验基准，二者通过零反向依赖的架构边界严格解耦（由 AST 级契约测试强制）。</p><a class="repo-inline" href="https://github.com/liulang5945-netizen/Seed/blob/main/taiji/event_v6_runtime.py" target="_blank" rel="noreferrer">查看 V6SubjectSession <span>↗</span></a></div>
         <div class="call-routes">
-          <div class="call-route"><span>原生推理</span><div><code>TaijiNativeRuntime.observe_and_respond → BytePatchEncoder → StatefulNeuralGroup (bmm) → utf8_mask</code><p>跨窗传递持久化主体内态 (H, z, a, F)；携带外部记录时启用 U2 §7 位置敏感复制头并支持单条撤销。</p></div></div>
-          <div class="call-route"><span>影子生长</span><div><code>NativeGrowthController → mark_all_mature_ → grow_stateful_units_svd_neutral_ → OutcomeRouter</code><p>先冻结成熟老单元再在隔离沙盒出生新单元，经保持率与净增益双门验证后原子提交并迁移 AdamW 动量。</p></div></div>
-          <div class="call-route"><span>外部台账</span><div><code>ActionLifecycleLedger (9 states) → ConditionalValueHead → OutcomeRouter (5 planes)</code><p>隔离内部想象、自生成信号与外部真实收据；支持 4 边界断电恢复，禁止对已发生世界事实做伪回滚。</p></div></div>
+          <div class="call-route"><span>一次事件</span><div><code>V6SubjectSession.admit_and_step_event → op_event_jump → op_flow → op_work_step → op_evidence_edit → op_option_step</code><p>按 §41.12 的七步顺序执行：准入与时钟、先预测、消费与修订、共同读取、选择与执行、结算与学习、提交与等待；事件内流式缓存跨批保存，事件完成只提交一次。</p></div></div>
+          <div class="call-route"><span>一次生长</span><div><code>V6MultiAxisGrowthController → _probe_fixed_weight_coherence_v6 → grow_bus_dim_neutral_ → align_state_after_bus_growth</code><p>先用固定权重分半梯度相干探针过滤步间噪声，再按由轻到重的轴序在线生长；生长后主体状态与策略链版本同步对齐，AdamW 动量无损迁移。</p></div></div>
+          <div class="call-route"><span>一次撤销</span><div><code>op_evidence_edit(action="revoke") → 减去来源贡献 → 派生结论连带失效 → enc_rev 递增</code><p>撤销、覆盖与删除走三条不同路径；已撤销来源不会被重新写入，依赖它的派生结论一并失效，超出精确撤销窗口时显式降级为“不再保证精确”。</p></div></div>
         </div>
       </div>
 
       <div class="source-map reveal" id="source-map">
-        <div class="source-map-head"><h3>GitHub 源码地图</h3><p>以下链接全部直指仓库核心源码。既有当前主线 `taiji-native-byte-group-v2` 与统一运行时，也完整保留 `N36/N37` 运营控制与 `TSK-v8` 兼容层。</p></div>
+        <div class="source-map-head"><h3>GitHub 源码地图</h3><p>以下链接全部直指仓库核心源码：当前主线 `taiji-native-event-graph-v6`、它的运行时与生长控制器、训练与评测脚本，以及算法主稿原文。</p></div>
         <div class="source-links">
-          <a class="source-link" href="https://github.com/liulang5945-netizen/Seed/blob/main/taiji/native_cognitive_backbone.py" target="_blank" rel="noreferrer"><div><code>taiji/native_cognitive_backbone.py</code><p>态极原生纯字节有状态神经群底座（bmm 加速、SVD 中性出生、5 态生命周期、AdamW 动量迁移、U2 复制头）。</p></div><span>↗</span></a>
-          <a class="source-link" href="https://github.com/liulang5945-netizen/Seed/blob/main/taiji/u2_operators.py" target="_blank" rel="noreferrer"><div><code>taiji/u2_operators.py</code><p>精确 KKT 球约束二次快记忆（fp1）、U2 对数域游标复制算子（emission/accept/revoke）与 UTF-8 合法掩码。</p></div><span>↗</span></a>
-          <a class="source-link" href="https://github.com/liulang5945-netizen/Seed/blob/main/taiji/native_runtime.py" target="_blank" rel="noreferrer"><div><code>taiji/native_runtime.py</code><p>统一原生认知运行时：串联字节底座、影子生长控制器、熵边界分块、条件价值头、9 态台账与 5 平面分流。</p></div><span>↗</span></a>
-          <a class="source-link" href="https://github.com/liulang5945-netizen/Seed/blob/main/taiji/dynamic_byte_chunker.py" target="_blank" rel="noreferrer"><div><code>taiji/dynamic_byte_chunker.py</code><p>259 基础字节 + 无损动态宏词元扩展与因果熵边界分块器（算力分配信号）。</p></div><span>↗</span></a>
-          <a class="source-link" href="https://github.com/liulang5945-netizen/Seed/blob/main/taiji/action_lifecycle.py" target="_blank" rel="noreferrer"><div><code>taiji/action_lifecycle.py</code><p>9 态外部动作防重入台账与 4 边界崩溃恢复；严格区分内部模型回滚与不可逆外部世界事实。</p></div><span>↗</span></a>
-          <a class="source-link" href="https://github.com/liulang5945-netizen/Seed/blob/main/taiji/development_learning.py" target="_blank" rel="noreferrer"><div><code>taiji/development_learning.py</code><p>5 平面信用路由（OutcomeRouter）：阻断虚构/未授权/自生成/重复事件污染参数信用。</p></div><span>↗</span></a>
-          <a class="source-link" href="https://github.com/liulang5945-netizen/Seed/blob/main/taiji/operational_state_machine.py" target="_blank" rel="noreferrer"><div><code>taiji/operational_state_machine.py</code><p>§15 八态运营状态机（N37）、三层变更分流、6 步日常影子升级与退休归档验证。</p></div><span>↗</span></a>
-          <a class="source-link" href="https://github.com/liulang5945-netizen/Seed/blob/main/TAIJI_CODE_WIKI.md" target="_blank" rel="noreferrer"><div><code>TAIJI_CODE_WIKI.md</code><p>仓库架构地图、检查点内容、TSK-v8 底层接口与测试入口指南。</p></div><span>↗</span></a>
+          <a class="source-link" href="https://github.com/liulang5945-netizen/Seed/blob/main/taiji/event_graph_v6.py" target="_blank" rel="noreferrer"><div><code>taiji/event_graph_v6.py</code><p>V6 原生事件神经图：共享加法总线、四时间尺度事件群、五个显式算子、五轴零扰动生长与等权修剪。</p></div><span>↗</span></a>
+          <a class="source-link" href="https://github.com/liulang5945-netizen/Seed/blob/main/taiji/event_v6_runtime.py" target="_blank" rel="noreferrer"><div><code>taiji/event_v6_runtime.py</code><p>V6SubjectSession：22 条 §41.16 合同的有状态会话，含生长后的状态对齐与策略链版本冻结。</p></div><span>↗</span></a>
+          <a class="source-link" href="https://github.com/liulang5945-netizen/Seed/blob/main/taiji/v6_growth_controller.py" target="_blank" rel="noreferrer"><div><code>taiji/v6_growth_controller.py</code><p>五轴生长控制器：相干探针、由轻到重升级链、无效生长熔断与分布漂移解锁。</p></div><span>↗</span></a>
+          <a class="source-link" href="https://github.com/liulang5945-netizen/Seed/blob/main/taiji/event_graph_v5.py" target="_blank" rel="noreferrer"><div><code>taiji/event_graph_v5.py</code><p>前代事件图 v5：8d+5 拼接总线与 22 条合同的首个实线实现，现作对照与蒸馏教师。</p></div><span>↗</span></a>
+          <a class="source-link" href="https://github.com/liulang5945-netizen/Seed/blob/main/scripts/training/distill_v5_to_v6_stage1.py" target="_blank" rel="noreferrer"><div><code>scripts/training/distill_v5_to_v6_stage1.py</code><p>v5 → v6 退火蒸馏与长训主循环：评测、生长触发、原子存档与指标流水。</p></div><span>↗</span></a>
+          <a class="source-link" href="https://github.com/liulang5945-netizen/Seed/blob/main/scripts/training/eval_v6_capability_suite.py" target="_blank" rel="noreferrer"><div><code>scripts/training/eval_v6_capability_suite.py</code><p>四支柱能力评测：语言 bpb、上下文复制、领域探针与子系统读数。</p></div><span>↗</span></a>
+          <a class="source-link" href="https://github.com/liulang5945-netizen/Seed/blob/main/plans/reference/TAIJI_CORE_ALGORITHM_V1_DRAFT_20261031.md" target="_blank" rel="noreferrer"><div><code>plans/reference/TAIJI_CORE_ALGORITHM_V1_DRAFT_20261031.md</code><p>算法主稿：§41 原生事件神经图与 §41.16 的 22 项计算图与执行规则原文。</p></div><span>↗</span></a>
+          <a class="source-link" href="https://github.com/liulang5945-netizen/Seed/blob/main/taiji/native_cognitive_backbone.py" target="_blank" rel="noreferrer"><div><code>taiji/native_cognitive_backbone.py</code><p>前代 v4 纯字节有状态神经群底座，保留为兼容与回归路径。</p></div><span>↗</span></a>
         </div>
       </div>
 
       <div class="current-target reveal">
-        <div class="is-current"><span>当前已落位 / IMPLEMENTED</span><h4>态极原生 V2 底座 + N31–N37 有界闭环 + TSK-v8</h4><p>有界主线（N31–N37，0 check / 0 final）已在封闭词表与多模块范围收口；纯字节态极原生底座、9 态台账、5 平面学习路由与统一 TaijiNativeRuntime 已合龙并进入 N38 开放中文长程预训练。</p></div>
-        <div><span>未竟目标 / RESEARCH TARGET</span><h4>开放对话泛化与主体内学得自主策略（VX5）</h4><p>开放词表自然中文对话能力、真机传感器/执行器接入、完全由主体内生策略替代工程原型规则以及最终 check / final 分区测试仍处于研发与验证阶段，绝不提前签署。</p></div>
+        <div class="is-current"><span>当前已落位 / IMPLEMENTED</span><h4>V6 事件图 · 22 条运行时合同 · 首次真实零扰动生长</h4><p>V6 事件图、五轴生长控制器与 V6SubjectSession 已合龙；2026-12-10 在本地长训中完成第一次真实在线生长：总线 192 → 224、参数 8.08M → 10.79M、迁移前后验证损失无抖动，随后 1,200 步内突破旧平台期。</p></div>
+        <div><span>未竟目标 / RESEARCH TARGET</span><h4>开放对话泛化、可靠推理与真实闭环</h4><p>开放词表通用中文对话、稳定多步算术与逻辑推理、超越训练窗口的长上下文泛化、真实多模态与真机控制、以及阶段二/三的闭环训练仍处于研发与验证阶段，绝不提前签署。</p></div>
       </div>
+    </section>
+
+    <section class="progress" id="progress">
+      <div class="shell">
+        <div class="progress-heading reveal">
+          <div>
+            <p class="eyebrow">03 · RESEARCH PROGRESS</p>
+            <h2>从 v5 基线，<br>到第一次真实生长。</h2>
+          </div>
+          <p>下面每个数字都来自仓库内的训练与评测记录，而不是能力宣称。验证集按 7:3 切成互不相交的两份：前 70% 用于选优，后 30% 留给生长控制器作对照切片。</p>
+        </div>
+
+        <div class="timeline reveal">
+          <article class="milestone">
+            <div class="milestone-date"><span>2026-12-04 → 12-08</span><strong>v5 基线与在线等权修剪</strong></div>
+            <div class="milestone-body">
+              <p>Colab L4 上的 <code>v5_r11</code> 跑至 step=220,301；step=215,801 完成一次在线等权单元修剪（20,853,192 → 20,836,059 参数）而验证集不受损。</p>
+              <ul><li>总参数 20,836,059 / 阶段一活跃 10,343,165</li><li>1.0B 字节 v9 课程语料</li><li>val_select = 1.4307（2.0640 bpb）</li></ul>
+            </div>
+          </article>
+
+          <article class="milestone">
+            <div class="milestone-date"><span>2026-12-08 → 12-10</span><strong>V6 架构与退火蒸馏</strong></div>
+            <div class="milestone-body">
+              <p>去掉 v5 的 <code>8d+5</code> 总线拼接瓶颈后得到 <code>v6_seed_small</code>；本地 CPU（B=32, L=512）先做 3k 步退火蒸馏再纯 V6 续训，于 step=50,200 正式反超 <code>v5_r11</code>。</p>
+              <ul><li>总参数 8,078,173 / 阶段一活跃 2,892,227（约为 v5_r11 活跃参数的 1/3.58）</li><li>val_select = 1.4028（2.0238 bpb）· val_v9_16x8x512 = 1.9325 bpb</li><li>六大领域探针全线下降 · V6+V5 共 87 项单测通过</li></ul>
+            </div>
+          </article>
+
+          <article class="milestone">
+            <div class="milestone-date"><span>2026-12-10</span><strong>首次真实训练零扰动自然生长</strong></div>
+            <div class="milestone-body">
+              <p>以固定权重分半梯度相干探针替代易受 AdamW 步间振荡影响的滑动 EMA 后，8.08M 的 V6 种子在 step=64,000 自主识别出确认的平台期，并在线触发总线扩宽。</p>
+              <ul><li>平台期判据：val_slope = −6.2e-5，t = −0.453，bus_coh = 0.254</li><li>d_model 192 → 224，参数 8,078,173 → 10,785,277，动量无损迁移（val 1.3757 → 1.3758）</li><li>1,200 步后于 step=65,200 打破旧天花板：val_select = 1.3723（1.9798 bpb），对照切片 ctrl = 1.3860</li></ul>
+            </div>
+          </article>
+
+          <article class="milestone">
+            <div class="milestone-date"><span>进行中</span><strong>长训续跑与控制器收敛</strong></div>
+            <div class="milestone-body">
+              <p>控制器已收敛为严格的“由轻到重”升级链，并从 step=65,200 无缝恢复续训；截至 2026-12-10，本地长训已推进至 step≈69,200，控制器判定验证损失仍在下降，未触发新一轮生长。</p>
+              <ul><li>升级链：units → rec_rank → serial_stage / expr_layer → bus_dim(step=16) → window / evidence_head</li><li>pressure_threshold = 0.45 · 无效生长熔断与分布漂移解锁</li><li>当前读数：val ≈ 1.9698 bpb（step≈69,200）</li></ul>
+            </div>
+          </article>
+        </div>
+
+        <p class="progress-note reveal">口径说明：以上全部为 2026-12-10 的记录。生长收益目前只在语言建模损失上被确认，它证明的是“结构可以在线零扰动地长出来并带来损失下降”，不等于模型能力发生了可外推的跃升。</p>
+      </div>
+    </section>
+
+    <section class="contracts shell" id="contracts">
+      <div class="contracts-heading reveal">
+        <div>
+          <p class="eyebrow">04 · 22 RUNTIME CONTRACTS</p>
+          <h2>22 条合同，<br>让「能跑」可被审计。</h2>
+        </div>
+        <p>§41.16 一次性冻结了 22 项计算图与执行规则，其中 5 项被标为高优红线。它们由 <code>V6SubjectSession</code> 在运行时逐条兑现，并由独立的 live-wiring 审计测试逐条覆盖。</p>
+      </div>
+      <div class="rule-clusters reveal" id="rule-clusters"></div>
+      <noscript><p class="contracts-note">本区块由脚本渲染；完整原文见仓库 <code>plans/reference/TAIJI_CORE_ALGORITHM_V1_DRAFT_20261031.md</code> 的 §41.16。</p></noscript>
     </section>
 
     <section class="manifesto shell reveal" id="vision">
       <div class="manifesto-grid">
-        <div class="section-marker"><span>02</span>研究愿景 / VISION</div>
+        <div class="section-marker"><span>05</span>研究愿景 / VISION</div>
         <div>
           <h2>今天的智能，常常困在此刻。<br>我们想给它一条<em>连续的时间线。</em></h2>
           <div class="manifesto-copy">
-            <p>真正的学习不只发生在训练结束之前。它也应该发生在每一次观察、每一个选择、每一个结果之后，让新的经验成为下一步决策的一部分。</p>
-            <p>态极探索如何让内部状态跨越交互延续，如何从行动后果中学习，并在保留已有能力的同时获得新技能。这不是一次无依据的能力承诺，而是一条正在被实现与验证的研究路线。</p>
+            <p>真正的学习不只发生在训练结束之前。它也应该发生在每一次观察、每一个选择、每一个结果之后——这要求模型把时间当作外部给定的量，把“记住”与“撤销”都当作可执行的运算，而不是把历史重新塞进上下文窗口。</p>
+            <p>态极探索三件事：内部状态如何跨越交互延续，行动后果如何回到学习，以及结构如何在保留旧能力的前提下生长。这不是一次无依据的能力承诺，而是一条正在被实现、被读数检验、也被明确标注边界的研究路线。</p>
           </div>
         </div>
       </div>
@@ -614,10 +728,10 @@ model.grow_macro_symbol_neutral_(b'\xe5\x8e\x9f\xe7\x94\x9f')</code></pre>
       <div class="shell">
         <div class="architecture-heading reveal">
           <div>
-            <p class="eyebrow">03 · COGNITIVE ARCHITECTURE</p>
+            <p class="eyebrow">06 · COGNITIVE ARCHITECTURE</p>
             <h2>一个闭环，<br>而非一串孤立模块。</h2>
           </div>
-          <p>认知不是单向流水线。观察改变状态，记忆提供上下文，推理形成选择，行动带来新反馈——循环由此继续。点击左侧，查看每个环节。</p>
+          <p>认知不是单向流水线。观察改变状态，记忆提供上下文，推理形成选择，行动带来新反馈——循环由此继续。点击左侧，查看每个环节在 V6 里对应的真实机制。</p>
         </div>
 
         <div class="architecture-workbench reveal">
@@ -629,32 +743,32 @@ model.grow_macro_symbol_neutral_(b'\xe5\x8e\x9f\xe7\x94\x9f')</code></pre>
           </div>
           <div class="architecture-panels">
             <article class="architecture-panel" id="panel-perception" role="tabpanel" aria-labelledby="tab-perception">
-              <span class="panel-kicker">PERCEPTION & STATE</span>
+              <span class="panel-kicker">PERCEPTION &amp; STATE</span>
               <h3>把新的观察，放进正在延续的内部状态。</h3>
-              <p>感知并不只是提取一次性特征。新的输入会与已有状态相遇，修订对当前情境与世界的认识，让下一次理解拥有历史，而非从零开始。</p>
-              <div class="process"><div class="process-step"><small>INPUT</small><strong>环境观察</strong></div><span class="process-arrow">→</span><div class="process-step"><small>ENCODE</small><strong>感知表征</strong></div><span class="process-arrow">→</span><div class="process-step"><small>UPDATE</small><strong>内部状态</strong></div></div>
-              <div class="panel-caption">目标：在多次交互之间延续知识与内部状态。</div>
+              <p>一次观察就是一次事件：字节器官把 4 字节 patch 聚合成 u_n，事件跳变把它接到四个时间尺度的事件群上，工作缓冲滑窗提供可扩展的近期上下文。观察时间与到达时间分开记录，迟到事件按快照确定性回放，超出容差则降级为重新核验。</p>
+              <div class="process"><div class="process-step"><small>INPUT</small><strong>环境观察</strong></div><span class="process-arrow">→</span><div class="process-step"><small>ENCODE</small><strong>字节器官与 patch</strong></div><span class="process-arrow">→</span><div class="process-step"><small>UPDATE</small><strong>事件跳变与衰减</strong></div></div>
+              <div class="panel-caption">机制：op_event_jump · op_flow · 工作缓冲滑窗 · 迟到与跨时钟域调度</div>
             </article>
             <article class="architecture-panel" id="panel-memory" role="tabpanel" aria-labelledby="tab-memory" hidden>
               <span class="panel-kicker">MEMORY SYSTEM</span>
               <h3>记住经历，也提取经历背后的知识。</h3>
-              <p>不同记忆承担不同职责：工作记忆维持当前任务，情景记忆保存经历，语义记忆提炼共同知识，程序记忆积累技能。它们协作，而非堆叠成同一个信息仓库。</p>
-              <div class="process"><div class="process-step"><small>STORE</small><strong>保存经历</strong></div><span class="process-arrow">→</span><div class="process-step"><small>RETRIEVE</small><strong>按线索取回</strong></div><span class="process-arrow">→</span><div class="process-step"><small>CONSOLIDATE</small><strong>巩固与提取</strong></div></div>
-              <div class="panel-caption">目标：让经验在需要时可用，而不只是被存储。</div>
+              <p>记忆不是一个大矩阵：每条记录以可减除的来源贡献进入岭回归充分统计，查询只汇总被授权的作用域桶；可学习的对象槽持续绑定实体与关系，身份熵超阈时显式标记“不确定”；模型自己推导的结论单独存放，依赖被撤销时连带失效。</p>
+              <div class="process"><div class="process-step"><small>STORE</small><strong>按来源写入贡献</strong></div><span class="process-arrow">→</span><div class="process-step"><small>RETRIEVE</small><strong>授权作用域查询</strong></div><span class="process-arrow">→</span><div class="process-step"><small>REVOKE</small><strong>撤销 / 覆盖 / 删除</strong></div></div>
+              <div class="panel-caption">机制：op_evidence_edit · 对象槽绑定 · 派生结论存储 · 内存预算与精确撤销窗口</div>
             </article>
             <article class="architecture-panel" id="panel-reasoning" role="tabpanel" aria-labelledby="tab-reasoning" hidden>
-              <span class="panel-kicker">REASONING & PLANNING</span>
+              <span class="panel-kicker">REASONING &amp; PLANNING</span>
               <h3>按任务、不确定性与资源，选择计算路径。</h3>
-              <p>具有不同表征和学习规则的组件共同处理问题。推理不止给出一个答案，还要结合目标、状态和可用资源形成行动路径，并在新信息出现时修订计划。</p>
-              <div class="process"><div class="process-step"><small>CONTEXT</small><strong>状态与记忆</strong></div><span class="process-arrow">→</span><div class="process-step"><small>PLAN</small><strong>候选路径</strong></div><span class="process-arrow">→</span><div class="process-step"><small>SELECT</small><strong>行动选择</strong></div></div>
-              <div class="panel-caption">目标：专门化协作，让计算投入与任务需要匹配。</div>
+              <p>世界头先给出对当前观察的预测与误差基准，有界想象在预算内向前推演；目标树维护父子目标、重试上限与级联取消，并严格区分“模型认为完成”与“环境确认完成”；策略在合法活动集合里选一个选项，并决定投入多少工作微步。</p>
+              <div class="process"><div class="process-step"><small>CONTEXT</small><strong>状态与记忆</strong></div><span class="process-arrow">→</span><div class="process-step"><small>PREDICT</small><strong>世界预测与有界想象</strong></div><span class="process-arrow">→</span><div class="process-step"><small>SELECT</small><strong>选项与计算预算</strong></div></div>
+              <div class="panel-caption">机制：世界预测头 · 有界想象 · 目标树 · 学习式选项策略</div>
             </article>
             <article class="architecture-panel" id="panel-action" role="tabpanel" aria-labelledby="tab-action" hidden>
-              <span class="panel-kicker">ACTION & LEARNING</span>
+              <span class="panel-kicker">ACTION &amp; LEARNING</span>
               <h3>让行动的后果，真正回到学习之中。</h3>
-              <p>语言、工具和环境交互连接到可观察的结果。反馈不止用于评价一次输出，也用于影响后续状态与决策，使系统在真实后果中积累能力。</p>
-              <div class="process"><div class="process-step"><small>ACT</small><strong>工具与环境</strong></div><span class="process-arrow">→</span><div class="process-step"><small>FEEDBACK</small><strong>观察结果</strong></div><span class="process-arrow">→</span><div class="process-step"><small>LEARN</small><strong>更新后续决策</strong></div></div>
-              <div class="panel-caption">目标：通过学习、重放、巩固与结构适应实现长期发展。</div>
+              <p>动作以类型化提案交付执行器（工具名、参数、单位、对象引用、前置/完成/中止条件）；当合法掩码全为假时禁止对全 −inf 做 softmax，显式退回等待、核验或拒绝。回报严格绑定唯一时间区间，迟到回执只修补原区间；策略链版本一变，旧轨迹即不可用于 on-policy 更新。</p>
+              <div class="process"><div class="process-step"><small>ACT</small><strong>类型化动作提案</strong></div><span class="process-arrow">→</span><div class="process-step"><small>FEEDBACK</small><strong>真实回执与区间归属</strong></div><span class="process-arrow">→</span><div class="process-step"><small>LEARN</small><strong>结算与策略更新</strong></div></div>
+              <div class="panel-caption">机制：类型化动作 · 合法掩码安全出口 · 区间奖励账 · 策略链版本冻结</div>
             </article>
           </div>
         </div>
@@ -664,31 +778,31 @@ model.grow_macro_symbol_neutral_(b'\xe5\x8e\x9f\xe7\x94\x9f')</code></pre>
     <section class="memory shell" id="memory">
       <div class="memory-heading reveal">
         <div>
-          <p class="eyebrow">04 · MEMORY, IN FOUR VOICES</p>
+          <p class="eyebrow">07 · MEMORY, IN FOUR VOICES</p>
           <h2>记忆不是一种能力，<br>而是四种不同的分工。</h2>
         </div>
-        <p>从眼前任务到长期技能，每种记忆都有自己的时间尺度与用途。它们共同支撑一个更连续、更能从经验中受益的系统。</p>
+        <p>从眼前任务到长期技能，每种记忆都有自己的时间尺度与用途。在 V6 里，它们不是四段描述，而是四套各自可审计的机制。</p>
       </div>
       <div class="memory-grid reveal">
         <article class="memory-card">
           <span class="memory-number">01 / NOW</span>
           <div class="memory-glyph"><svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="25"/><circle cx="40" cy="40" r="16"/><circle cx="40" cy="40" r="4" fill="#e97845" stroke="none"/><path d="M40 4v10M40 66v10M4 40h10M66 40h10"/></svg></div>
-          <h3>工作记忆</h3><p>维持当前任务与正在使用的信息，让思考拥有清晰的此刻。</p><span class="memory-en">Working memory</span>
+          <h3>工作记忆</h3><p>由工作缓冲滑窗注意力承载：窗口长度本身是一个可生长的轴，跨事件保留近期上下文。</p><span class="memory-en">Working memory</span>
         </article>
         <article class="memory-card">
           <span class="memory-number">02 / EXPERIENCE</span>
           <div class="memory-glyph"><svg viewBox="0 0 80 80" aria-hidden="true"><path d="M17 56V24l23-10 23 10v32L40 66z"/><path d="M17 24l23 11 23-11M40 35v31"/><circle cx="40" cy="24" r="4" fill="#b7d878" stroke="none"/></svg></div>
-          <h3>情景记忆</h3><p>保存经历过的事件与上下文，使过去可以被重新取回。</p><span class="memory-en">Episodic memory</span>
+          <h3>情景记忆</h3><p>每条经历以“来源贡献”单独记账，因此可以按记录撤销、覆盖或删除，而不是整段历史一起遗忘。</p><span class="memory-en">Episodic memory</span>
         </article>
         <article class="memory-card">
           <span class="memory-number">03 / KNOWLEDGE</span>
           <div class="memory-glyph"><svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="24" cy="25" r="8"/><circle cx="56" cy="25" r="8"/><circle cx="40" cy="56" r="8"/><path d="M30 29l7 19M50 29l-7 19M32 25h16"/><circle cx="40" cy="25" r="3" fill="#e97845" stroke="none"/></svg></div>
-          <h3>语义记忆</h3><p>从多次经历中提取共同知识，形成可迁移的理解。</p><span class="memory-en">Semantic memory</span>
+          <h3>语义记忆</h3><p>岭回归充分统计把多次经历压缩成可查询的关联，可学习的对象槽负责把实体与关系绑定在一起。</p><span class="memory-en">Semantic memory</span>
         </article>
         <article class="memory-card">
           <span class="memory-number">04 / SKILL</span>
           <div class="memory-glyph"><svg viewBox="0 0 80 80" aria-hidden="true"><path d="M18 56c10-1 9-21 20-22s9 18 23 13"/><path d="M18 45c10-1 9-21 20-22s9 18 23 13" opacity=".45"/><path d="M18 67h45"/><circle cx="58" cy="47" r="5" fill="#b7d878" stroke="none"/></svg></div>
-          <h3>程序记忆</h3><p>把反复实践沉淀为技能，让学会的行为能够持续保留。</p><span class="memory-en">Procedural memory</span>
+          <h3>程序记忆</h3><p>策略链版本与生长出来的结构一起构成技能：结构一变版本即递增，旧轨迹不会被拿去更新新策略。</p><span class="memory-en">Procedural memory</span>
         </article>
       </div>
     </section>
@@ -696,19 +810,19 @@ model.grow_macro_symbol_neutral_(b'\xe5\x8e\x9f\xe7\x94\x9f')</code></pre>
     <section class="runtime" id="runtime">
       <div class="shell">
         <div class="runtime-heading reveal">
-          <p class="eyebrow">05 · ONE ECOSYSTEM</p>
+          <p class="eyebrow">08 · ONE ECOSYSTEM</p>
           <h2>认知、承载与交互，<br>各自清晰，共同生长。</h2>
         </div>
         <div class="runtime-grid reveal">
           <article class="runtime-card featured">
             <div class="runtime-card-top"><span>01 / COGNITION</span><span class="runtime-badge">研究内核</span></div>
-            <h3>Taiji</h3><p>负责学习型表征、状态、记忆、目标、推理与行动选择。</p>
-            <ul><li>原生认知机制</li><li>学习与发展原型</li><li>持续状态与反馈闭环</li></ul>
+            <h3>Taiji</h3><p>负责学习型表征、状态、记忆、目标、推理与行动选择，并把结构变化纳入同一套合同。</p>
+            <ul><li>事件神经图 v6 与 22 条合同</li><li>五轴生长与等权修剪</li><li>前代 v4 / v5 保留为回归路径</li></ul>
           </article>
           <article class="runtime-card">
             <div class="runtime-card-top"><span>02 / RUNTIME</span><span class="runtime-badge">工程底座</span></div>
             <h3>Seed</h3><p>为认知机制提供可持续运行、可测量、可恢复的工程承载。</p>
-            <ul><li>进程、设备与数据集</li><li>实验与 checkpoint 管理</li><li>API 与环境适配</li></ul>
+            <ul><li>进程、设备、数据集与课程语料</li><li>实验、checkpoint 谱系与原子存档</li><li>API、环境适配与安全门</li></ul>
           </article>
           <article class="runtime-card">
             <div class="runtime-card-top"><span>03 / INTERACTION</span><span class="runtime-badge">产品界面</span></div>
@@ -716,20 +830,22 @@ model.grow_macro_symbol_neutral_(b'\xe5\x8e\x9f\xe7\x94\x9f')</code></pre>
             <ul><li>Web 与桌面客户端</li><li>交互界面与工作区</li><li>产品打包与分发</li></ul>
           </article>
         </div>
+        <p class="runtime-note reveal">工程纪律同样是研究的一部分：架构边界由 AST 级契约测试强制，静态门禁与原生验证门在每次提交时重跑。2026-12-10 的本机全量审计中，548 个模块导入零失败，9 个原生验证门全部通过。</p>
       </div>
     </section>
 
     <section class="boundary shell" id="boundary">
       <div class="boundary-card reveal">
         <div class="boundary-intro">
-          <p class="eyebrow">06 · HONEST BY DESIGN</p>
+          <p class="eyebrow">09 · HONEST BY DESIGN</p>
           <h2>研究原型，<br>而非完成时。</h2>
           <p>清晰的边界不是退让，而是可靠研究的起点。Seed 将架构目标、当前实现与实验结论分开描述。</p>
         </div>
         <ol class="boundary-list">
-          <li><span>01</span><div><strong>有界闭环已验证，不外推为通用智能</strong><p>N31–N37 仅在封闭词表、两族合成物理与百会话耐久范围内完成 0 check / 0 final 签署；N38 开放中文纯字节预训练仍在进行中。</p></div></li>
-          <li><span>02</span><div><strong>工程原型调度 ≠ 主体内学得自主</strong><p>启发式触发器均显式标注 engineering_prototype；主体内自发学得策略（VX5）需要后续真实表征与结果反馈联合训练验证。</p></div></li>
-          <li><span>03</span><div><strong>严格保持 CR-1 与世界事实不可逆</strong><p>台账禁止假回滚已执行的外部世界动作，结果路由器阻断虚构/自生成反馈，所有能力表述以实际源码与可复现读数为准。</p></div></li>
+          <li><span>01</span><div><strong>被证明的是“能长”，不是“变强”</strong><p>2026-12-10 的在线生长证明结构可以零扰动扩展并让语言建模损失继续下降；它不构成能力跃升的证据，也不代表多轴生长在更大规模上必然有效。</p></div></li>
+          <li><span>02</span><div><strong>当前模型不是通用对话模型</strong><p>小容量阶段模型在推理与记忆提示上仍有贪心复读；开放词表通用中文对话、可靠的多步算术与逻辑推理、超越训练窗口的长上下文泛化均未确认。</p></div></li>
+          <li><span>03</span><div><strong>闭环与自主仍以工程原型为主</strong><p>调度与触发器在实现中显式标注为工程原型；主体内学得的自主策略、真实多模态与真机控制、阶段二/三闭环训练都尚未验收。</p></div></li>
+          <li><span>04</span><div><strong>世界事实不可逆，模型不能假装回滚</strong><p>台账禁止对已执行的外部动作做伪回滚，迟到与超窗事件显式降级为重新核验；所有能力表述以实际源码与可复现读数为准。</p></div></li>
         </ol>
       </div>
     </section>
@@ -737,21 +853,30 @@ model.grow_macro_symbol_neutral_(b'\xe5\x8e\x9f\xe7\x94\x9f')</code></pre>
     <section class="start" id="start">
       <div class="start-grid shell">
         <div class="start-copy reveal">
-          <p class="eyebrow">07 · BEGIN WITH SEED</p>
-          <h2>从原生纯字节开始，<br><em>观察智能如何延续。</em></h2>
-          <p>通过 <code>TaijiNativeRuntime</code> 体验纯 UTF-8 字节响应、SVD 中性生长与跨重启持久恢复（早期 <code>seed.Seed</code> TSK-v8 字节示例见仓库 README）。</p>
+          <p class="eyebrow">10 · BEGIN WITH SEED</p>
+          <h2>从一条事件开始，<br><em>观察智能如何延续。</em></h2>
+          <p>用 <code>V6SubjectSession</code> 把一段 UTF-8 文本作为事件喂进主体，再触发一次零扰动总线生长。逐字节生成走 <code>decode_next_byte_logits</code> 与 <code>op_event_jump</code>，评测脚本即如此。</p>
         </div>
         <div class="code-card reveal">
-          <div class="code-top"><span>native_quick_start.py</span><button class="copy-button" type="button" id="copy-code">复制代码</button></div>
-          <pre id="code-sample"><code><span class="code-green">from</span> taiji.native_cognitive_backbone <span class="code-green">import</span> NATIVE_PRESETS
-<span class="code-green">from</span> taiji.native_runtime <span class="code-green">import</span> TaijiNativeRuntime
+          <div class="code-top"><span>v6_quick_start.py</span><button class="copy-button" type="button" id="copy-code">复制代码</button></div>
+          <pre id="code-sample"><code><span class="code-green">import</span> torch
+<span class="code-green">from</span> taiji.event_graph_v6 <span class="code-green">import</span> TaijiEventGraphV6
+<span class="code-green">from</span> taiji.event_v6_runtime <span class="code-green">import</span> V6SubjectSession
 
-rt = TaijiNativeRuntime.from_preset(NATIVE_PRESETS[<span class="code-orange">"native_byte_tiny"</span>])
-out = rt.observe_and_respond(<span class="code-orange">"今天我们一起"</span>, max_new_bytes=<span class="code-orange">24</span>)
-rt.backbone.grow_stateful_units_svd_neutral_(group_idx=<span class="code-orange">0</span>, budget=<span class="code-orange">8</span>)
-rt.save(<span class="code-orange">"native_runtime.pt"</span>)
-restored = TaijiNativeRuntime.load(<span class="code-orange">"native_runtime.pt"</span>)</code></pre>
-          <p class="code-note">需要 Python 3.12+ 与 PyTorch。上述示例展示原生接口与中性生长能力，不构成开放对话能力签署。</p>
+<span class="code-muted"># 仅加载自己训练产出的 checkpoint</span>
+ck = torch.load(<span class="code-orange">"data/v6_stage1_local/best_v6.pt"</span>,
+                map_location=<span class="code-orange">"cpu"</span>, weights_only=<span class="code-orange">False</span>)
+model = TaijiEventGraphV6.from_capsule(ck[<span class="code-orange">"capsule"</span>], device=<span class="code-orange">"cpu"</span>)
+session = V6SubjectSession(model)
+
+<span class="code-muted"># ① 一段 UTF-8 文本 → 一次事件（内部按 4 字节 patch 聚合）</span>
+res = session.feed_text_stream(<span class="code-orange">"demo"</span>, <span class="code-orange">"清晨的阳光洒在湖面上，"</span>.encode(<span class="code-orange">"utf-8"</span>), is_final=<span class="code-orange">True</span>)
+print(res[<span class="code-orange">"segments_processed"</span>], res[<span class="code-orange">"outputs"</span>][-<span class="code-orange">1</span>][<span class="code-orange">"proposal"</span>].tool_name)
+
+<span class="code-muted"># ② 零扰动在线生长：总线 192 → 224，主体状态随之对齐</span>
+model.grow_bus_dim_neutral_(<span class="code-orange">32</span>)
+session.align_after_bus_growth_(<span class="code-orange">32</span>)</code></pre>
+          <p class="code-note">需要 Python 3.12+ 与 PyTorch；权重与语料不随 Git 分发。示例展示事件接口与零扰动生长，不构成开放对话能力签署。</p>
         </div>
       </div>
     </section>
@@ -760,8 +885,8 @@ restored = TaijiNativeRuntime.load(<span class="code-orange">"native_runtime.pt"
   <footer class="site-footer">
     <div class="footer-inner shell">
       <a class="footer-brand" href="#top"><img src="seed-mark-color.svg" alt="" width="25" height="25">SEED</a>
-      <span>态极原生认知模型的运行时 · © <span id="year">2026</span> Seed</span>
-      <div class="footer-links"><a href="#how-it-works">原生内核</a><a href="https://taij-seed-liulang.traesite.cn/" target="_blank" rel="noreferrer">项目站点 ↗</a><a href="https://github.com/liulang5945-netizen/Seed" target="_blank" rel="noreferrer">GitHub ↗</a><a href="#top">回到顶部 ↑</a></div>
+      <span>态极原生认知模型的运行时 · © <span id="year">2026</span> Seed · 内容对应仓库 2026-12-10 状态</span>
+      <div class="footer-links"><a href="#positioning">项目定位</a><a href="#progress">研究进展</a><a href="https://github.com/liulang5945-netizen/Seed" target="_blank" rel="noreferrer">GitHub ↗</a><a href="#top">回到顶部 ↑</a></div>
     </div>
   </footer>
 

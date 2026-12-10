@@ -260,3 +260,177 @@
   .current-target { grid-template-columns: 1fr; }
   .current-target > div + div { border-left: 0; border-top: 1px solid var(--line); }
 }
+
+/* ---------- 01 · 项目定位 ---------- */
+
+.hero-note code {
+  font: 11px/1.4 "SFMono-Regular", Consolas, monospace;
+  color: var(--ink);
+}
+
+.positioning { padding: 140px 0 120px; }
+
+.positioning-heading,
+.progress-heading,
+.contracts-heading {
+  display: grid;
+  grid-template-columns: 1.1fr .9fr;
+  gap: 70px;
+  align-items: end;
+  margin-bottom: 58px;
+}
+
+.positioning-heading h2,
+.progress-heading h2,
+.contracts-heading h2 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: clamp(36px, 4.2vw, 58px);
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: -.04em;
+}
+
+.positioning-heading p,
+.progress-heading p,
+.contracts-heading p {
+  margin: 0 0 8px;
+  color: var(--ink-soft);
+  font-size: 14px;
+  line-height: 1.95;
+}
+
+.contracts-heading code {
+  font: 12px/1.6 "SFMono-Regular", Consolas, monospace;
+  color: var(--ink);
+}
+
+.layers {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+}
+
+.layer {
+  min-height: 310px;
+  padding: 30px;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  transition: background .3s ease;
+}
+
+.layer:hover { background: var(--white); }
+.layer > span { color: var(--orange); font-size: 9px; font-weight: 700; letter-spacing: .14em; }
+.layer h3 { margin: 18px 0 14px; font-family: var(--display); font-size: 30px; font-weight: 600; }
+.layer p { margin: 0; color: var(--ink-soft); font-size: 13px; line-height: 1.9; }
+
+.layer ul {
+  list-style: none;
+  margin: auto 0 0;
+  padding: 20px 0 0;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  line-height: 2.2;
+}
+
+.layer li::before { content: "·"; margin-right: 10px; color: var(--orange); }
+
+.questions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.question { padding: 28px; background: var(--white); border: 1px solid var(--line); }
+.question > span { color: var(--orange); font-size: 10px; font-weight: 700; letter-spacing: .14em; }
+.question h4 { margin: 14px 0 10px; font-family: var(--display); font-size: 21px; font-weight: 600; }
+.question p { margin: 0; color: var(--ink-soft); font-size: 12px; line-height: 1.85; }
+
+.bets { margin-top: 70px; padding: 44px; background: var(--paper-deep); }
+.bets h3 { margin: 0 0 26px; font-family: var(--display); font-size: 29px; font-weight: 600; }
+.bet-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 30px; }
+.bet strong { display: block; margin-bottom: 10px; font-size: 14px; }
+.bet p { margin: 0; color: var(--ink-soft); font-size: 12px; line-height: 1.85; }
+.bet-note { margin: 26px 0 0; padding-top: 20px; border-top: 1px solid var(--line); color: var(--ink-soft); font-size: 11px; line-height: 1.8; }
+
+/* ---------- 03 · 研究进展 ---------- */
+
+.progress { padding: 125px 0; background: var(--paper-deep); }
+.timeline { border-top: 1px solid var(--line); }
+
+.milestone {
+  display: grid;
+  grid-template-columns: 300px 1fr;
+  gap: 46px;
+  padding: 34px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.milestone-date span { display: block; color: var(--orange); font-size: 10px; font-weight: 700; letter-spacing: .13em; }
+.milestone-date strong { display: block; margin-top: 12px; font-family: var(--display); font-size: 22px; font-weight: 600; line-height: 1.5; }
+.milestone-body p { margin: 0 0 16px; font-size: 13px; line-height: 1.9; }
+
+.milestone-body code {
+  padding: 1px 5px;
+  color: var(--ink);
+  background: rgba(23, 63, 50, .06);
+  font: 12px/1.6 "SFMono-Regular", Consolas, monospace;
+}
+
+.milestone-body ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.milestone-body li { position: relative; padding-left: 16px; color: var(--ink-soft); font-size: 12px; line-height: 1.7; }
+.milestone-body li::before { content: ""; position: absolute; left: 0; top: 9px; width: 6px; height: 1px; background: var(--orange); }
+.progress-note { margin: 34px 0 0; color: var(--ink-soft); font-size: 11px; line-height: 1.85; }
+
+/* ---------- 04 · 22 条运行时合同 ---------- */
+
+.contracts { padding: 130px 0; }
+.rule-clusters { display: grid; grid-template-columns: 1fr 1fr; gap: 50px 60px; }
+
+.rule-cluster h3 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 20px;
+  margin: 0 0 16px;
+  font-family: var(--display);
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.rule-cluster h3 span { color: var(--orange); font-size: 10px; font-weight: 700; letter-spacing: .13em; }
+.rule-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.rule-list li { display: grid; grid-template-columns: 46px 1fr; gap: 14px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.rule-no { padding-top: 2px; color: var(--ink-soft); font: 10px/1.6 "SFMono-Regular", Consolas, monospace; }
+.rule-no.is-redline { color: var(--orange); font-weight: 700; }
+.rule-list strong { display: block; margin-bottom: 5px; font-size: 13px; }
+.rule-list p { margin: 0; color: var(--ink-soft); font-size: 12px; line-height: 1.75; }
+.contracts-note { margin: 30px 0 0; color: var(--ink-soft); font-size: 11px; }
+
+.runtime-note { margin: 28px 0 0; color: var(--ink-soft); font-size: 11px; line-height: 1.85; }
+
+@media (max-width: 1020px) {
+  .positioning-heading,
+  .progress-heading,
+  .contracts-heading { grid-template-columns: 1fr; gap: 28px; }
+
+  .layers,
+  .questions,
+  .bet-grid { grid-template-columns: 1fr; }
+
+  .layer { min-height: 0; }
+  .milestone { grid-template-columns: 1fr; gap: 16px; }
+  .rule-clusters { grid-template-columns: 1fr; gap: 40px; }
+}
+
+@media (max-width: 760px) {
+  .positioning { padding: 95px 0; }
+  .progress { padding: 90px 0; }
+  .contracts { padding: 90px 0; }
+  .bets { padding: 28px 22px; }
+  .milestone { padding: 26px 0; }
+}
