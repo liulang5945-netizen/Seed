@@ -90,44 +90,48 @@ class JWTAuthMiddleware:
 
         try:
             auth = get_legacy_auth_manager()
-            if not auth.enabled:
-                return await self.app(scope, receive, send)
+            if auth.enabled:
+                headers = dict(scope.get("headers", []))
+                auth_header = headers.get(b"authorization", b"").decode("utf-8")
 
-            headers = dict(scope.get("headers", []))
-            auth_header = headers.get(b"authorization", b"").decode("utf-8")
+                async def send_401(message: str):
+                    await send(
+                        {
+                            "type": "http.response.start",
+                            "status": 401,
+                            "headers": [(b"content-type", b"application/json")],
+                        }
+                    )
+                    await send(
+                        {
+                            "type": "http.response.body",
+                            "body": json.dumps({"detail": message}).encode("utf-8"),
+                        }
+                    )
 
-            async def send_401(message: str):
-                await send(
-                    {
-                        "type": "http.response.start",
-                        "status": 401,
-                        "headers": [(b"content-type", b"application/json")],
-                    }
-                )
-                await send(
-                    {
-                        "type": "http.response.body",
-                        "body": json.dumps({"detail": message}).encode("utf-8"),
-                    }
-                )
+                if not auth_header.startswith("Bearer "):
+                    return await send_401("Unauthorized")
 
-            if not auth_header.startswith("Bearer "):
-                return await send_401("Unauthorized")
+                token = auth_header[7:]
+                payload = auth.verify_token(token)
+                if not payload:
+                    return await send_401("Invalid or expired token")
 
-            token = auth_header[7:]
-            payload = auth.verify_token(token)
-            if not payload:
-                return await send_401("Invalid or expired token")
-
-            scope["state"] = scope.get("state", {})
-            scope["state"]["user"] = payload
+                scope["state"] = scope.get("state", {})
+                scope["state"]["user"] = payload
         except ImportError as e:
             # 刻意允许的降级：无认证模块时不启用认证
             logger.debug("【JWTAuthMiddleware.__call__】处理失败（非致命）: %s", e)
-        except Exception as exc:
-            # fail-closed：非预期异常（如密钥损坏/存储故障）一律拒绝，
-            # 不能 warning 后放行，否则认证系统故障 = 全网开放
-            logger.error(f"JWT auth exception: {exc}")
+        except Exception:
+            # fail-closed：**认证链路自身**的非预期异常（如密钥损坏/存储故障）一律拒绝，
+            # 不能 warning 后放行，否则认证系统故障 = 全网开放。
+            #
+            # 应用分发必须留在 try 之外：旧实现在 auth 关闭时把
+            # `return await self.app(...)` 也包进了 try，于是任何路由异常都被改写成
+            # 503 "Authentication service unavailable"，把业务故障伪装成认证故障
+            # （2026-12-10 QA 复现：新进程首个 workbench 请求即 503，真实异常是
+            # "readout changed inside an active dynamics episode"）。
+            logger.exception("JWT auth exception")
             await send(
                 {
                     "type": "http.response.start",

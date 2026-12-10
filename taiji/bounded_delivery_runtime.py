@@ -122,8 +122,21 @@ def build_delivery_bundle(
     cfg: RunConfig | None = None,
     cap_cpu: float = 90.0,
 ) -> dict[str, Any]:
-    """Train and export a self-contained bounded N36 delivery bundle."""
+    """Train and export a self-contained bounded N36 delivery bundle.
+
+    Build is one-shot: a directory that already holds an exported manifest is
+    refused instead of being rewritten. Re-running the training export on top of
+    an existing bundle used to append a session to the old chain and then die with
+    ``IndexError`` in the claim table, leaving a half-updated bundle behind
+    (2026-12-10 QA). Callers that really want a fresh bundle must remove it first.
+    """
+
     root = Path(bundle_dir)
+    manifest_path = root / "manifest.json"
+    if manifest_path.exists():
+        raise FileExistsError(
+            f"bundle is already initialized at {root}; remove it or choose an empty directory"
+        )
     root.mkdir(parents=True, exist_ok=True)
     torch.set_num_threads(1)
     deadline = time.process_time() + float(cap_cpu)

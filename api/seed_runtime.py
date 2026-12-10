@@ -341,6 +341,13 @@ class SeedRuntime:
             semantic_provider,
             workspace_root=workspace_root,
         )
+        # 服务基座从「空闲的动作读出」开始：档若停在 predictive 生成回合中途
+        # （出厂基座 `seed_a31self_with_circuit.pt` 实测 tick=273 / readout_kind=predictive /
+        # last_symbol=256），首个 action-readout 入口（workbench / 工具执行）会触发
+        # "readout changed inside an active dynamics episode"，旧实现再被认证中间件
+        # 伪装成 503（2026-12-10 QA 复现）。只归一整「非 action 且未收尾」的态：
+        # action 读出的档保持逐位精确恢复语义。
+        runtime.model.substrate.ensure_action_readout_ready()
         runtime._resolve_surface_gate_state()
         metadata = checkpoint.get("metadata")
         if isinstance(metadata, Mapping):
@@ -4749,6 +4756,10 @@ class SeedRuntime:
         boundary_token_digest: str = "",
     ) -> dict[str, Any]:
         """Execute one Taiji-owned intent through Seed's workbench."""
+
+        # 同一进程内先跑过 chat/生成（predictive 读出）再走 workbench 时，上一段 episode
+        # 可能仍未收尾；先归整到 action 读出，避免把读出切换冲突暴露成请求失败。
+        self.model.substrate.ensure_action_readout_ready()
 
         from seed_platform.workbench import (
             ExecutionPolicyDecision,

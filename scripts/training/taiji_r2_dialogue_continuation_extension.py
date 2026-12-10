@@ -138,9 +138,38 @@ def _digest(value: Mapping[str, Any], *, omit: str | None = None) -> str:
     return hashlib.sha256(_canonical_json(payload)).hexdigest()
 
 
+#: Reports moved out of ``reports/`` by the layout triage commits keep living under
+#: this archive root; reads fall back to them, writes never target them.
+_ARCHIVE_REPORTS_DIR = REPORTS_DIR / "archive"
+
+
+def _resolve_report_read(path: Path) -> Path:
+    """Return the live path, or the archived copy when the report was moved.
+
+    The 2026-12-04 triage commit archived 183 reports judged "zero-reference"; a
+    handful are still read by name at run time because their paths here are built
+    from f-string prefixes, which the census could not see. Reads therefore fall
+    back to ``reports/archive/**`` so a checkout whose *write* artifacts (e.g. the
+    v1.2/v1.3 budget revisions) keep the read path live does not fail closed on a
+    report that merely moved. Publication paths are unaffected: writers still use
+    the canonical ``reports/`` destinations.
+    """
+
+    candidate = Path(path)
+    if candidate.exists():
+        return candidate
+    if not _ARCHIVE_REPORTS_DIR.is_dir():
+        return candidate
+    for archived in _ARCHIVE_REPORTS_DIR.rglob(candidate.name):
+        if archived.is_file():
+            return archived
+    return candidate
+
+
 def _read_json(path: Path) -> dict[str, Any]:
+    resolved = _resolve_report_read(Path(path))
     try:
-        value = json.loads(Path(path).read_text(encoding="utf-8"))
+        value = json.loads(resolved.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise ExtensionLedgerRefuse(f"cannot read durable JSON {path}: {exc}") from exc
     if not isinstance(value, dict):
@@ -539,8 +568,9 @@ def _source_revision_path(revision: str) -> Path:
 
 
 def _sha256_file(path: Path) -> str:
+    resolved = _resolve_report_read(Path(path))
     try:
-        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+        return hashlib.sha256(resolved.read_bytes()).hexdigest()
     except OSError as exc:
         raise ExtensionLedgerRefuse(f"cannot read revision-bound file: {path}") from exc
 

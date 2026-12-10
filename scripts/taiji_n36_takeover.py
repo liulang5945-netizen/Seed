@@ -67,7 +67,12 @@ def main() -> int:
     args = parser.parse_args()
     out: dict[str, Any]
     if args.cmd == "build":
-        out = build_delivery_bundle(args.bundle_dir, seed=args.seed)
+        try:
+            out = build_delivery_bundle(args.bundle_dir, seed=args.seed)
+        except FileExistsError as exc:
+            # One-shot build: report the refusal as data, not as a traceback.
+            print(json.dumps({"status": "error", "reason": str(exc)}, ensure_ascii=False))
+            return 1
     else:
         rt = BoundedDeliveryRuntime.open(args.bundle_dir)
         if args.cmd == "status":

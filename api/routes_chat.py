@@ -612,7 +612,14 @@ async def create_chat_session(request: Request):
         body = await request.json()
     except Exception:
         raise HTTPException(status_code=400, detail="无效的 JSON 请求体") from None
-    sid = str(body.get("id") or int(time.time()))
+    raw_session_id = body.get("id")
+    # 与 history 端点同口径：id 只能由安全字符组成。旧实现直接把请求体字符串拼进
+    # 文件路径，`{"id": "../../x"}` 会写出 chat_history 之外（2026-12-10 QA 复现）。
+    sid = (
+        _safe_session_id(str(raw_session_id))
+        if raw_session_id not in (None, "")
+        else str(int(time.time()))
+    )
     name = body.get("name", "")
     session_file = os.path.join(_history_dir, f"{sid}.json")
     data = {

@@ -1975,6 +1975,35 @@ class Taiji:
             self._response_plan_readout.clear_plan()
         self._state = self._initial_state(episode_id or self._state.episode_id)
 
+    def ensure_action_readout_ready(self) -> bool:
+        """Close an inherited non-action episode so action-readout steps can run.
+
+        A checkpoint saved between a predictive (generation) turn and its episode
+        boundary restores ``readout_kind`` other than ``"action"`` together with a
+        live ``last_symbol``. The next action-readout ``observe`` then raises
+        "readout changed inside an active dynamics episode" (see the guard in
+        ``observe``), which the hosting API can only surface as a failed request.
+        Entry points that demand the action readout call this first.
+
+        Only an open non-action episode is reset; exact-restore semantics are kept
+        for every other state. A pending action/experience belongs to its owner and
+        ``reset_dynamics`` already refuses to discard it, so the state is left
+        untouched in that case and ``False`` is returned.
+
+        Returns ``True`` when the dynamics were reset.
+        """
+
+        state = self._state
+        if state.readout_kind == "action":
+            return False
+        if state.last_symbol is None and state.pending_experience is None:
+            return False
+        try:
+            self.reset_dynamics()
+        except RuntimeError:
+            return False
+        return True
+
     @property
     def identity_growth_history(self) -> tuple[dict[str, Any], ...]:
         """Return the append-only identity-capacity growth ledger."""
