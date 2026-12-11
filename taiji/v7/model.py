@@ -33,7 +33,6 @@ from taiji.v7.elastic import (
     MatryoshkaLinear,
     PrefixEnergyTracker,
     V7SerialResidualBlock,
-    inherit_residual_features_,
     scale_floor_norm_v7,
 )
 from taiji.v7.event_core import V7AdditiveResidualGroup, V7ByteTextOrgan, V7EventGraphCore
@@ -1983,11 +1982,7 @@ class TaijiEventGraphV7(nn.Module):
 
     @torch.no_grad()
     def grow_serial_stage_neutral_(
-        self,
-        *,
-        hidden_mult: float | None = None,
-        seed: int = 41,
-        inherit_from: int | None = None,
+        self, *, hidden_mult: float | None = None, seed: int = 41
     ) -> dict[str, Any]:
         del seed
         before_params = self.count_parameters()
@@ -1998,16 +1993,6 @@ class TaijiEventGraphV7(nn.Module):
                 self.device
             )
         )
-        new_idx = len(self.serial_stages) - 1
-        src_idx = int(inherit_from) if inherit_from is not None else None
-        inherited = (
-            src_idx is not None
-            and 0 <= src_idx < new_idx
-            and inherit_residual_features_(
-                cast(V7SerialResidualBlock, self.serial_stages[new_idx]),
-                cast(V7SerialResidualBlock, self.serial_stages[src_idx]),
-            )
-        )
         self.gates.serial_stage_gates.append(1.0)
         cfg_d = self.cfg.to_dict()
         cfg_d["n_serial_stages"] = len(self.serial_stages)
@@ -2015,8 +2000,7 @@ class TaijiEventGraphV7(nn.Module):
         ev = {
             "op": "grow_serial_stage_neutral",
             "n_serial_stages": len(self.serial_stages),
-            "new_idx": new_idx,
-            "inherit_from": src_idx if inherited else None,
+            "new_idx": len(self.serial_stages) - 1,
             "before_params": before_params,
             "after_params": self.count_parameters(),
         }
@@ -2056,17 +2040,11 @@ class TaijiEventGraphV7(nn.Module):
 
     @torch.no_grad()
     def grow_expr_layer_neutral_(
-        self,
-        *,
-        hidden_mult: float | None = None,
-        seed: int = 41,
-        inherit_from: int | None = None,
+        self, *, hidden_mult: float | None = None, seed: int = 41
     ) -> dict[str, Any]:
         del seed
         before_params = self.count_parameters()
-        new_idx = self.expr_plane.grow_expr_layer_neutral_(
-            hidden_mult=hidden_mult, inherit_from=inherit_from
-        )
+        new_idx = self.expr_plane.grow_expr_layer_neutral_(hidden_mult=hidden_mult)
         self.gates.expr_layer_gates.append(1.0)
         cfg_d = self.cfg.to_dict()
         cfg_d["n_expr_layers"] = len(self.expr_plane.expr_layers)
@@ -2075,11 +2053,6 @@ class TaijiEventGraphV7(nn.Module):
             "op": "grow_expr_layer_neutral",
             "n_expr_layers": len(self.expr_plane.expr_layers),
             "new_idx": new_idx,
-            "inherit_from": (
-                int(inherit_from)
-                if inherit_from is not None and 0 <= int(inherit_from) < new_idx
-                else None
-            ),
             "before_params": before_params,
             "after_params": self.count_parameters(),
         }

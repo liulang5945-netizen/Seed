@@ -1037,7 +1037,6 @@ def main() -> None:
     parser.add_argument("--grow-cohort-verify-steps", type=int, default=2000)
     parser.add_argument("--no-unit-credit-init", action="store_true")
     parser.add_argument("--no-unit-p-scale-align", action="store_true")
-    parser.add_argument("--no-macro-inherit-init", action="store_true")
     parser.add_argument("--grow-unlock-val-shift", type=float, default=0.05)
     parser.add_argument("--grow-max-params", type=int, default=20_000_000)
     parser.add_argument("--grow-max-units-delta", type=int, default=16)
@@ -1213,7 +1212,6 @@ def main() -> None:
         cohort_verify_steps=int(args.grow_cohort_verify_steps),
         unit_credit_init=not bool(args.no_unit_credit_init),
         unit_p_scale_align=not bool(args.no_unit_p_scale_align),
-        macro_inherit_init=not bool(args.no_macro_inherit_init),
         unlock_val_shift=float(args.grow_unlock_val_shift),
         max_params=int(args.grow_max_params),
         max_units_per_group_delta=max(4, int(args.grow_max_units_delta)),

@@ -271,7 +271,6 @@ class V7GrowthConfig:
     cohort_min_retention: float = 0.5
     unit_credit_init: bool = True
     unit_p_scale_align: bool = True
-    macro_inherit_init: bool = True
     rec_rank_step: int = 16
     max_rec_rank: int = 96
     max_rec_rank_ratio: float = 0.5
@@ -1271,11 +1270,9 @@ class V7GrowthController:
         elif decision.axis == "cog_dim":
             events.append(model.grow_cog_dim_neutral_(decision.scalar_delta, seed=seed))
         elif decision.axis == "serial_stage":
-            inherit = len(model.serial_stages) - 1 if self.cfg.macro_inherit_init else None
-            events.append(model.grow_serial_stage_neutral_(seed=seed, inherit_from=inherit))
+            events.append(model.grow_serial_stage_neutral_(seed=seed))
         elif decision.axis == "expr_layer":
-            inherit = len(model.expr_plane.expr_layers) - 1 if self.cfg.macro_inherit_init else None
-            events.append(model.grow_expr_layer_neutral_(seed=seed, inherit_from=inherit))
+            events.append(model.grow_expr_layer_neutral_(seed=seed))
         elif decision.axis == "window":
             events.append(model.expand_window_neutral_(decision.scalar_delta))
         elif decision.axis == "evidence_head":
