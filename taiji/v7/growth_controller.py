@@ -265,6 +265,8 @@ class V7GrowthConfig:
     min_units_per_group: int = 8
     max_units_per_group_delta: int = 16
     max_units_cap: int = 512
+    max_units_per_d_model: float = 1.0
+    max_consecutive_unit_growths: int = 2
     rec_rank_step: int = 16
     max_rec_rank: int = 96
     max_rec_rank_ratio: float = 0.5
@@ -394,6 +396,8 @@ class V7GrowthController:
         self.axis_ineffective: dict[str, int] = {}
         self.axis_locked: dict[str, str] = {}
         self.axis_stride_scales: dict[str, float] = {}
+        self.consecutive_unit_growths: int = 0
+        self.axis_growth_counts: dict[str, int] = {}
 
     @torch.no_grad()
     def observe_step(self, model: Any, train_ce: float) -> None:
@@ -737,11 +741,16 @@ class V7GrowthController:
             return V7GrowthDecision(should_grow=False, reason="param_budget_reached", **base_kw)
 
         core = model.event_core
+        u_cap = self._effective_unit_cap(model)
+        units_yield = (
+            cfg.max_consecutive_unit_growths > 0
+            and self.consecutive_unit_growths >= cfg.max_consecutive_unit_growths
+        )
         ranked = sorted(range(core.n_groups), key=lambda g: pressures.get(g, 0.0), reverse=True)
         unit_deltas: dict[int, int] = {}
         for gi in ranked:
             pg = pressures.get(gi, 0.0)
-            if pg <= cfg.pressure_threshold or core.u_counts[gi] >= cfg.max_units_cap:
+            if pg <= cfg.pressure_threshold or core.u_counts[gi] >= u_cap:
                 continue
             excess = (pg - cfg.pressure_threshold) / max(cfg.pressure_threshold, 1e-6)
             raw_d = (
@@ -750,14 +759,14 @@ class V7GrowthController:
                 * excess
                 * self.group_stats[gi].effective_demand_scale
             )
-            max_add = min(cfg.max_units_per_group_delta, cfg.max_units_cap - core.u_counts[gi])
+            max_add = min(cfg.max_units_per_group_delta, u_cap - core.u_counts[gi])
             unit_deltas[gi] = _quantize_units(
                 raw_d,
                 align=cfg.unit_align,
                 lo=min(cfg.min_units_per_group, max_add),
                 hi=max_add,
             )
-        if unit_deltas:
+        if unit_deltas and not units_yield:
             return V7GrowthDecision(
                 should_grow=True,
                 reason="pressure_plateau_confirmed",
@@ -766,11 +775,10 @@ class V7GrowthController:
                 **base_kw,
             )
 
-        # Rank -> Serial/Expr Depth -> Bus Dim -> Window / EvidenceHead
         rank_deltas: dict[int, int] = {}
         for gi in ranked:
             st = self.group_stats[gi]
-            u_blocked = st.units_locked or core.u_counts[gi] >= cfg.max_units_cap
+            u_blocked = st.units_locked or core.u_counts[gi] >= u_cap
             r_cap = min(cfg.max_rec_rank, int(core.u_counts[gi] * cfg.max_rec_rank_ratio))
             if (
                 u_blocked
@@ -781,7 +789,7 @@ class V7GrowthController:
                 kr = min(cfg.rec_rank_step, r_cap - core.r_counts[gi])
                 if kr > 0:
                     rank_deltas[gi] = kr
-        if rank_deltas:
+        if rank_deltas and not units_yield:
             return V7GrowthDecision(
                 should_grow=True,
                 reason="pressure_plateau_confirmed",
@@ -795,42 +803,71 @@ class V7GrowthController:
             if (self.bus_static_obs > 0 or self.bus_dir_obs >= 2)
             else max(cohs.values(), default=0.0)
         )
-        if eff_bus_coh < cfg.min_grad_coherence:
-            return V7GrowthDecision(should_grow=False, reason="incoherent_grad_noise", **base_kw)
+        if eff_bus_coh >= cfg.min_grad_coherence:
+            macro_dec = self._plan_macro_axis(model, base_kw)
+            if macro_dec is not None:
+                return macro_dec
 
-        if (
-            "serial_stage" not in self.axis_locked
-            and len(model.serial_stages) < cfg.max_serial_stages
-        ):
+        if unit_deltas:
             return V7GrowthDecision(
                 should_grow=True,
                 reason="pressure_plateau_confirmed",
-                axis="serial_stage",
-                scalar_delta=1,
+                axis="units",
+                deltas=unit_deltas,
                 **base_kw,
             )
+        if rank_deltas:
+            return V7GrowthDecision(
+                should_grow=True,
+                reason="pressure_plateau_confirmed",
+                axis="rec_rank",
+                deltas=rank_deltas,
+                **base_kw,
+            )
+        if eff_bus_coh < cfg.min_grad_coherence:
+            return V7GrowthDecision(should_grow=False, reason="incoherent_grad_noise", **base_kw)
+        return V7GrowthDecision(should_grow=False, reason="no_bottleneck_group", **base_kw)
+
+    def _effective_unit_cap(self, model: Any) -> int:
+        cap = int(self.cfg.max_units_cap)
+        if float(self.cfg.max_units_per_d_model) > 0.0:
+            rel_cap = max(
+                int(self.cfg.min_units_per_group),
+                int(round(float(model.cfg.d_model) * float(self.cfg.max_units_per_d_model))),
+            )
+            cap = min(cap, rel_cap)
+        return cap
+
+    def _plan_macro_axis(self, model: Any, base_kw: dict[str, Any]) -> V7GrowthDecision | None:
+        cfg = self.cfg
+        candidates: list[tuple[int, int, str, int]] = []
         if (
             "expr_layer" not in self.axis_locked
             and len(model.expr_plane.expr_layers) < cfg.max_expr_layers
         ):
-            return V7GrowthDecision(
-                should_grow=True,
-                reason="pressure_plateau_confirmed",
-                axis="expr_layer",
-                scalar_delta=1,
-                **base_kw,
-            )
+            candidates.append((len(model.expr_plane.expr_layers), 0, "expr_layer", 1))
+        if (
+            "serial_stage" not in self.axis_locked
+            and len(model.serial_stages) < cfg.max_serial_stages
+        ):
+            candidates.append((len(model.serial_stages), 1, "serial_stage", 1))
         hd = int(model.cfg.head_dim)
         b_step = max(
             hd,
             (int(round(cfg.bus_dim_step * self.axis_stride_scales.get("bus_dim", 1.0))) // hd) * hd,
         )
         if "bus_dim" not in self.axis_locked and model.cfg.d_model + b_step <= cfg.max_d_model:
+            n_heads = max(1, int(model.cfg.d_model) // max(1, hd))
+            bus_tier = max(1 + self.axis_growth_counts.get("bus_dim", 0), n_heads - 6)
+            candidates.append((bus_tier, 2, "bus_dim", b_step))
+        if candidates:
+            candidates.sort(key=lambda item: (item[0], item[1]))
+            _, _, best_axis, best_delta = candidates[0]
             return V7GrowthDecision(
                 should_grow=True,
                 reason="pressure_plateau_confirmed",
-                axis="bus_dim",
-                scalar_delta=b_step,
+                axis=best_axis,
+                scalar_delta=best_delta,
                 **base_kw,
             )
         if (
@@ -855,7 +892,7 @@ class V7GrowthController:
                 scalar_delta=1,
                 **base_kw,
             )
-        return V7GrowthDecision(should_grow=False, reason="no_bottleneck_group", **base_kw)
+        return None
 
     def apply_growth_plan(
         self, model: Any, decision: V7GrowthDecision, *, seed: int = 41
@@ -882,6 +919,14 @@ class V7GrowthController:
             events.append(model.expand_window_neutral_(decision.scalar_delta))
         elif decision.axis == "evidence_head":
             events.append(model.grow_evidence_head_neutral_())
+        if events:
+            self.axis_growth_counts[decision.axis] = (
+                self.axis_growth_counts.get(decision.axis, 0) + 1
+            )
+            if decision.axis == "units":
+                self.consecutive_unit_growths += 1
+            else:
+                self.consecutive_unit_growths = 0
         return {
             "axis": decision.axis,
             "before_params": before_params,

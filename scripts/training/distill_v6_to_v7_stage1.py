@@ -1009,6 +1009,8 @@ def main() -> None:
     parser.add_argument("--grow-unlock-val-shift", type=float, default=0.05)
     parser.add_argument("--grow-max-params", type=int, default=20_000_000)
     parser.add_argument("--grow-max-units-delta", type=int, default=16)
+    parser.add_argument("--grow-max-units-per-d-model", type=float, default=1.0)
+    parser.add_argument("--grow-max-consecutive-units", type=int, default=2)
     parser.add_argument("--grow-max-d-model", type=int, default=768)
     parser.add_argument("--grow-bus-step", type=int, default=32)
     parser.add_argument("--grow-max-serial-stages", type=int, default=8)
@@ -1166,6 +1168,8 @@ def main() -> None:
         unlock_val_shift=float(args.grow_unlock_val_shift),
         max_params=int(args.grow_max_params),
         max_units_per_group_delta=max(4, int(args.grow_max_units_delta)),
+        max_units_per_d_model=float(args.grow_max_units_per_d_model),
+        max_consecutive_unit_growths=max(0, int(args.grow_max_consecutive_units)),
         max_d_model=int(args.grow_max_d_model),
         bus_dim_step=int(args.grow_bus_step),
         max_serial_stages=int(args.grow_max_serial_stages),

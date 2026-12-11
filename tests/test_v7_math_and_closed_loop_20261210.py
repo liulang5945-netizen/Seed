@@ -962,3 +962,56 @@ def test_v7_stage1_byte_budget_cadence_and_multipair_cross_event() -> None:
         p.grad is not None and float(p.grad.abs().sum().item()) > 0.0
         for p in m.cognitive.parameters()
     )
+
+
+def test_v7_balanced_growth_cap_and_macro_rotation() -> None:
+    torch.manual_seed(11)
+    m = TaijiEventGraphV7(_tiny_v7_cfg())
+    cfg = V7GrowthConfig(
+        window_size=4,
+        cooldown_evals=0,
+        max_units_per_d_model=1.0,
+        max_consecutive_unit_growths=2,
+        bus_dim_step=32,
+    )
+    ctrl = V7GrowthController(m.event_core.n_groups, cfg)
+
+    def _prime_plateau() -> None:
+        ctrl.val_window = [2.0, 2.0, 2.0]
+        ctrl.train_window = [2.0, 2.0, 2.0]
+        ctrl.bus_static_coh = 0.8
+        ctrl.bus_static_obs = 2
+        for st in ctrl.group_stats:
+            st.observations = 10
+            st.ema_grad_mean = 1.0
+            st.ema_saturation = 1.0
+            st.ema_unit_util = 1.0
+            st.static_coh = 0.8
+            st.static_obs = 2
+
+    # Two consecutive unit growths trigger, then the 3rd yields to macro (expr_layer)
+    axes_seen: list[str] = []
+    for i in range(5):
+        _prime_plateau()
+        dec = ctrl.evaluate_and_plan(m, val_loss=2.0, cur_lr=1e-3, peak_lr=1e-3)
+        assert dec.should_grow, f"step {i} failed: {dec.reason}"
+        axes_seen.append(dec.axis)
+        ctrl.apply_growth_plan(m, dec, seed=100 + i)
+
+    assert axes_seen[:3] == ["units", "units", "expr_layer"], axes_seen
+    assert len(m.expr_plane.expr_layers) == 2
+
+    # When all groups hit the d_model-relative unit cap, macro axes rotate: serial_stage -> bus_dim
+    for gi in range(m.event_core.n_groups):
+        m.event_core.u_counts[gi] = m.cfg.d_model
+        ctrl.group_stats[gi].rank_locked = True
+    macro_axes: list[str] = []
+    for i in range(2):
+        _prime_plateau()
+        dec = ctrl.evaluate_and_plan(m, val_loss=2.0, cur_lr=1e-3, peak_lr=1e-3)
+        assert dec.should_grow, f"macro step {i} failed: {dec.reason}"
+        macro_axes.append(dec.axis)
+        ctrl.apply_growth_plan(m, dec, seed=200 + i)
+    assert macro_axes == ["serial_stage", "bus_dim"], macro_axes
+    assert len(m.serial_stages) == 2
+    assert m.cfg.d_model == _tiny_v7_cfg().d_model + 32
