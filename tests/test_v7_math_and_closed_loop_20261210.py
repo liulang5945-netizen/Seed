@@ -1485,6 +1485,44 @@ def test_v7_birth_loop_kernel_is_a_zero_sum_second_order_response() -> None:
     assert birth_loop_kernel(0) == [1.0]
 
 
+def test_v7_unit_birth_size_follows_the_residual_spectrum() -> None:
+    torch.manual_seed(27)
+    m = TaijiEventGraphV7(_tiny_v7_cfg())
+    g, d = 0, 64
+    cfg = V7GrowthConfig(window_size=4, cooldown_evals=0, credit_energy_floor=0.03)
+    ctrl = V7GrowthController(m.event_core.n_groups, cfg)
+    # Residual spectrum: a dominant direction, one strong, one right at the energy floor
+    # (0.18^2 = 0.0324), then a tail far below it.
+    q_u, _ = torch.linalg.qr(torch.randn(d, d))
+    q_v, _ = torch.linalg.qr(torch.randn(d, d))
+    spec = torch.full((d,), 0.05)
+    spec[:4] = torch.tensor([1.0, 0.4, 0.18, 0.1])
+    credit = (q_u * spec) @ q_v.T
+    ctrl.group_stats[g].static_credit_mat = credit
+    assert ctrl.credit_birth_cap(g) == 3
+    assert ctrl.credit_birth_cap(g + 1) > 16  # no credit matrix yet: no cap
+    ctrl.group_stats[g].static_credit_mat = torch.zeros(d, d)
+    assert ctrl.credit_birth_cap(g) > 16  # a dead matrix must not starve the group
+    open_ctrl = V7GrowthController(m.event_core.n_groups, V7GrowthConfig(credit_energy_floor=0.0))
+    open_ctrl.group_stats[g].static_credit_mat = credit
+    assert open_ctrl.credit_birth_cap(g) > 16  # floor 0 opts out
+    random_ctrl = V7GrowthController(m.event_core.n_groups, V7GrowthConfig(unit_credit_init=False))
+    random_ctrl.group_stats[g].static_credit_mat = credit
+    assert random_ctrl.credit_birth_cap(g) > 16  # a random birth has no ordering to cap
+    ctrl.group_stats[g].static_credit_mat = credit
+
+    # The plan honours it: a pressed group asks for its usual share and gets the credit rank.
+    _prime_v7_plateau(ctrl)
+    for other in ctrl.group_stats[1:]:
+        other.ema_unit_util = 0.0  # silence the remaining groups
+    dec = ctrl.evaluate_and_plan(m, val_loss=2.0, cur_lr=1e-3, peak_lr=1e-3)
+    assert dec.should_grow and dec.axis == "units"
+    assert dec.deltas == {g: 3}
+    applied = ctrl.apply_growth_plan(m, dec, seed=11)
+    assert applied["unit_birth"][str(g)]["birth_cap"] == 3
+    assert applied["events"][0]["k_new"] == 3
+
+
 def test_v7_unit_birth_gradient_is_the_loop_weighted_lag_sum_end_to_end() -> None:
     """The full formula, checked against autograd on the real step (not a re-implementation)."""
     torch.manual_seed(25)

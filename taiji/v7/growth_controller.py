@@ -271,6 +271,7 @@ class V7GrowthConfig:
     cohort_min_retention: float = 0.5
     unit_credit_init: bool = True
     unit_p_scale_align: bool = True
+    credit_energy_floor: float = 0.03
     rec_rank_step: int = 16
     max_rec_rank: int = 96
     max_rec_rank_ratio: float = 0.5
@@ -813,7 +814,11 @@ class V7GrowthController:
                 * excess
                 * self.group_stats[gi].effective_demand_scale
             )
-            max_add = min(cfg.max_units_per_group_delta, u_cap - core.u_counts[gi])
+            max_add = min(
+                cfg.max_units_per_group_delta,
+                u_cap - core.u_counts[gi],
+                self.credit_birth_cap(gi),
+            )
             unit_deltas[gi] = _quantize_units(
                 raw_d,
                 align=cfg.unit_align,
@@ -1004,6 +1009,30 @@ class V7GrowthController:
             return 1.0
         med = float(core.P.data[g_idx, :u_g, :].float().norm(dim=1).median().item())
         return med if math.isfinite(med) and med > 0.0 else 1.0
+
+    def credit_birth_cap(self, g_idx: int) -> int:
+        """How many credit-carrying newborns a group has, i.e. bound on one unit birth.
+
+        A credit-born unit is worth less the further down the residual spectrum its direction
+        sits (paired birth benchmark, step 37.8k: units 2-8 kept 17-45% of the first one's
+        value, units 9-16 only ~11%, which is what a random direction is worth). So a birth
+        is capped at the number of directions whose energy clears `credit_energy_floor` times
+        the top one. Random births, no credit matrix or a zero floor mean no cap.
+        """
+        floor = float(self.cfg.credit_energy_floor)
+        if (
+            floor <= 0.0
+            or not self.cfg.unit_credit_init
+            or not (0 <= g_idx < len(self.group_stats))
+        ):
+            return 1 << 30
+        c_mat = self.group_stats[g_idx].static_credit_mat
+        if c_mat is None or c_mat.ndim != 2 or min(c_mat.shape) <= 0:
+            return 1 << 30
+        s = torch.linalg.svdvals(c_mat.detach().float())
+        if float(s[0]) <= 1e-12:
+            return 1 << 30
+        return max(1, int((s.pow(2) >= floor * float(s[0]) ** 2).sum()))
 
     def protected_units(self, g_idx: int, step: int) -> list[int]:
         """Units too young (in optimizer steps) to be judged by the equal-prune."""
@@ -1260,6 +1289,7 @@ class V7GrowthController:
                 unit_birth[str(gi)] = {
                     **credit_meta,
                     "p_scale": None if p_scale is None else round(float(p_scale), 4),
+                    "birth_cap": self.credit_birth_cap(gi),
                 }
         elif decision.axis == "rec_rank":
             for gi, kr in sorted(decision.deltas.items()):
