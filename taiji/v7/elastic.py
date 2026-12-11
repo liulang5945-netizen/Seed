@@ -332,6 +332,24 @@ class V7SerialResidualBlock(nn.Module):
         self.d_model = len(keep_idx)
 
 
+@torch.no_grad()
+def inherit_residual_features_(dst: V7SerialResidualBlock, src: V7SerialResidualBlock) -> bool:
+    """Function-preserving warm start: trained hidden pathway, output edge kept at zero.
+
+    The block is still an exact no-op (`w_down = 0`), but its output projection sees
+    `E[grad w_down] = E[delta(x) phi_trained(x)^T]` from step one instead of a
+    noise-like gradient through random features.
+    """
+    if dst.w_gate.weight.shape != src.w_gate.weight.shape:
+        return False
+    if dst.w_up.weight.shape != src.w_up.weight.shape:
+        return False
+    dst.w_gate.weight.copy_(src.w_gate.weight)
+    dst.w_up.weight.copy_(src.w_up.weight)
+    dst.w_down.weight.zero_()
+    return True
+
+
 def _adamw_inv_preconditioner(
     param: torch.nn.Parameter, optimizer: torch.optim.Optimizer | None
 ) -> torch.Tensor | None:

@@ -33,6 +33,7 @@ from taiji.v7.elastic import (
     MatryoshkaLinear,
     PrefixEnergyTracker,
     V7SerialResidualBlock,
+    inherit_residual_features_,
     scale_floor_norm_v7,
 )
 from taiji.v7.event_core import V7AdditiveResidualGroup, V7ByteTextOrgan, V7EventGraphCore
@@ -1697,17 +1698,24 @@ class TaijiEventGraphV7(nn.Module):
         *,
         seed: int = 41,
         credit_directions: torch.Tensor | None = None,
+        p_scale: float | None = None,
     ) -> dict[str, Any]:
         before_params = self.count_parameters()
         tag = f"g{group_idx}_b{len(self.growth_lineage)}"
         new_ids = self.event_core.grow_units_neutral_(
-            group_idx, k_new, birth_tag=tag, seed=seed, credit_directions=credit_directions
+            group_idx,
+            k_new,
+            birth_tag=tag,
+            seed=seed,
+            credit_directions=credit_directions,
+            p_scale=p_scale,
         )
         ev = {
             "op": "grow_units_neutral",
             "group_idx": int(group_idx),
             "k_new": int(k_new),
             "new_unit_ids": new_ids,
+            "p_scale": None if p_scale is None else float(p_scale),
             "before_params": before_params,
             "after_params": self.count_parameters(),
         }
@@ -1723,6 +1731,7 @@ class TaijiEventGraphV7(nn.Module):
         prune_k: int = 0,
         threshold: float | None = None,
         min_units: int = 8,
+        protected: Sequence[int] = (),
     ) -> dict[str, Any]:
         before_params = self.count_parameters()
         before_u = self.event_core.u_counts[group_idx]
@@ -1739,6 +1748,8 @@ class TaijiEventGraphV7(nn.Module):
                 ]
             elif prune_k > 0:
                 selected = [int(i) for i in order[: min(int(prune_k), max_rm)]]
+        kept_out = {int(i) for i in protected}
+        selected = [i for i in selected if i not in kept_out]
         res = self.event_core.retire_and_compact_units_(group_idx, selected, min_units=min_units)
         ev = {
             "op": "prune_units_equal_standing",
@@ -1795,6 +1806,7 @@ class TaijiEventGraphV7(nn.Module):
         prune_k: int = 0,
         threshold: float | None = None,
         min_rank: int = 8,
+        protected: Sequence[int] = (),
     ) -> dict[str, Any]:
         before_params = self.count_parameters()
         before_r = self.event_core.r_counts[group_idx]
@@ -1809,6 +1821,8 @@ class TaijiEventGraphV7(nn.Module):
                 ]
             elif prune_k > 0:
                 selected = [int(i) for i in order[: min(int(prune_k), max_rm)]]
+        kept_out = {int(i) for i in protected}
+        selected = [i for i in selected if i not in kept_out]
         res = self.event_core.retire_and_compact_ranks_(group_idx, selected, min_rank=min_rank)
         ev = {
             "op": "prune_rec_rank_equal_standing",
@@ -1969,7 +1983,11 @@ class TaijiEventGraphV7(nn.Module):
 
     @torch.no_grad()
     def grow_serial_stage_neutral_(
-        self, *, hidden_mult: float | None = None, seed: int = 41
+        self,
+        *,
+        hidden_mult: float | None = None,
+        seed: int = 41,
+        inherit_from: int | None = None,
     ) -> dict[str, Any]:
         del seed
         before_params = self.count_parameters()
@@ -1980,6 +1998,16 @@ class TaijiEventGraphV7(nn.Module):
                 self.device
             )
         )
+        new_idx = len(self.serial_stages) - 1
+        src_idx = int(inherit_from) if inherit_from is not None else None
+        inherited = (
+            src_idx is not None
+            and 0 <= src_idx < new_idx
+            and inherit_residual_features_(
+                cast(V7SerialResidualBlock, self.serial_stages[new_idx]),
+                cast(V7SerialResidualBlock, self.serial_stages[src_idx]),
+            )
+        )
         self.gates.serial_stage_gates.append(1.0)
         cfg_d = self.cfg.to_dict()
         cfg_d["n_serial_stages"] = len(self.serial_stages)
@@ -1987,7 +2015,8 @@ class TaijiEventGraphV7(nn.Module):
         ev = {
             "op": "grow_serial_stage_neutral",
             "n_serial_stages": len(self.serial_stages),
-            "new_idx": len(self.serial_stages) - 1,
+            "new_idx": new_idx,
+            "inherit_from": src_idx if inherited else None,
             "before_params": before_params,
             "after_params": self.count_parameters(),
         }
@@ -2027,11 +2056,17 @@ class TaijiEventGraphV7(nn.Module):
 
     @torch.no_grad()
     def grow_expr_layer_neutral_(
-        self, *, hidden_mult: float | None = None, seed: int = 41
+        self,
+        *,
+        hidden_mult: float | None = None,
+        seed: int = 41,
+        inherit_from: int | None = None,
     ) -> dict[str, Any]:
         del seed
         before_params = self.count_parameters()
-        new_idx = self.expr_plane.grow_expr_layer_neutral_(hidden_mult=hidden_mult)
+        new_idx = self.expr_plane.grow_expr_layer_neutral_(
+            hidden_mult=hidden_mult, inherit_from=inherit_from
+        )
         self.gates.expr_layer_gates.append(1.0)
         cfg_d = self.cfg.to_dict()
         cfg_d["n_expr_layers"] = len(self.expr_plane.expr_layers)
@@ -2040,6 +2075,11 @@ class TaijiEventGraphV7(nn.Module):
             "op": "grow_expr_layer_neutral",
             "n_expr_layers": len(self.expr_plane.expr_layers),
             "new_idx": new_idx,
+            "inherit_from": (
+                int(inherit_from)
+                if inherit_from is not None and 0 <= int(inherit_from) < new_idx
+                else None
+            ),
             "before_params": before_params,
             "after_params": self.count_parameters(),
         }

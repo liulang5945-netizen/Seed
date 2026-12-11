@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 import torch
@@ -1239,3 +1239,303 @@ def test_v7_axis_lock_resets_on_success_and_unlocks_on_val_shift() -> None:
     assert "serial_stage" in ctrl.axis_locked
     ctrl._unlock_axes_on_val_shift(1.45)  # 0.05 better: the axis may be retried
     assert "serial_stage" not in ctrl.axis_locked
+
+
+def test_v7_unit_credit_birth_directions_maximise_first_step_gradient() -> None:
+    torch.manual_seed(21)
+    m = TaijiEventGraphV7(_tiny_v7_cfg())
+    g, d = 0, int(m.cfg.d_model)
+    ctrl = V7GrowthController(m.event_core.n_groups, V7GrowthConfig())
+    # Synthetic bypass gradient with a known spectrum: 10, 5, 2, then a noise floor.
+    gen = torch.Generator().manual_seed(5)
+    q_u, _ = torch.linalg.qr(torch.randn(d, d, generator=gen))
+    q_v, _ = torch.linalg.qr(torch.randn(d, d, generator=gen))
+    spec = torch.zeros(d)
+    spec[:3] = torch.tensor([10.0, 5.0, 2.0])
+    spec[3:] = torch.linspace(0.4, 0.1, d - 3)
+    credit = (q_u * spec) @ q_v.T
+    ctrl.group_stats[g].static_credit_mat = credit
+
+    dirs, meta = ctrl.get_credit_directions(m, g, max_rank=2)
+    assert dirs is not None
+    assert meta["credit_source"] == "w_w_grad" and meta["credit_rank"] == 2
+    total = float(spec.pow(2).sum())
+    assert meta["credit_energy_explained"] == pytest.approx(125.0 / total, abs=1e-4)
+    # A newborn's first-step gradient norm is `||grad W_w @ p|| / 2`: the top two directions.
+    assert (credit @ dirs).norm(dim=0).tolist() == pytest.approx([10.0, 5.0], rel=1e-3)
+    random_dirs = torch.linalg.qr(torch.randn(d, 4, generator=gen)).Q
+    assert float((credit @ random_dirs).norm(dim=0).max()) < 4.0
+    # Only coherent directions carry credit (s >= 0.1 * s_max); the rest fall back to random.
+    assert ctrl.get_credit_directions(m, g, max_rank=8)[1]["credit_rank"] == 3
+    assert ctrl.get_credit_directions(m, g + 5, max_rank=2)[0] is None
+    ctrl.group_stats[1].static_credit_mat = torch.zeros(d, d)
+    assert ctrl.get_credit_directions(m, 1, max_rank=2)[0] is None
+    # A narrower active band (device profile) is embedded, not discarded.
+    ctrl.group_stats[2].static_credit_mat = credit[: 2 * d // 3, : 2 * d // 3]
+    narrow = ctrl.get_credit_directions(m, 2, max_rank=1)[0]
+    assert narrow is not None and narrow.shape == (d, 1)
+    assert float(narrow[2 * d // 3 :].abs().max()) == 0.0
+
+    # Real model: the birth is function-preserving, at the live output scale, on the credit axes.
+    x = torch.randint(0, 256, (2, 16), dtype=torch.long)
+    core = m.event_core
+    u0 = int(core.u_counts[g])
+    p_scale = V7GrowthController.live_unit_p_scale(m, g)
+    with torch.no_grad():
+        base_lg = m.forward_stage1_byte_lm(x)
+    ev = m.grow_units_neutral_(g, 2, seed=5, credit_directions=dirs, p_scale=p_scale)
+    assert ev["p_scale"] == pytest.approx(p_scale)
+    with torch.no_grad():
+        assert torch.allclose(base_lg, m.forward_stage1_byte_lm(x), atol=1e-6, rtol=1e-6)
+    assert core.P.data[g, u0:, :].norm(dim=1).tolist() == pytest.approx(
+        [p_scale, p_scale], rel=1e-5
+    )
+    aligned = (core.P.data[g, u0:, :] / p_scale) @ dirs  # QR may flip signs, never directions
+    assert torch.allclose(aligned.abs(), torch.eye(2), atol=1e-4)
+
+    # The controller wires it end to end; the opt-outs restore the legacy birth exactly.
+    dec = V7GrowthDecision(should_grow=True, reason="t", axis="units", deltas={g: 1})
+    applied = ctrl.apply_growth_plan(m, dec, seed=77)
+    birth = cast(dict[str, Any], applied["unit_birth"][str(g)])
+    assert birth["credit_source"] == "w_w_grad" and birth["credit_rank"] == 1
+    u1 = int(core.u_counts[g])
+    assert float(core.P.data[g, u1 - 1].norm()) == pytest.approx(birth["p_scale"], abs=1e-4)
+    legacy = V7GrowthController(
+        core.n_groups, V7GrowthConfig(unit_credit_init=False, unit_p_scale_align=False)
+    )
+    legacy.group_stats[g].static_credit_mat = credit
+    off = legacy.apply_growth_plan(m, dec, seed=78)
+    assert off["unit_birth"][str(g)]["credit_source"] == "disabled"
+    assert float(core.P.data[g, int(core.u_counts[g]) - 1].norm()) == pytest.approx(1.0, abs=1e-5)
+
+
+def test_v7_young_cohorts_survive_prunes_and_resumes() -> None:
+    torch.manual_seed(22)
+    m = TaijiEventGraphV7(_tiny_v7_cfg())
+    cfg = V7GrowthConfig(cohort_verify_steps=2000)
+    ctrl = V7GrowthController(m.event_core.n_groups, cfg)
+    g = 0
+    core = m.event_core
+    u0, r0 = int(core.u_counts[g]), int(core.r_counts[g])
+    dec = V7GrowthDecision(should_grow=True, reason="t", axis="units", deltas={g: 6})
+    ctrl.apply_growth_plan(m, dec, seed=3)
+    ctrl.register_cohorts(m, dec, {"events": m.growth_lineage[-1:]}, step=10_000)
+    r_dec = V7GrowthDecision(should_grow=True, reason="t", axis="rec_rank", deltas={g: 2})
+    ctrl.register_cohorts(
+        m, r_dec, {"events": [m.grow_rec_rank_neutral_(g, 2, seed=4)]}, step=10_000
+    )
+    for ev in m.growth_lineage[-2:]:
+        ev["step"] = 10_000  # the training script stamps the optimizer step on every birth
+    young = list(range(u0, u0 + 6))
+    assert ctrl.protected_units(g, 11_999) == young
+    assert ctrl.protected_units(g, 12_000) == []  # of age: judged like everyone else
+    assert ctrl.protected_ranks(g, 11_999) == [r0, r0 + 1]
+    assert ctrl.protected_ranks(g, 12_000) == []
+
+    # The newborns score lowest, but the equal-prune cannot touch them before they are of age.
+    scores = torch.cat([torch.arange(1, u0 + 1, dtype=torch.float32), torch.zeros(6)])
+    ev = m.prune_units_equal_standing_(
+        g, scores, prune_k=8, protected=ctrl.protected_units(g, 10_500)
+    )
+    assert len(ev["removed_unit_ids"]) == 2  # only old units go; the six newborns stay
+    assert all(uid.startswith(f"g{g}_u") for uid in ev["removed_unit_ids"])
+    assert int(core.u_counts[g]) == u0 + 4
+
+    # The prune only moved older units: the cohort is rebased, not dropped.
+    fb = ctrl.record_prune_feedback(
+        {g: ev["removed_unit_ids"]},
+        {},
+        keep_units_by_group={g: list(ev["keep_indices"])},
+    )
+    assert fb == {g: {"grown_removed": 0}} and ctrl.micro_verification_failed is False
+    u_now = int(core.u_counts[g])
+    young = list(range(u_now - 6, u_now))
+    assert ctrl.protected_units(g, 10_600) == young
+    assert ctrl.protected_ranks(g, 10_600) == [r0, r0 + 1]  # the other axis is untouched
+    ctrl.group_stats[g].ema_unit_fisher = torch.ones(u_now)
+    assert ctrl._verify_cohorts(m, 12_000) == [
+        {
+            "step": 12_000,
+            "group": g,
+            "kind": "unit",
+            "age_steps": 2000,
+            "retention": 1.0,
+            "ineffective": False,
+            "streak": 0,
+        }
+    ]
+    # Without the keep list the range is no longer addressable: the verdict is dropped.
+    ctrl.register_cohorts(m, dec, {"events": [{"group_idx": g, "k_new": 1}]}, step=12_100)
+    assert ctrl.record_prune_feedback({g: ["g0_u1"]}) == {g: {"grown_removed": 0}}
+    assert ctrl.group_stats[g].cohorts == []
+
+    # A resume loses controller state: still-young births are rebuilt from the lineage ...
+    fresh = V7GrowthController(core.n_groups, cfg)
+    assert fresh.seed_cohorts_from_lineage(m, m.growth_lineage, step=10_700) == 1
+    assert fresh.protected_ranks(g, 10_700) == [r0, r0 + 1]
+    assert fresh.seed_cohorts_from_lineage(m, m.growth_lineage, step=12_000) == 0
+    # ... but a birth followed by a prune of the same axis is no longer addressable.
+    assert fresh.protected_units(g, 10_700) == []
+    m2 = TaijiEventGraphV7(_tiny_v7_cfg())
+    fresh2 = V7GrowthController(m2.event_core.n_groups, cfg)
+    d2 = V7GrowthDecision(should_grow=True, reason="t", axis="units", deltas={g: 4})
+    fresh2.apply_growth_plan(m2, d2, seed=9)
+    assert fresh2.seed_cohorts_from_lineage(m2, m2.growth_lineage, step=18_000) == 0  # un-stamped
+    for ev2 in m2.growth_lineage:
+        ev2["step"] = 17_000
+    assert fresh2.seed_cohorts_from_lineage(m2, m2.growth_lineage, step=18_000) == 1
+    assert fresh2.protected_units(g, 18_999) == [16, 17, 18, 19]
+    assert fresh2.protected_units(g, 19_000) == []
+
+
+def test_v7_macro_inherit_init_is_function_preserving_and_shares_trained_features() -> None:
+    torch.manual_seed(23)
+    m = TaijiEventGraphV7(_tiny_v7_cfg())
+    x = torch.randint(0, 256, (2, 16), dtype=torch.long)
+    inp, tgt = x[:, :-1], x[:, 1:].reshape(-1)
+
+    def _ce() -> torch.Tensor:
+        logits = m.forward_stage1_byte_lm(inp)
+        return F.cross_entropy(logits.reshape(-1, logits.shape[-1]), tgt)
+
+    opt = torch.optim.SGD(m.parameters(), lr=0.05)
+    for _ in range(3):  # make the existing blocks differ from a fresh neutral init
+        m.zero_grad(set_to_none=True)
+        _ce().backward()
+        opt.step()
+    with torch.no_grad():
+        base = m.forward_stage1_byte_lm(x)
+
+    ctrl = V7GrowthController(m.event_core.n_groups, V7GrowthConfig(macro_inherit_init=True))
+    s_applied = ctrl.apply_growth_plan(
+        m, V7GrowthDecision(should_grow=True, reason="t", axis="serial_stage"), seed=1
+    )
+    e_applied = ctrl.apply_growth_plan(
+        m, V7GrowthDecision(should_grow=True, reason="t", axis="expr_layer"), seed=1
+    )
+    assert s_applied["events"][0]["inherit_from"] == 0
+    assert e_applied["events"][0]["inherit_from"] == 0
+    with torch.no_grad():
+        assert torch.allclose(base, m.forward_stage1_byte_lm(x), atol=1e-5, rtol=1e-5)
+
+    # Serial stage: trained hidden pathway, output edge at zero.
+    s0 = cast(V7SerialResidualBlock, m.serial_stages[0])
+    s1 = cast(V7SerialResidualBlock, m.serial_stages[1])
+    assert torch.equal(s1.w_gate.weight, s0.w_gate.weight)
+    assert torch.equal(s1.w_up.weight, s0.w_up.weight)
+    assert float(s1.w_down.weight.detach().abs().max()) == 0.0
+    # Expression layer: trained recurrence + hidden pathway, both output edges at zero.
+    e0 = cast(V7ExprBlock, m.expr_plane.expr_layers[0])
+    e1 = cast(V7ExprBlock, m.expr_plane.expr_layers[1])
+    assert isinstance(e1.rec, GatedDeltaNetRecurrence)
+    for (name, p0), (_, p1) in zip(
+        e0.rec.named_parameters(), e1.rec.named_parameters(), strict=True
+    ):
+        if name == "w_v.weight":
+            assert float(p1.detach().abs().max()) == 0.0 and float(p0.detach().abs().max()) > 0.0
+        else:
+            assert torch.equal(p0, p1)
+    assert torch.equal(e1.ffn.w_gate.weight, e0.ffn.w_gate.weight)
+    assert torch.equal(e1.ffn.w_up.weight, e0.ffn.w_up.weight)
+    assert float(e1.ffn.w_down.weight.detach().abs().max()) == 0.0
+
+    # The output edges are first-order: the inherited block is trained from step one.
+    m.zero_grad(set_to_none=True)
+    _ce().backward()
+    assert s1.w_down.weight.grad is not None
+    assert float(s1.w_down.weight.grad.abs().max()) > 0.0
+    assert e1.rec.w_v.weight.grad is not None
+    assert float(e1.rec.w_v.weight.grad.abs().max()) > 0.0
+    assert e1.ffn.w_down.weight.grad is not None
+    assert float(e1.ffn.w_down.weight.grad.abs().max()) > 0.0
+
+    # Legacy birth: a fresh neutral block shares nothing with its sibling.
+    legacy = V7GrowthController(m.event_core.n_groups, V7GrowthConfig(macro_inherit_init=False))
+    legacy_applied = legacy.apply_growth_plan(
+        m, V7GrowthDecision(should_grow=True, reason="t", axis="serial_stage"), seed=2
+    )
+    assert legacy_applied["events"][0]["inherit_from"] is None
+    s2 = cast(V7SerialResidualBlock, m.serial_stages[2])
+    assert not torch.equal(s2.w_gate.weight, s0.w_gate.weight)
+    assert not torch.equal(s2.w_up.weight, s0.w_up.weight)
+    assert float(s2.w_down.weight.detach().abs().max()) == 0.0
+
+
+def test_v7_unit_birth_gradient_leads_with_bypass_credit_then_lag_terms() -> None:
+    """`grad R_new = (1 - c) (sum_k rho^k M_k) p`: `M_0` is the bypass gradient `grad W_w`,
+    `M_k` the lag-k input/output gradient cross-correlation and
+    `rho = c - b_s * eta * (1 - c)` the retention of the newborn's own leaky loop
+    (`Z_next = c * Z + (1 - c) * tanh(v - b_s * A)`, ~0.37 at birth, where `1 - c = 1/2`).
+    The leading term is `(grad W_w) @ p / 2`.
+    """
+    torch.manual_seed(24)
+    m = TaijiEventGraphV7(_tiny_v7_cfg())
+    g = 0
+    core = m.event_core
+    u0 = int(core.u_counts[g])
+    m.grow_units_neutral_(g, 2, seed=6)
+    m.train()
+    x = torch.randint(0, 256, (2, 16), dtype=torch.long)
+
+    def _birth_grad(one_minus_c: float) -> tuple[torch.Tensor, torch.Tensor]:
+        m.zero_grad(set_to_none=True)
+        logits = m.forward_stage1_byte_lm(x[:, :-1])
+        F.cross_entropy(logits.reshape(-1, logits.shape[-1]), x[:, 1:].reshape(-1)).backward()
+        assert core.W_w.grad is not None and core.R.grad is not None
+        assert core.P.grad is not None
+        return (
+            core.R.grad[g][:, u0:],
+            one_minus_c * (core.W_w.grad[g] @ core.P.data[g, u0:, :].T),
+        )
+
+    # In the loop-intact model the leading term dominates; the lag terms are the remainder.
+    got, want = _birth_grad(0.5)
+    assert float(F.cosine_similarity(got.flatten(), want.flatten(), dim=0)) > 0.99
+    assert core.P.grad is not None
+    assert float(core.P.grad[g, u0:, :].abs().max()) == 0.0  # own output edge: 2nd order
+
+    # Per step, exactly: `dL/dr_new = (g_c . p + G_in) / 2`. Only the first term depends on `p`.
+    d = int(m.cfg.d_model)
+    u_m, r_m = int(max(core.u_counts)), int(max(core.r_counts))
+    names = (
+        "KVQP_w",
+        "Pm_w",
+        "RCLW_w",
+        "W_out_w",
+        "W_in_w",
+        "P_w",
+        "c_b",
+        "L_b",
+        "W_b",
+        "b_s",
+        "eta_s",
+    )
+    kw = dict(zip(names, core.prepare_packed_weights(d_a=d, u_m=u_m, r_m=r_m), strict=True))
+    h0 = torch.randn(core.n_groups, 3, d)
+    z0 = torch.zeros(core.n_groups, 3, u_m)
+    a0 = torch.zeros(core.n_groups, 3, u_m)
+    q0, x0 = torch.randn(core.n_groups, 3, d), torch.randn(core.n_groups, 3, d)
+    g_h, g_a = torch.randn_like(h0), torch.randn_like(a0)
+    g_z = torch.zeros_like(z0)
+    g_z[g, :, u0] = torch.linspace(-1.0, 1.0, 3)  # arbitrary upstream state gradient
+
+    def _residual(p_row: torch.Tensor) -> torch.Tensor:
+        core.P.data[g, u0] = p_row
+        h_n, z_n, a_n = core.step_patch_batched(
+            h0, z0, a0, q0, x0, u_m=u_m, d_a=d, d_ref=1.0, energy_ratio=1.0, **kw
+        )
+        r_grad, w_grad = torch.autograd.grad(
+            [h_n, z_n, a_n], [core.R, core.W_w], grad_outputs=[g_h, g_z, g_a]
+        )
+        return r_grad[g][:, u0] - 0.5 * (w_grad[g] @ p_row)
+
+    res = [_residual(torch.eye(d)[3]), _residual(torch.eye(d)[11] * 2.0)]
+    assert float(res[0].norm()) > 0.0
+    assert torch.allclose(res[0], res[1], atol=1e-5, rtol=1e-4)
+
+    # Cut the loop (c -> 0, eta -> 0): `1 - c -> 1` and the bypass term is the whole gradient.
+    core.c_bias.data[g, u0:] = -30.0
+    core.eta_raw.data[g, u0:] = -30.0
+    got, want = _birth_grad(1.0)
+    assert float(F.cosine_similarity(got.flatten(), want.flatten(), dim=0)) > 1 - 1e-5
+    assert float(got.norm() / want.norm()) == pytest.approx(1.0, rel=1e-4)

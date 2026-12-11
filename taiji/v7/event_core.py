@@ -919,6 +919,7 @@ class V7EventGraphCore(nn.Module):
         birth_tag: str = "b",
         seed: int = 41,
         credit_directions: torch.Tensor | None = None,
+        p_scale: float | None = None,
     ) -> list[str]:
         if k_new <= 0:
             return []
@@ -953,6 +954,9 @@ class V7EventGraphCore(nn.Module):
             raw = torch.randn(d, k_new, generator=gen, device=dev, dtype=torch.float64)
         p_new_cols, _ = torch.linalg.qr(raw)
         p_new_rows = p_new_cols[:, :k_new].T.to(device=dev, dtype=dt)  # (k_new, d)
+        if p_scale is not None and float(p_scale) != 1.0:
+            # match the live output scale of the group's units (init norm is ~sqrt(d/u), not 1)
+            p_new_rows = p_new_rows * float(p_scale)
 
         if new_max > old_max:
             pad_u = new_max - old_max

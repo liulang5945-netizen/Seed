@@ -269,6 +269,9 @@ class V7GrowthConfig:
     cohort_verify_steps: int = 2000
     cohort_fisher_ratio: float = 0.15
     cohort_min_retention: float = 0.5
+    unit_credit_init: bool = True
+    unit_p_scale_align: bool = True
+    macro_inherit_init: bool = True
     rec_rank_step: int = 16
     max_rec_rank: int = 96
     max_rec_rank_ratio: float = 0.5
@@ -365,6 +368,18 @@ def _cosine_even_odd(even: torch.Tensor | None, odd: torch.Tensor | None, obs: i
     if denom <= 1e-18:
         return 0.0
     return max(-1.0, min(1.0, float((even * odd).sum().item()) / denom))
+
+
+def _rebase_cohort(coh: dict[str, Any], keep: Sequence[int] | None) -> dict[str, Any] | None:
+    """Map a cohort's `[lo, hi)` onto post-compaction indices; `None` if a member was pruned."""
+    if not keep:
+        return None
+    pos = {int(old): new for new, old in enumerate(keep)}
+    lo, hi = int(coh["lo"]), int(coh["hi"])
+    if any(i not in pos for i in range(lo, hi)):
+        return None
+    new_lo = pos[lo]  # compaction preserves order, so the cohort stays contiguous
+    return {**coh, "lo": new_lo, "hi": new_lo + (hi - lo)}
 
 
 def _quantize_units(raw: float, *, align: int, lo: int, hi: int) -> int:
@@ -909,6 +924,81 @@ class V7GrowthController:
             )
         return None
 
+    def get_credit_directions(
+        self, model: Any, g_idx: int, max_rank: int
+    ) -> tuple[torch.Tensor | None, dict[str, Any]]:
+        """Output-space birth directions for a group's new units, from the static credit matrix.
+
+        `static_credit_mat` is the bypass gradient `grad W_w` laid out `[input, output]`.
+        A newborn's state is identically zero, so `c = sigmoid(0) = 1/2` and its first-step
+        input gradient is `grad R_new = (1 - c) (sum_k rho^k M_k) @ p`: `M_0` is `grad W_w`,
+        `M_k` the lag-k input/output gradient cross-correlation and
+        `rho = c - b_s * eta * (1 - c)` the retention of the unit's own leaky loop (~0.37 at
+        birth). The leading energy is maximised by the right singular vectors of `grad W_w`.
+        """
+        meta: dict[str, Any] = {
+            "credit_source": "none",
+            "credit_rank": 0,
+            "credit_energy_explained": 0.0,
+        }
+        if not (0 <= g_idx < len(self.group_stats)) or int(max_rank) <= 0:
+            return None, dict(meta)
+        c_mat = self.group_stats[g_idx].static_credit_mat
+        d = int(model.cfg.d_model)
+        if c_mat is None or c_mat.ndim != 2:
+            return None, dict(meta)
+        c_mat = c_mat.detach().float()
+        d_a = int(c_mat.shape[0])
+        if d_a <= 0 or d_a > d or int(c_mat.shape[1]) != d_a:
+            return None, dict(meta)
+        _, s, vh = torch.linalg.svd(c_mat, full_matrices=False)
+        energy = s.pow(2)
+        total = float(energy.sum().item())
+        if total <= 1e-12 or s.numel() == 0:
+            return None, dict(meta)
+        coherent = int((s >= 0.1 * float(s[0].item())).sum().item())
+        rank = min(int(max_rank), coherent)
+        if rank <= 0:
+            return None, dict(meta)
+        dirs = vh.T[:, :rank]
+        if d_a < d:
+            # a device profile may run a narrower active band: a birth direction must sit in it
+            dirs = torch.nn.functional.pad(dirs, (0, 0, 0, d - d_a))
+        return dirs.detach().clone(), {
+            "credit_source": "w_w_grad",
+            "credit_rank": rank,
+            "credit_energy_explained": round(float(energy[:rank].sum().item()) / total, 4),
+        }
+
+    @staticmethod
+    @torch.no_grad()
+    def live_unit_p_scale(model: Any, g_idx: int) -> float:
+        """Median output-row norm of a group's live units: the scale a newborn should match."""
+        core = model.event_core
+        u_g = int(core.u_counts[g_idx])
+        if u_g <= 0:
+            return 1.0
+        med = float(core.P.data[g_idx, :u_g, :].float().norm(dim=1).median().item())
+        return med if math.isfinite(med) and med > 0.0 else 1.0
+
+    def protected_units(self, g_idx: int, step: int) -> list[int]:
+        """Units too young (in optimizer steps) to be judged by the equal-prune."""
+        return self._protected_indices(g_idx, "unit", step)
+
+    def protected_ranks(self, g_idx: int, step: int) -> list[int]:
+        """Rank slices too young (in optimizer steps) to be judged by the equal-prune."""
+        return self._protected_indices(g_idx, "rank", step)
+
+    def _protected_indices(self, g_idx: int, kind: str, step: int) -> list[int]:
+        horizon = int(self.cfg.cohort_verify_steps)
+        if horizon <= 0 or not (0 <= g_idx < len(self.group_stats)):
+            return []
+        out: set[int] = set()
+        for coh in self.group_stats[g_idx].cohorts:
+            if coh["kind"] == kind and int(step) - int(coh["born_step"]) < horizon:
+                out.update(range(int(coh["lo"]), int(coh["hi"])))
+        return sorted(out)
+
     def shift_windows(self, delta: float) -> None:
         """Rebase the plateau windows onto a measured level shift, keeping the trend intact."""
         d = float(delta)
@@ -1023,10 +1113,19 @@ class V7GrowthController:
         self,
         removed_units_by_group: Mapping[int, Sequence[str]] | None = None,
         removed_ranks_by_group: Mapping[int, int] | None = None,
+        keep_units_by_group: Mapping[int, Sequence[int]] | None = None,
+        keep_ranks_by_group: Mapping[int, Sequence[int]] | None = None,
     ) -> dict[int, Any]:
-        """A prune that drops grown units is itself a failed verification of the micro axes."""
+        """A prune that drops grown units is itself a failed verification of the micro axes.
+
+        Compaction re-indexes saliency, so a cohort is only addressable through the keep
+        list. One that survived the prune intact is rebased onto its new range and keeps
+        both its age exemption and its pending verdict; anything else loses its verdict.
+        """
         units_removed: Mapping[int, Sequence[str]] = removed_units_by_group or {}
         ranks_removed: Mapping[int, int] = removed_ranks_by_group or {}
+        keep_units: Mapping[int, Sequence[int]] = keep_units_by_group or {}
+        keep_ranks: Mapping[int, Sequence[int]] = keep_ranks_by_group or {}
         out: dict[int, Any] = {}
         for gi, st in enumerate(self.group_stats):
             removed = [str(u) for u in units_removed.get(gi, [])]
@@ -1035,15 +1134,61 @@ class V7GrowthController:
             if grown:
                 self.micro_verification_failed = True
             if removed or r_removed:
-                # compaction re-indexes saliency: cohorts on that axis lose their verdict
-                st.cohorts = [
-                    c
-                    for c in st.cohorts
-                    if (c["kind"] == "unit" and not removed)
-                    or (c["kind"] == "rank" and not r_removed)
-                ]
+                rebased: list[dict[str, Any]] = []
+                for coh in st.cohorts:
+                    if coh["kind"] == "unit" and removed:
+                        moved: dict[str, Any] | None = _rebase_cohort(coh, keep_units.get(gi))
+                    elif coh["kind"] == "rank" and r_removed:
+                        moved = _rebase_cohort(coh, keep_ranks.get(gi))
+                    else:
+                        moved = coh
+                    if moved is not None:
+                        rebased.append(moved)
+                st.cohorts = rebased
                 out[gi] = {"grown_removed": len(grown)}
         return out
+
+    def seed_cohorts_from_lineage(
+        self, model: Any, lineage: Sequence[dict[str, Any]], *, step: int
+    ) -> int:
+        """Rebuild still-young cohorts after a resume: controller state is not persisted.
+
+        A birth is addressable only while no prune has compacted the same axis of the same
+        group since, so the scan stops at the first such prune.
+        """
+        horizon = int(self.cfg.cohort_verify_steps)
+        if horizon <= 0:
+            return 0
+        core = model.event_core
+        rev = list(lineage)[::-1]
+        rebuilt = 0
+        for gi, st in enumerate(self.group_stats):
+            if gi >= core.n_groups or st.cohorts:
+                continue
+            n_units, n_ranks = int(core.u_counts[gi]), int(core.r_counts[gi])
+            for kind, grow_op, prune_op, size in (
+                ("unit", "grow_units_neutral", "prune_units_equal_standing", n_units),
+                ("rank", "grow_rec_rank_neutral", "prune_rec_rank_equal_standing", n_ranks),
+            ):
+                for ev in rev:
+                    op = str(ev.get("op", ""))
+                    if op == prune_op and int(ev.get("group_idx", -1)) == gi:
+                        break
+                    if op != grow_op or int(ev.get("group_idx", -1)) != gi:
+                        continue
+                    born = int(ev.get("step", -1))
+                    if born < 0 or int(step) - born >= horizon:
+                        break
+                    if kind == "unit":
+                        lo, hi = size - int(ev.get("k_new", 0)), size
+                    else:
+                        lo = int(ev.get("before_rec_rank", -1))
+                        hi = min(int(ev.get("after_rec_rank", -1)), size)
+                    if 0 <= lo < hi:
+                        st.cohorts.append({"kind": kind, "lo": lo, "hi": hi, "born_step": born})
+                        rebuilt += 1
+                    break
+        return rebuilt
 
     def seed_micro_yield_from_lineage(self, lineage: Sequence[dict[str, Any]]) -> bool:
         """Carry the latest prune verdict across a resume (controller state is not persisted)."""
@@ -1068,10 +1213,30 @@ class V7GrowthController:
     ) -> dict[str, Any]:
         before_params = model.count_parameters()
         events: list[dict[str, Any]] = []
+        unit_birth: dict[str, Any] = {}
         if decision.axis == "units":
             for gi, k_new in sorted(decision.deltas.items()):
-                if k_new > 0:
-                    events.append(model.grow_units_neutral_(gi, k_new, seed=seed + gi))
+                if k_new <= 0:
+                    continue
+                if self.cfg.unit_credit_init:
+                    dirs, credit_meta = self.get_credit_directions(model, gi, max_rank=k_new)
+                else:
+                    dirs = None
+                    credit_meta = {
+                        "credit_source": "disabled",
+                        "credit_rank": 0,
+                        "credit_energy_explained": 0.0,
+                    }
+                p_scale = self.live_unit_p_scale(model, gi) if self.cfg.unit_p_scale_align else None
+                events.append(
+                    model.grow_units_neutral_(
+                        gi, k_new, seed=seed + gi, credit_directions=dirs, p_scale=p_scale
+                    )
+                )
+                unit_birth[str(gi)] = {
+                    **credit_meta,
+                    "p_scale": None if p_scale is None else round(float(p_scale), 4),
+                }
         elif decision.axis == "rec_rank":
             for gi, kr in sorted(decision.deltas.items()):
                 if kr > 0:
@@ -1081,9 +1246,11 @@ class V7GrowthController:
         elif decision.axis == "cog_dim":
             events.append(model.grow_cog_dim_neutral_(decision.scalar_delta, seed=seed))
         elif decision.axis == "serial_stage":
-            events.append(model.grow_serial_stage_neutral_(seed=seed))
+            inherit = len(model.serial_stages) - 1 if self.cfg.macro_inherit_init else None
+            events.append(model.grow_serial_stage_neutral_(seed=seed, inherit_from=inherit))
         elif decision.axis == "expr_layer":
-            events.append(model.grow_expr_layer_neutral_(seed=seed))
+            inherit = len(model.expr_plane.expr_layers) - 1 if self.cfg.macro_inherit_init else None
+            events.append(model.grow_expr_layer_neutral_(seed=seed, inherit_from=inherit))
         elif decision.axis == "window":
             events.append(model.expand_window_neutral_(decision.scalar_delta))
         elif decision.axis == "evidence_head":
@@ -1105,5 +1272,6 @@ class V7GrowthController:
             "before_params": before_params,
             "after_params": model.count_parameters(),
             "events": events,
+            "unit_birth": unit_birth,
             "topology": model.topology_summary(),
         }

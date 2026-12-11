@@ -19,6 +19,7 @@ import torch.nn.functional as F
 from taiji.v7.elastic import (
     MatryoshkaLinear,
     V7SerialResidualBlock,
+    inherit_residual_features_,
     rand_tensor,
     scale_floor_norm_v7,
 )
@@ -982,11 +983,14 @@ class V7ExpressionPlane(nn.Module):
         self.work_buffer_cap = int(new_cap)
 
     @torch.no_grad()
-    def grow_expr_layer_neutral_(self, *, hidden_mult: float | None = None) -> int:
+    def grow_expr_layer_neutral_(
+        self, *, hidden_mult: float | None = None, inherit_from: int | None = None
+    ) -> int:
         mult = float(self.serial_hidden_mult if hidden_mult is None else hidden_mult)
         h_dim = max(self.d_model, int(round(self.d_model * mult)))
         dev = self.expr_lm_head.weight.device
         dt = self.expr_lm_head.weight.dtype
+        new_idx = len(self.expr_layers)
         self.expr_layers.append(
             V7ExprBlock(
                 self.d_model,
@@ -1000,7 +1004,19 @@ class V7ExpressionPlane(nn.Module):
                 dtype=dt,
             ).to(dev)
         )
-        return len(self.expr_layers) - 1
+        if inherit_from is not None and 0 <= int(inherit_from) < new_idx:
+            self._inherit_layer_features_(
+                cast(V7ExprBlock, self.expr_layers[new_idx]),
+                cast(V7ExprBlock, self.expr_layers[int(inherit_from)]),
+            )
+        return new_idx
+
+    @torch.no_grad()
+    def _inherit_layer_features_(self, dst: V7ExprBlock, src: V7ExprBlock) -> bool:
+        """Function-preserving warm start: trained recurrence + hidden pathway, outputs at zero."""
+        dst.rec.load_state_dict(src.rec.state_dict())
+        dst.rec.zero_init_output_()
+        return inherit_residual_features_(dst.ffn, src.ffn)
 
     @torch.no_grad()
     def prune_expr_layer_exact_(self, layer_idx: int, *, min_layers: int = 1) -> bool:

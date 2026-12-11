@@ -757,6 +757,9 @@ def _record_growth_applied_v7(
     growth_ctrl.last_growth_val_loss = float(val_loss)
     if model is not None and applied is not None:
         growth_ctrl.register_cohorts(model, decision, applied, step=step)
+        for ev in applied.get("events", []):
+            if "group_idx" in ev:
+                ev["step"] = int(step)  # lets a resume rebuild cohorts that are still young
 
     if decision.axis == "units":
         for gi, k_new in decision.deltas.items():
@@ -819,7 +822,11 @@ def _try_equal_standing_prune_v7(
         med = float(torch.median(scores).item())
         thresh = float(args.prune_thresh_ratio) * med
         ev = model.prune_units_equal_standing_(
-            g_i, scores, threshold=thresh, min_units=int(args.prune_min_units)
+            g_i,
+            scores,
+            threshold=thresh,
+            min_units=int(args.prune_min_units),
+            protected=growth_ctrl.protected_units(g_i, int(step)),
         )
         rem_ids = list(ev["removed_unit_ids"])
         if rem_ids:
@@ -832,7 +839,13 @@ def _try_equal_standing_prune_v7(
         r_scores, _ = growth_ctrl.get_rank_fisher_scores(model, g_i)
         r_med = float(torch.median(r_scores).item())
         r_thresh = float(args.prune_thresh_ratio) * r_med
-        r_ev = model.prune_rec_rank_equal_standing_(g_i, r_scores, threshold=r_thresh, min_rank=8)
+        r_ev = model.prune_rec_rank_equal_standing_(
+            g_i,
+            r_scores,
+            threshold=r_thresh,
+            min_rank=8,
+            protected=growth_ctrl.protected_ranks(g_i, int(step)),
+        )
         r_rem = list(r_ev["removed_rank_ids"])
         if r_rem:
             removed_ranks_by_group[g_i] = len(r_rem)
@@ -896,7 +909,12 @@ def _try_equal_standing_prune_v7(
         # Keep the pre-prune trend, rebased onto the post-prune level, so a val-neutral
         # prune costs no plateau statistics.
         growth_ctrl.shift_windows(ctrl_shift)
-    prune_feedback = growth_ctrl.record_prune_feedback(removed_ids_by_group, removed_ranks_by_group)
+    prune_feedback = growth_ctrl.record_prune_feedback(
+        removed_ids_by_group,
+        removed_ranks_by_group,
+        keep_units_by_group=keep_indices_by_group,
+        keep_ranks_by_group=keep_ranks_by_group,
+    )
     for g_i in set(keep_indices_by_group) | set(keep_ranks_by_group):
         if 0 <= g_i < len(growth_ctrl.group_stats):
             st_g = growth_ctrl.group_stats[g_i]
@@ -1017,6 +1035,9 @@ def main() -> None:
     parser.add_argument("--grow-min-coherence", type=float, default=0.15)
     parser.add_argument("--grow-max-ineffective", type=int, default=2)
     parser.add_argument("--grow-cohort-verify-steps", type=int, default=2000)
+    parser.add_argument("--no-unit-credit-init", action="store_true")
+    parser.add_argument("--no-unit-p-scale-align", action="store_true")
+    parser.add_argument("--no-macro-inherit-init", action="store_true")
     parser.add_argument("--grow-unlock-val-shift", type=float, default=0.05)
     parser.add_argument("--grow-max-params", type=int, default=20_000_000)
     parser.add_argument("--grow-max-units-delta", type=int, default=16)
@@ -1190,6 +1211,9 @@ def main() -> None:
         min_grad_coherence=float(args.grow_min_coherence),
         max_consecutive_ineffective_growths=int(args.grow_max_ineffective),
         cohort_verify_steps=int(args.grow_cohort_verify_steps),
+        unit_credit_init=not bool(args.no_unit_credit_init),
+        unit_p_scale_align=not bool(args.no_unit_p_scale_align),
+        macro_inherit_init=not bool(args.no_macro_inherit_init),
         unlock_val_shift=float(args.grow_unlock_val_shift),
         max_params=int(args.grow_max_params),
         max_units_per_group_delta=max(4, int(args.grow_max_units_delta)),
@@ -1204,6 +1228,9 @@ def main() -> None:
     growth_ctrl = V7GrowthController(model.event_core.n_groups, grow_cfg)
     warmstart_info["micro_yield_seeded"] = growth_ctrl.seed_micro_yield_from_lineage(
         model.growth_lineage
+    )
+    warmstart_info["cohorts_seeded"] = growth_ctrl.seed_cohorts_from_lineage(
+        model, model.growth_lineage, step=start_step
     )
     warmup_mgr = V7ParamGroupWarmupManager(default_warmup_steps=int(args.growth_warmup_steps))
     cadence = _resolve_byte_budget_cadence(
