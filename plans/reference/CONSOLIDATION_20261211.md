@@ -1,0 +1,98 @@
+# Taiji / Seed 推进收束与阶段盘点（2026-12-11）
+
+> [收束·阶段总账] — 2026-12-11。总结 `2026-12-08 → 2026-12-11` 的推进：**`v6` 主线已落地提交并在首轮真实零扰动自然生长后按墙钟收训**；**`v6` 自校准/设备激活与 `TaijiEventGraphV7` 模块化重写已在工作树完成并通过本地门禁（尚未提交）**；**`v7` 阶段一蒸馏 → 纯 v7 续训已跑过 A/B 两段（B 段在 `step=12,800` 进程退出、续跑点已留）**；同期完成一次全量质量审计，5 项 P0 修复已合入主线（`16bf3aae2`）。本页只做收束与指针，不改变任何已提交契约；历史阶段边界见 [CONSOLIDATION_20261126](CONSOLIDATION_20261126.md)。
+
+## 1. 提交面与时间线
+
+| 时间（+08:00） | 提交 | 内容 |
+|---|---|---|
+| 2026-12-08 20:48 | `64d692624` | `v5` 生长：SVD credit-rank 阈值跨平台确定化（本次收束的基线） |
+| 2026-12-10 16:14 | `3d6c64897` | **`v6` 落地**：`TaijiEventGraphV6`、五轴自然生长、22 条运行时对齐、`v5→v6` 蒸馏/评测/启动器、2 个 v6 测试文件、README 里程碑（14 文件） |
+| 2026-12-10 17:31 | `a182a8ce1` | 产品官网按 `TaijiEventGraphV6` 事实重写内容（`design/seed-product-site/`） |
+| 2026-12-10 17:57 | `615bac231` | 官网新增原理图与中英双语（`content.js` 单文案源 + 漂移检测） |
+| 2026-12-11 13:0x | `16bf3aae2` | **质量修复合入**：认证中间件异常透传、会话 id 校验、恢复后 dynamics 归整、N36 build 一次性、R2 归档读取回退（12 文件，+411/−40；详见 [QA 报告](../../reports/QA_FULL_TEST_20261210.md)） |
+
+> 时点提醒：`plans/MAINLINE.md` §0.3′ 的 `N31–N37` 队列写于 2026-11-26；`v5 / v6 / v7` 是其后以 `README`＋`plans/reference` 报告承载的算法主线，**不是** N 队列的延续编号。
+
+## 2. `v6` 收束（训练与证据）
+
+- **训练形态**：`scripts/training/distill_v5_to_v6_stage1.py`，`v6_seed_small`（`d_model=192` 起点），`B=32 / L=512`，CPU `threads=12`，`--continue-lr-schedule --no-warmstart-organ --enable-equal-prune --prune-every-evals 16 --grow-pressure-threshold 0.45 --grow-bus-step 16 --grow-max-units-delta 16 --max-wall-s 10800`，从 `step=65,200` 续训。
+- **终止方式**：`step=75,310` 触发 `--max-wall-s 10800`（3h）**干净停止**（不是崩溃、不是能力门）；`data/v6_stage1_local/` 在 2026-12-10 18:54 生成本轮 scorecard。
+- **结构变化**：全程 **1 次**生长——`step=64,000` `bus_dim 192→224`、参数 `8,078,173 → 10,785,277`（零扰动，`val 1.3757 → 1.3758`，见 `data/v6_stage1_local/growth_receipts.jsonl`）；**0 次**等权修剪（该目录无 `prune_receipts.jsonl`）。
+- **收尾读数**（`opt_step=75,000`，`total_params=10,785,277`，`d_model=224 / d_ref=192`，4 组 × `u=96` / `rank=24`，1 serial stage / 1 expr layer / 3 evidence heads / `work_buffer=64`）：
+  - 语言：`val_v9_16x8x512 bpb=1.8633`（ce `1.2916`）、`val_v7_8x8x512 bpb=2.3522`、上下文 `128/256/512 bpb=2.0573/2.0175/1.9599`；
+  - 复制/世界：in-context `gap75 +0.6273 bpb`（`gap147 −0.0797 / gap219 −0.1272`），`world_pred cos_next=0.9342 / mse=0.01181`，证据读出 `discrimination=0.1589 / cross_topic=0.6338`；
+  - 六域 `bpb`：`modern_zh 1.3837 / qa 1.9537 / math 1.6017 / python 2.2881 / english 1.7363 / classical 2.7335`；
+  - 生成：greedy UTF-8 合法率 `0.97–1.0`（`zh_math/en_prose/py_code = 1.0`），`dist3` 仍为局部复读（`py 0.36 / incontext_mem 0.47`）。
+  - 与 `opt_step=50,200` 的旧 scorecard 相比：`val_v9 1.9325→1.8633`、`gap75 0.5291→0.6273`、`modern_zh 1.4614→1.3837`、`world cos 0.9263→0.9342` 均改善；`math_logic 1.5300→1.6017`、`cross_topic 0.7427→0.6338` 变差（后者是证据读出跨话题分离度，非能力门）。
+- **口径提醒（沿用 `.workbuddy/memory/2026-12-10.md` 工作日志）**：`ctrl_val_loss` 是同一验证流按 7:3 切出的**后 30% 控制器切片**，不是独立对照臂，对外材料不得写成「对照模型」。
+- **证据边界**：`data/` 被 `.gitignore` 整目录忽略（CI 契约 §2.3），以上均为**本机读数**，不可作为跨机复现证据；可跨机的只有提交里的代码/测试与 [QA 报告](../../reports/QA_FULL_TEST_20261210.md) 的复现口径。
+
+## 3. `v6` 生长后自校准与设备激活（工作树未提交）
+
+- `taiji/v6_self_calibration.py`（444 行，新增）：**与等权修剪解耦的连续稳态自校准 `g∈[0,1]`**——新生长块先 `settling`（默认 4 次 eval，`g=1.0`）→ 逐步下探（`probe_step=0.25`）→ 在线联合 eval 检出承重阻力即停在 `resting_equilibrium`（不 rollback、保留已学记忆）→ 一路零阻力到 `g=0` 才**物理切除**该冗余子块；后续容量压力按 `0.5→0.75→1.0` 先唤醒储备，再用观测到的保留率调整生长步幅。
+- 未提交的配套改动（`git diff --stat`）：`taiji/event_graph_v6.py +1,676`（稳态 gate bank、旧 capsule 默认 `g=1.0` 严格加载、serial/expr 结构面、GRU gate 扩宽等）、`v6_growth_controller.py +33`、`event_v6_runtime.py +14`、`distill_v5_to_v6_stage1.py +353`（含 `_rebuild_adamw_preserving_state_v6` 扩展）、`plans/reference/CURRICULUM-CORPUS-PLAN_20261203.md +71`。
+- 验证：`tests/test_v6_self_calibration_and_device_activation_20261210.py`（367 行）与 v7 测试合计 **16/16 passed（6.2s）**；`ruff` / `black --check` 对 17 个新增文件全绿。
+- 风险：这些改动与**已提交** `event_graph_v6.py` 同文件，建议作为独立的 `feat(v6-growth)` 提交并附「旧 capsule 仍严格加载、action 档恢复语义不变」的回归读数；训练进程当时已加载旧代码，未受污染。
+
+## 4. `v7` 开题：模块化事件图 + 表达面弹性（工作树未提交）
+
+- **包结构** `taiji/v7/`（约 8,600 行）：`config`（473）、`model`（2,409）、`event_core`（1,211）、`expr_plane`（895）、`elastic`（392）、`growth_controller`（821）、`homeostasis`（814）、`cognitive_ports`（1,358）、`runtime`（148）、`__init__`（123）。
+- **架构要点**（`SCHEMA="taiji-native-event-graph-v7"`）：
+  - 表达面改为 **causal depthwise conv + Gated-DeltaNet 递归**（`expr_recurrence` 只有 `"gated_deltanet"`，由 `__post_init__` 强制）；
+  - **Matryoshka 弹性投影 + `PrefixEnergyTracker`**：按经验前缀能量比 `ρ` 而不是朴素 `d/d_ref` 缩放，保证「加宽总线 = 零扰动」，并为生长后的 prefix 计算守恒提供判据；
+  - **`V7HomeostasisController` + `V7HomeostaticGateBank`**：把 v6 的自校准 `g∈[0,1]` 做成结构性 gate；
+  - **生长控制器**：Newey–West HAC 斜率检验 + Bonferroni 临界 t（替代 v6 的固定窗口 t 检验）+ 参数组 warmup 管理器；
+  - **12 个运行时端口**（`runtime` + `cognitive_ports`）：时钟域转换、事件时间调度、派生结论存储、证据质量元组、目标树、增量输入流、区间奖励账、内存预算、策略链修订、安全段预算、类型化动作提案、`V7SubjectSession`；
+  - 预设：`v7_seed_tiny / v7_seed_small / v7_seed_224 / v7_base`；配置含 `head_dim=32`、`d_cog`、`p_drives=5`、259 字节词表、`patch=4`、`τ={0.1,1,10,100}s`、`δ={0,0.05,0.5}`、`work_buffer_cap=64`、`n_obj_slots=4`、`max_imagine_steps=4`。
+  - `V7DeviceActivationProfile`：**设备自适应计算覆盖层**（`compute_budget` / 降宽 `active_d_model` / 组宽 / stage·layer·head 缩放 / `active_wb_cap`），为后续「同一权重、不同算力预算」的部署形态留口。
+- **训练/评测/启动器**：`scripts/training/distill_v6_to_v7_stage1.py`（1,419 行：v6 teacher → v7 学生退火字节蒸馏 + cross-event + 弹性正则 + 6 轴生长 + 等权修剪）、`eval_v7_capability_suite.py`（288 行：四支柱 + 域探针，复用 `eval_v5` 的 `DEFAULT_PROMPTS/DOMAIN_PROBES`）、`run_local_v7_stage1.ps1`（`distill/continue`，默认 `v7_seed_224`，teacher `data/v6_stage1_local/best_v6.pt`，v9 课程）。
+- **表达后端选型证据**（`data/v7_expr_backend_bench|v7_expr_upper_bound_bench{,_v2,_option_a}/report.json`，`v7_seed_224` / fp32 / CPU / 12 线程）：
+  1. 300 步三臂：`diag_real` 237ms/step、`val_v9 3.639`；`diag_complex` 241ms、`3.581`；`block_gru` 434ms、`3.716` ⇒ 对角递归系 **1.80–1.83×** 步速且验证更优；
+  2. 600 步上界对比加入 `gated_deltanet`：`diag_complex 3.297` / `block_gru 3.313` / `gated_deltanet 3.524`（首轮），v2 两层探针后差距收敛（`3.308/3.313/3.329`）；
+  3. Option A 单跑 `gated_deltanet` 600 步：`val_v9 3.2646`、`copy_recall 3.0007`、305ms/step、`max_grad_norm 4.75`、无 NaN ⇒ 选定 `gated_deltanet`（让步速换长程表达与复制召回）。
+- **本机阶段一进展（两段式）**：
+  - **A 段（v6→v7 退火蒸馏，`α: 0.35→~1.0`）**：跑至 `step=15,200`（`val_bpb 2.2382`，`kl_loss 0.4563`）；期间两次等权修剪——`step=6,400`：`6,076,199→5,958,331` 参数（−146 units / −29 ranks，`group_fisher_ema`，`post_ctrl_bpb 2.3057`）；`step=15,200`：`5,958,331→5,938,035`（−33 units / −15 ranks，`2.2514`）。
+  - **B 段（纯 v7 续训，`--alpha-start 0.0`）**：2026-12-11 12:56 从 `best_v7.pt`（`opt_step=11,800`）resume，`--steps 18200`（目标 `step=30,000`）、v9 课程、`--enable-equal-prune`、`threads=12`、BelowNormal；跑到 **`step=12,800`（`val_bpb 2.2262`，13:21:54）后进程退出**——启动器**未落任何日志**、没有 error 文本与 stop 行，退出原因无法从现场追溯（非本机质量测试所致：同期 CPU 侧仅有限线程的 pytest，且在 13:15 前已结束）。当前 `latest_v7.pt` 停在 `step=12,800`，`best_v7.pt` 仍是 03:27 的 `opt_step=11,800`；续跑可用 `run_local_v7_stage1.ps1 -Mode continue`（从 latest 恢复）。截至 13:30 无 v7 生长 receipt。
+  - **该退出的工程结论**：`run_local_v7_stage1.ps1` / `distill_v6_to_v7_stage1.py` 需要「控制台日志落盘（`Tee-Object` 到 `data/v7_stage1_local/train.log`）+ 每 200 步写 `stop_reason`/`elapsed` 收尾行 + 退出码登记」，否则训练中断只能靠猜（本次即如此）。建议与 P0-6 的写端加固一并处理。
+  - 本地 scorecard（2026-12-11 10:16，`opt_step=11,800`）：`total_params=5,958,331`、组宽 `58/61/60/59`、秩 `17/17/18/15`、`val_v9 bpb 2.1066`、`ctx512 2.1869`、`gap75 +0.2521`、`world cos 0.5912`、六域 `bpb 1.5667/2.2230/1.5091/2.8276/1.9505/2.9678`。
+- **判读（如实）**：v7 当前 `val_v9 2.1066` **落后** v6 收尾的 `1.8633`，原因是换了更小的种子（5.96M vs 10.79M 参数）且只到 `step=12,800`，属**阶段一中间态**，不是与 v6 的可比终点；v7 的增量价值目前体现在表达面弹性、自校准 gate、设备激活覆盖层与运行时端口化，需继续训练与正式能力评测才能给能力判词。
+- **未验证/未提交**：`taiji/v7/`、3 个训练/评测脚本、2 个测试、2 个 bench 脚本均为 **untracked**；22 条 v7 运行时合同目前只有测试级保证（`tests/test_v7_math_and_closed_loop_20261210.py` 841 行 / v6 侧 367 行，合计 16 项）。
+
+## 5. 工作树未提交清单（2026-12-11 13:10 时点）
+
+| 类别 | 文件 | 规模 | 建议 |
+|---|---|---|---|
+| 修改 | `taiji/event_graph_v6.py` / `v6_growth_controller.py` / `event_v6_runtime.py` / `scripts/training/distill_v5_to_v6_stage1.py` | `+1676 / +33 / +14 / +353` 行 | 与 §3 一起作 `feat(v6-growth)` 提交，附回归 |
+| 修改 | `plans/reference/CURRICULUM-CORPUS-PLAN_20261203.md` | `+71/−?` 行 | 随 v6/v7 语料定量更新一并提交 |
+| 新增 | `taiji/v6_self_calibration.py`＋`tests/test_v6_self_calibration_and_device_activation_20261210.py` | 444 / 367 行 | 同上 |
+| 新增 | `taiji/v7/`（10 模块）＋`distill_v6_to_v7_stage1.py`＋`eval_v7_capability_suite.py`＋`run_local_v7_stage1.ps1`＋`tests/test_v7_math_and_closed_loop_20261210.py` | ≈8.6k / 1.4k / 288 / — / 841 行 | 作 `feat(v7)` 提交（v7 主线开题） |
+| 新增 | `scripts/archive/bench_v7_expr_backends_fp32.py`、`bench_v7_expr_upper_bound_fp32.py` | — | 随 v7 提交（复现 §4 选型证据） |
+| 报告 | `reports/QA_FULL_TEST_20261210.md` | 34KB | **本次已入库** |
+| 本地 | `.workbuddy/memory/2026-12-10.md`、`data/v6_stage1_local/`、`data/v7_stage1_local/`、`data/v7_expr_*_bench/` | — | 留本机（`data/` 与 agent 记忆不入库） |
+
+## 6. 质量收束（2026-12-10 全量审计）
+
+- **范围**：主分片 **6,086 项**（root 912 / platform 244 / native 4,930）、9 个 CI 原生验证门（`native_v7 / N7 / N8 / N9 / N10 / N11 / M5 / M6 / internalization` 全 pass）、548 个包内模块导入冒烟、E2E 7 类流程、安全专项与 4 份 `reports/` 证据。
+- **红项归因（105）**：Ⓐ R2 归档误伤 20（**本机开发环境触发，非 CI**——干净检出 6,301 项 / 0 收集错误）｜Ⓑ CI deselect 登记的布局迁移/冻结哈希债 65｜Ⓒ 本机工作树残留 2｜Ⓓ 本机环境差异 7｜Ⓔ 测试脚手架缺陷 9｜Ⓕ 需本机训练产物 2。
+- **已修复并入主线（`16bf3aae2`）**：P0-2 恢复后 dynamics 未归整导致 Workbench/MCP 首调 503；P0-3 认证中间件把路由异常统一伪装成 503；P0-4 `POST /api/chat/sessions` 未鉴权路径穿越写；P0-1 R2 归档读取回退（本机可完整收集）；P1-5 N36 `build` 非幂等。新增 14 条回归，修复面回归 **128 passed / 0 failed**（无本地 checkpoint 时 1 项按产物缺失失败，补齐后通过）。详见 [QA 报告](../../reports/QA_FULL_TEST_20261210.md) §8。
+- **仍开放（按影响排序）**：P0-6 训练写端未捕获 `PermissionError`（外部读 checkpoint 可打死训练）——**v7 训练器同构**（`distill_v6_to_v7_stage1.py:52-55` + 启动器无锁），是当前在飞训练的首要风险；P0-5 不安全反序列化（v7 teacher 加载 `distill_v6_to_v7_stage1.py:59` 仍 `weights_only=False`）；P1-1..P1-4（认证默认策略、首启接管、SSRF、路径护栏）；P1-6（v6 未提交 8 文件 black——本次新增 17 文件已全绿）；P1-7（AST 审计准二次）；P1-9（v6 语义漂移确认）。
+- **训练并发纪律（本机实测）**：`python -m pytest` 用 `OMP/MKL/OPENBLAS=2` + Idle 优先级 + 单进程串行；**训练写盘窗口内禁止 `torch.load`/复制读取** `latest_*/best_*`（Windows `os.replace` 会抛 `WinError 5` 打断训练）；只读 `metrics.jsonl`/`growth_diag.jsonl` 安全。
+
+## 7. 风险与下一步（建议顺序）
+
+1. **提交 `v6` 收尾包**（§3）：`v6_self_calibration` + 同文件 diff + 测试；先跑 `pytest tests/test_v6_*` 与 `ruff/black/mypy`，并在提交信息里写清「旧 capsule 严格加载、零扰动」。
+2. **提交 `v7` 开题包**（§4）：`taiji/v7/` + 训练/评测/启动器 + 2 测试 + 2 bench 脚本；README 里程碑与 `plans/active/PLAN_INDEX.md` 同步。
+3. **修训练写端原子性**（P0-6 延伸）：`distill_v6_to_v7_stage1.py` 的 `_atomic_torch_save` 加 retry/`PermissionError` 捕获，或改「新文件名 + 指针」发布；`run_local_v7_stage1.ps1` 加 `.trainer.lock`/PID 检查。
+4. **`v7` 安全加载**：`_load_v6_teacher` 改 `weights_only=True` 或白名单。
+5. **续跑 `v7` B 段到 `step=30,000` 并出 `v7_local_scorecard.json`**（从 `latest_v7.pt` 恢复；先给启动器补日志落盘），与 v6 收尾同口径对比，再决定是否进 `eval_v7_capability_suite` 正式评测。
+6. **修 README v6 快速开始示例**（`V6SubjectSession.feed_text_stream` 无 `max_new_bytes`、返回体无 `generated_text`；逐字节生成走 `decode_next_byte_logits + op_event_jump`）。见 `.workbuddy/memory/2026-12-10.md` 工作日志。
+7. 历史入口：`plans/MAINLINE.md` §0.3′ 与 `MASTER-PLAN.md` 的 `N31–N37` 队列保持 2026-11-26 时点状态，不再改写；v5/v6/v7 的推进以 README＋本页＋`plans/reference` 报告承载。
+
+## 8. 证据索引
+
+- 提交：`3d6c64897`（v6）、`a182a8ce1` / `615bac231`（官网）、`16bf3aae2`（质量修复）；分支 `fix-qa-p0-20261210` 已 ff 合入、worktree `E:\Seed\.agents\worktrees\fix-qa-p0-20261210` 保留。
+- v6 本机读数：`data/v6_stage1_local/{metrics,growth_diag,growth_receipts}.jsonl`、`v6_local_scorecard.json`、`best_v6.pt`。
+- v7 本机读数：`data/v7_stage1_local/{metrics,growth_diag,prune_receipts}.jsonl`、`v7_local_scorecard.json`、`best_v7.pt/latest_v7.pt`；选型 bench：`data/v7_expr_backend_bench/report.json`、`data/v7_expr_upper_bound_bench{,_v2,_option_a}/report.json`。
+- 测试/门禁：`tests/test_v6_event_graph_and_growth_20261208.py`、`tests/test_v6_full_22_live_wiring_audit_20261209.py`、`tests/test_v6_self_calibration_and_device_activation_20261210.py`、`tests/test_v7_math_and_closed_loop_20261210.py`（16 passed）；质量证据见 [QA 报告](../../reports/QA_FULL_TEST_20261210.md)。
+- 历史：`plans/reference/CONSOLIDATION_20261126.md`、`CLOSEOUT-N36/N37`、`RESULT-V5-AUDIT22-FULL-CLOSURE_20261206.md`。

@@ -1,5 +1,7 @@
 # 态极（Taiji）主线完整闭环执行总纲
 
+> **2026-12-11 状态指针**：`N31–N37` 有界主线已于 2026-11-26 收口；其后主线转入算法层 `v5 → v6 → v7`。当前状态：`v6` 已提交（`3d6c64897`）并在首轮真实零扰动生长后按墙钟收训（10.79M 参数、`val_v9=1.8633 bpb`）；`v6` 自校准/设备激活与 `v7` 模块化事件图及阶段一蒸馏为**工作树在飞、未提交**。总账见 [CONSOLIDATION_20261211](reference/CONSOLIDATION_20261211.md)，质量基线见 [QA_FULL_TEST_20261210](../reports/QA_FULL_TEST_20261210.md)（5 项 P0 修复已合入 `16bf3aae2`）。本页 §0.3′ 的 N 队列与下方状态行保持 2026-11-26 时点，不因该指针改写。
+
 > 文档状态：[主线] — 2026-11-26（D-20261126-688）：**`N31` 有界结案（D-499）；`N32` 收口（D-552）；`N33` 收口（D-609）；`N34` 已正式收口（[CLOSEOUT-N34](reference/CLOSEOUT-N34_20261126.md)）；`N35` 已正式收口（[CLOSEOUT-N35](reference/CLOSEOUT-N35_20261126.md)）；`N36` 有界交付/接管包已正式收口（[CLOSEOUT-N36](reference/CLOSEOUT-N36_20261126.md)，D-685）；`N37` 有界运营状态机 `§15` 已正式收口（[CLOSEOUT-N37](reference/CLOSEOUT-N37_20261126.md)：`O1..O6` 6/6 过、`23.22/100 CPU`、零确认 seed/`check`/`final`）**；唯一队列 `≤N30(冻结) → N31(有界结案) → N32(收口) → N33(收口) → N34(已收口·D-664) → N35(已收口·D-682) → N36(已收口·D-685) → N37(已收口·D-688)` 见 `§0.3′`；旧 `S1 / 23-S..28-S / 29 / 30` 为历史编号，映射见 [ID_MAP_N](reference/ID_MAP_N.md)。
 
 > 历史状态（2026-11-21）：（**D-20261121-230 新核心主线计划补全**：§3A S1/23-S..28-S 合同落盘、旧 §3/§4 封存标注；D-229 单线收编：旧 RouteB 包 `22.1–22.8` 及 `23–25` 已整体结案封存，[taiji/u2_neural_units.py](../taiji/u2_neural_units.py) 保持零改动冻结；**当前唯一活动主线**切换至新加法核心 [taiji/u2_selective_units.py](../taiji/u2_selective_units.py) 序列 **`S0(已完成) → S1(▶ 当前唯一队首) → 23-S..28-S → 29 → 30 → §15`**，全程冻结 `check / final` 直至逐包正式授权）。本页是**唯一主线**执行总纲：无论当下推进哪个工作包，只认同一可恢复主体谱系与本页顺序队列。只读逐轮状态归档见 [MAINLINE_STATUS_HISTORY_20261119.md](MAINLINE_STATUS_HISTORY_20261119.md)（其历史“唯一后继”语句只对其时点成立，不得据此执行），审批与证据流水见 [03_CURRENT_EXECUTION.md](active/roadmap/03_CURRENT_EXECUTION.md) 与 [MASTER-PLAN.md](MASTER-PLAN.md)。
@@ -161,7 +163,7 @@
 
 ### 2.3 S0 收口执行记录（2026-11-19 夜，已执行：工程 5/6 绿，第 4 项负面）
 
-> 以下读数严格运行于 `train / fit` 分区（**0 check / 0 final**），仅作 S0 架构修复实证，不作为 `22.5.1` 冻结合同读数。机器回执见 [S0 结果卡](reference/RESULT-TAIJI_U2_S0_ARCH_REPAIR_20261119.md)、[三 seed 回执](../../reports/taiji_u2_s0_diagnostic_3seed_20261119.json) 与 [A 段配置探针](../../reports/taiji_u2_s0_a_segment_config_probe_20261119.json)。
+> 以下读数严格运行于 `train / fit` 分区（**0 check / 0 final**），仅作 S0 架构修复实证，不作为 `22.5.1` 冻结合同读数。机器回执见 [S0 结果卡](reference/RESULT-TAIJI_U2_S0_ARCH_REPAIR_20261119.md)、[三 seed 回执](../reports/taiji_u2_s0_diagnostic_3seed_20261119.json) 与 [A 段配置探针](../reports/taiji_u2_s0_a_segment_config_probe_20261119.json)。
 
 **原单 seed 声称（seed `20261111`，`600u` A＋`300s` Organ；原表未记录 `train_count`，故不可直接复现）**：
 
@@ -184,7 +186,7 @@
 
 **成本与事故**：S0 诊断合计 **≈1,484 CPU**（r3 兼容 121＋配置探针 279＋误配复跑 570.55＋正式复核 574.86＋冒烟），对工作卡原估（`~160/seed`）超支 **≈1,004 CPU**；成因＝工作卡未记 `train_count` 致一次误配复跑与一次配置探针。按 E5.1／A.5 纪律**如实记定价遗漏事故、不改帽、不追溯改判据**。
 
-**结论与后继**：`22.5.1` S0 未全绿；**S1–S5 不启动**。唯一后继＝owner 在 D-20261119-09 §7 的三决策点中裁定（见 [S0 结果卡 §5](reference/RESULT-TAIJI_U2_S0_ARCH_REPAIR_20261119.md#5-标准出口与签署边界)）。**决策支持包已出（D-20261119-10）**：① 身份隔离补充修正 `delta_head` v1 布局，已接受 v1 A 父三 seed **strict load 3/3 且记录 fit 逐值复现（`30/14/31`）**（[回执](../../reports/taiji_u2_s0_accepted_parent_load_20261119.json)）；② D 面定位包[设计卡](reference/DESIGN-TAIJI_U2_S0_D_LOCALIZATION_20261119.md)与实测定价：**`123.76 CPU`／帽 `154.7 CPU／20 min`**（600 步器官训练、δ 闭包补丁、0 check、预注册 `operating_point_only`／`operating_point_insufficient` 两出口）；③ 选项② v2 重挣 A 父 **`5,271.24 CPU`／帽 `6,589.05`**（需新 A 门合同＋新 check 曝光裁定）；④ 选项③ 零训练（需 owner 修订单主候选与相对父代 D 判据）。[定价回执](../../reports/taiji_u2_s0_decision_options_price_20261119.json)。
+**结论与后继**：`22.5.1` S0 未全绿；**S1–S5 不启动**。唯一后继＝owner 在 D-20261119-09 §7 的三决策点中裁定（见 [S0 结果卡 §5](reference/RESULT-TAIJI_U2_S0_ARCH_REPAIR_20261119.md#5-标准出口与签署边界)）。**决策支持包已出（D-20261119-10）**：① 身份隔离补充修正 `delta_head` v1 布局，已接受 v1 A 父三 seed **strict load 3/3 且记录 fit 逐值复现（`30/14/31`）**（[回执](../reports/taiji_u2_s0_accepted_parent_load_20261119.json)）；② D 面定位包[设计卡](reference/DESIGN-TAIJI_U2_S0_D_LOCALIZATION_20261119.md)与实测定价：**`123.76 CPU`／帽 `154.7 CPU／20 min`**（600 步器官训练、δ 闭包补丁、0 check、预注册 `operating_point_only`／`operating_point_insufficient` 两出口）；③ 选项② v2 重挣 A 父 **`5,271.24 CPU`／帽 `6,589.05`**（需新 A 门合同＋新 check 曝光裁定）；④ 选项③ 零训练（需 owner 修订单主候选与相对父代 D 判据）。[定价回执](../reports/taiji_u2_s0_decision_options_price_20261119.json)。
 
 ### 2.4 已知卡点与避坑速查（11 类工程与算法陷阱）
 

@@ -137,14 +137,16 @@ python scripts/taiji_n37_ops.py init-ops --bundle-dir ./taiji_bundle --initial-s
 
 ## 近期成果
 
-截至 **2026-12-10**，项目主线已从 `v4` / `N38–N39` 演进至 **`v5` 验证闭环与 `TaijiEventGraphV6` 真实多轴自主生长**（[distill_v5_to_v6_stage1.py](scripts/training/distill_v5_to_v6_stage1.py)、[eval_v6_capability_suite.py](scripts/training/eval_v6_capability_suite.py)）：
+截至 **2026-12-11**，项目主线已从 `v4` / `N38–N39` 演进至 **`v5` 验证闭环、`v6` 真实多轴自主生长，以及正在进行的 `TaijiEventGraphV7` 模块化重写**（[distill_v5_to_v6_stage1.py](scripts/training/distill_v5_to_v6_stage1.py)、[eval_v6_capability_suite.py](scripts/training/eval_v6_capability_suite.py)；v7 位于 `taiji/v7` 包与 `distill_v6_to_v7_stage1.py`，尚未提交）：
 
 - **`v5` 基线与在线等权修剪验证（`2026-12-04 – 2026-12-08`）**：Colab L4 上的 `v5_r11`（`20,836,059` 总参数 / 阶段一 `10,343,165` 活跃参数，跑至 `step=220,301`）跑通了在线等权单元修剪（`step=215,801` 从 `20,853,192` 精简至 `20,836,059` 而不损验证集），在 1.0B 字节 `v9` 课程语料（[build_v9_curriculum_zh_bin.py](scripts/training/build_v9_curriculum_zh_bin.py)）同口径验证集达到 `val_select=1.4307`（`2.0640 bpb`）。
 - **`v6` 架构、22 条运行时对齐与 `v5 → v6` 退火蒸馏（`2026-12-08 – 2026-12-10`）**：去除 `v5` 的 `8d+5` 总线拼接瓶颈后，`8,078,173` 参数的 `v6_seed_small`（阶段一仅 `2,892,227` 活跃参数，不到 `v5_r11` 活跃参数的 1/3.5）在本地 CPU（`B=32, L=512`，前 3k 步退火蒸馏 + 纯 `v6` 续训）于 `step=50,200` 正式反超 `v5_r11`：`val_select=1.4028`（`2.0238 bpb`）、`val_v9_16x8x512=1.9325 bpb`、六大领域探针全线下降；V6+V5 全套共 `87` 项单测全部通过。
 - **首次真实训练零扰动自然生长里程碑（`2026-12-10`）**：以固定权重分半梯度相干探针替代易受 AdamW 步间振荡影响的滑动 EMA 后，`8.08M` 的 `v6` 种子于 `step=64,000` 自主识别验证集确认平台期（`val_slope=-6.2e-5, t=-0.453, bus_coh=0.254`），在线触发零扰动全局总线扩宽 `bus_dim`（`d_model: 192 → 224`，参数 `8,078,173 → 10,785,277`）并无损迁移 AdamW 动量（迁移前后 `val: 1.3757 → 1.3758` 无抖动）；仅 1,200 步后即于 `step=65,200` 打破旧天花板跌至 `val_select=1.3723`（`1.9798 bpb`, `ctrl=1.3860`）。随后控制器微调为严格“由轻到重”升级链条（`units → rec_rank → serial_stage / expr_layer → bus_dim(step=16) → window / evidence_head`，`pressure_threshold=0.45`），已从 `step=65,200` 无缝恢复长训。
+- **`v6` 首轮生长后的收束（`2026-12-10 – 2026-12-11`）**：续训到 `step=75,310` 触发 `10,800 s` 墙钟后**干净停止**，唯一一次零扰动 `bus_dim` 扩宽保留、未触发等权修剪。收尾 scorecard（`10,785,277` 参数）读数：`val_v9_16x8x512=1.8633 bpb`、上下文 `128/256/512 = 2.0573/2.0175/1.9599 bpb`、in-context 复制 `gap75 +0.6273 bpb`、世界预测 `cos_next=0.9342`、六域 `bpb` 为 `modern_zh 1.3837 / qa 1.9537 / math 1.6017 / python 2.2881 / english 1.7363 / classical 2.7335`。随后实现了**与修剪解耦的连续稳态自校准**（`g∈[0,1]` 连续门控、resting equilibrium 保留、零扰动物理切除冗余块）与**设备激活 profile**，尚未提交。
+- **`v7` 模块化重写与阶段一蒸馏（`2026-12-10 – 2026-12-11`，在飞、未提交）**：认知拆到 `taiji/v7` 包——表达面改为 causal depthwise conv + gated-DeltaNet 递归、Matryoshka 弹性投影与**前缀能量守恒**、稳态 gate bank、Newey–West 生长检验、12 个运行时端口，以及同一权重上的临时**设备激活 profile**。表达后端基准选定 `gated_deltanet`（`v7_seed_224`，`6.08M` 参数，600 步上界语料 `val_v9=3.2646 bpb`、`305 ms/step`、无 NaN）。阶段一 `v6 → v7` 退火蒸馏跑至 `step=15,200`、两次等权修剪（`6,076,199 → 5,938,035` 参数），随后纯 `v7` 续训到 `step=12,800` 时进程退出（未落日志；续跑点 `latest_v7.pt` 已留）；`opt_step=11,800` 处 `val_v9=2.1066 bpb` 属**中间态读数，不是能力判词**。
 - **历史有界主线（`N31–N37`）与 `v4 / N38–N39` 谱系沉淀**：前期有界范围确认（`N31–N37`）、[N36 交付接管包](plans/reference/CLOSEOUT-N36_20261126.md)（`5/5`）、[N37 运营状态机](plans/reference/CLOSEOUT-N37_20261126.md)（`6/6`）、`N38` v4 L4 快照（`22,693,675` 参数，`opt_step=3750`）与 `N39` 运行时桥接代码完整保留用于回归对照（[N39–N42 路线](plans/reference/PLAN-N39-N42_NATIVE_CLOSED_LOOP_LIVING_REFLEX_20261202.md)）。
 
-开放词表通用中文对话、稳定多步算术/逻辑推理、超越本地训练窗口的超长上下文泛化、真实多模态/真机控制及完整自主发展仍**未确认**；当前小容量阶段模型在局部推理与记忆提示上仍有贪心复读，尚需上云放大训练、多轮生长以及阶段二/三闭环训练验证。历史阶段边界见 [CONSOLIDATION_20261126](plans/reference/CONSOLIDATION_20261126.md)。
+开放词表通用中文对话、稳定多步算术/逻辑推理、超越本地训练窗口的超长上下文泛化、真实多模态/真机控制及完整自主发展仍**未确认**；当前小容量阶段模型在局部推理与记忆提示上仍有贪心复读，尚需上云放大训练、多轮生长以及阶段二/三闭环训练验证。历史阶段边界见 [CONSOLIDATION_20261126](plans/reference/CONSOLIDATION_20261126.md)；`v6 → v7` 的账本状态、2026-12-10 质量基线与开放风险见 [CONSOLIDATION_20261211](plans/reference/CONSOLIDATION_20261211.md)。
 
 ## 进一步了解
 
@@ -153,6 +155,7 @@ python scripts/taiji_n37_ops.py init-ops --bundle-dir ./taiji_bundle --initial-s
 - [核心需求](plans/active/TAIJI_CORE_REQUIREMENTS.md)：长期目标与设计原则。
 - [架构设计](plans/active/TAIJI_NATIVE_ARCHITECTURE_V1.md)：认知组件及其合同。
 - [活动计划](plans/active/PLAN_INDEX.md)与[研究报告](reports/README.md)：当前工作和实验证据。
+- [2026-12-11 收束总账](plans/reference/CONSOLIDATION_20261211.md)：`v6` 收束、`v7` 开题与 2026-12-10 质量基线。
 - [目录规范](docs/FOLDER_STRUCTURE_RULES.md)与[仓库卫生规则](docs/REPO_HYGIENE_RULES.md)：贡献和产物的存放约定。
 
 ## 许可证
