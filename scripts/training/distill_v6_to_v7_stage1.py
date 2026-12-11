@@ -1025,6 +1025,12 @@ def main() -> None:
     parser.add_argument("--prune-grace-evals", type=int, default=20)
     parser.add_argument("--prune-max-val-regress", type=float, default=0.005)
     parser.add_argument("--no-self-calibration", action="store_true")
+    parser.add_argument(
+        "--calib-settle-evals",
+        type=int,
+        default=16,
+        help="Grace evals newly grown depth/bus blocks train before self-calibration probes down.",
+    )
     args = parser.parse_args()
 
     if args.device == "auto":
@@ -1208,7 +1214,9 @@ def main() -> None:
     calib_ctrl: V7HomeostasisController | None = (
         None
         if (args.no_auto_grow or args.no_self_calibration)
-        else V7HomeostasisController(V7SelfCalibrationConfig())
+        else V7HomeostasisController(
+            V7SelfCalibrationConfig(settle_steps=max(1, int(args.calib_settle_evals)))
+        )
     )
     cw_probe_bsz = max(2, min(4, int(args.batch_size)))
     cw_probe_rows = []
