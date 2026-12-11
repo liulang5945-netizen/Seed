@@ -96,3 +96,12 @@
 - v7 本机读数：`data/v7_stage1_local/{metrics,growth_diag,prune_receipts}.jsonl`、`v7_local_scorecard.json`、`best_v7.pt/latest_v7.pt`；选型 bench：`data/v7_expr_backend_bench/report.json`、`data/v7_expr_upper_bound_bench{,_v2,_option_a}/report.json`。
 - 测试/门禁：`tests/test_v6_event_graph_and_growth_20261208.py`、`tests/test_v6_full_22_live_wiring_audit_20261209.py`、`tests/test_v6_self_calibration_and_device_activation_20261210.py`、`tests/test_v7_math_and_closed_loop_20261210.py`（16 passed）；质量证据见 [QA 报告](../../reports/QA_FULL_TEST_20261210.md)。
 - 历史：`plans/reference/CONSOLIDATION_20261126.md`、`CLOSEOUT-N36/N37`、`RESULT-V5-AUDIT22-FULL-CLOSURE_20261206.md`。
+
+## 9. 2026-12-11 深夜追加：`v7` 阶段一 L4 R1 收官 → 均衡生长三刀 → R2 本地开跑
+
+- **L4 R1 腿（Colab，已归档）**：`step≈15,162→26,081`（约 11k 步 / 5.2h / ~56k bps），收尾训练口径 `val_bpb 2.1061`（scorecard 16 批口径 `val_v9_16x8x512 bpb 1.9916`）；终态拓扑 `d_model=224`、组宽 `[90,237,68,75]`、秩 `[17,17,18,15]`、`serial=1/expr=1`——**长胖不长深**（group1 61→237，宏观轴零生长）。产物归档 `data/v7_stage1_l4_r1_26k/`（best/latest/scorecard/4×jsonl）。
+- **根因三层（`growth_receipts.jsonl` 实证）**：① `evaluate_and_plan` 中 `units` 轴压力独占短路（任一组压力 `>0.45` 且 `<512` 直接 return，宏观轴不可达）；② 宏观瀑布固定堆满顺序（serial 堆满 8 → expr 堆满 6 → 才轮 bus）；③ `settle_steps=4` 过早 probe-down——R1 仅有的两次 `serial_stage` 尝试（`step 17,765/18,395`）皆在宽限内判无效**回滚并锁轴**（两回执 before/after 相同、第 6 号回执又从 `6,061,883` 起步）。
+- **三刀修复（全绿入库，v7 套件 13/13）**：`2a9ce5907`（`max_units_per_d_model=1.0` 单组随 `d_model` 封顶 + `max_consecutive_unit_growths=2` 连长让位 + 宏观短板轮转 expr→serial→bus，同台阶按优先级）；`9a281d73d`（`--calib-settle-evals 16`：新生长块 16 eval 宽限后才开始 probe-down）；`17aa21eb6`（**rec_rank 计入连庄计数器**——过 cap 组解锁 rank 无需压力信号，不修则 rank 会独占 R2 开头数个窗口；新增 `test_v7_rank_growth_joins_consecutive_unit_yield`）。
+- **RESET_LR 裁定**：无需新开关——脚本默认即「resume＝新 cosine 周期」（`--continue-lr-schedule` 才续旧周期），本地启动器 `-Mode continue` 不加 `-ContinueLrSchedule` 天然满足；Colab 侧同样直接传 `--lr/--min-lr` 即可。
+- **R2 本地腿（在飞）**：`data/v7_stage1_r2_local_16k/`，从 R1 `best_v7.pt`（`opt_step=26,081`；60 步 smoke 实证 resume 载入、新周期生效、checkpoint 原子保存、CPU 净吞吐 8.5–9.5k bps）起，16,000 步新 cosine `1.5e-4→2e-5`（warmup 300）、CPU 12 线程 / b32 / L512 / eval-100（val 8/8/6）/ equal-prune on / `--max-wall-s 46800`，**console.log 落盘**（吸收 §4 写端教训）。预期节奏：首个生长窗 ~1.5–3k 步（8 eval warmup window + 平台检验），此后微生长:宏观 ≈ 2:1 轮转，目标三连 `expr 1→2`、`serial 1→2`、`d_model 224→256`。
+- **Mimosa 注记**：`17aa21eb6` 提交前扫描未取到完整结论（`scanner_enobufs`），已补跑深度审计（job `scan-job-mxj06u3k`，焦点＝两个改动文件）；结论落定前不宣称项目安全面。
