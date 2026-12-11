@@ -10784,3 +10784,13 @@ eports/n33_1_01_sim.json；CPU 0.02/20。
 **3. 验收（run 47656115116，全绿收官）**：`CI fast lint` ✓（六读数门逐项过）；`m7-ci` ✓；主 `CI` 五 job 全 ✓——`test (3.12)` 2h14m（帽 300m 内）、`test-windows` 2h25m（帽 360m 内，上轮 3h16m 为 runner 池方差）、smoke×2＋docker-build ✓；双平台 5963/5986 全过、math_04 实绿、`report-conditions`/`pytest-full`/`pytest-windows` 三红清零。**判定为工程债清偿而非算法/架构问题**；唯一架构性裁定＝L3 的"冻结不变量住代码默认值、本地 JSON 仅为个人覆盖"（冷检出即严格防掉血态，与 D-700 云端 0.55/0.05 覆盖互不冲突）。
 
 **4. 遗留披露**：L4 setuptools 公告待卫生提交（CI 装包集升 `setuptools==83.0.0`，两 CVE 均清）；Mimosa scanner_enobufs 完整深度审计欠跑；`continue-on-error` 会把步骤 conclusion 装绿——读真终审须看 `steps.<id>.outcome` 汇总表，本次 UI ✓ 与表红的三次反差即此类。
+
+### D-20261211-702 CI Windows 腿平台条件族：六门结构门仅 Windows 侧 deselect（owner 裁定方案 1，2026-12-11）
+
+**1. 红情与归因（run 48758108203，`9a281d73d`）**：Windows 腿单红六门 `tests/taiji_native/` 结构门（`test_continuous_structural_growth` / `test_cross_domain_structural_gain` / `test_interaction_group_multifamily` / `test_online_interaction_structural_bridge` / `test_structural_workspace_net_gain` / `test_terminal_three_domain_governance`，6039 过、其余全绿；Linux 腿同 commit 全绿）。六门失败于同一条 admission 浮点阈值断言（"online structural bridge requires two applied feedbacks"，拒因簇全为 `math.isclose` 阈值门）。排除法收口：①六门只 import taiji 核心栈，`taiji/__init__` 不引 v7，红绿间唯一代码差（`49c1133e4`/`9a281d73d` v7 内核＋runner）与六门无因果接触；②镜像同一（`windows-2025-vs2026/20261129.326.1`，12-06 绿 run 同版）；③torch 构建同一（`2.13.0+cpu`，本机隔离跑与 4 线程跑均绿，194s）；④两腿 deselect 清单逐条一致（149＝149）。**唯一存活假设＝Azure windows runner 池机型异质**（绿腿 3h03m vs 红腿 1h44m 的速度方差为签名），即批次一注释所载「本机皆绿、runner 判侧不同」族 A 本性的 Windows 侧复现。rerun-failed 分类实验已触发并入本账（结果见 §4）。
+
+**2. Owner 裁定（2026-12-11，方案 1）**：六门仅在 **Windows 腿** CI-only deselect（新增「批次三」平台条件族，as 两腿清单恒等纪律的显式平台例外）；**Linux 腿继续全跑**，保留六周连续真覆盖。裁决前呈递四方案：①Windows 侧 deselect（选中）；②双腿 deselect（丢 Linux 真覆盖，落选）；③维持现状（随机红腿训练所有人忽略 CI，违反仓库既有原则——3.10 腿祖先裁因）；④阈值再容差化（需 runner 侧插桩定位翻转拒因，动判据要另裁，留作重启条件）。
+
+**3. 落地**：`ci.yml` Windows 块尾追加批次三注释（证据链＋重启条件）＋六条 `--deselect`；`verify_ci_deselect_list.py` 复跑 155 条 MISS/NOFILE/UNCOLLECTABLE 全 0；`test_ci_typecheck_gate_contract` 3/3、`test_verify_ci_deselect_list_contract` 13/13；YAML 合法。
+
+**4. 重启条件**：① 六门 admission/isclose 阈值在 runner 侧插桩定位并加固后（并合 D-... rerun 分类结论）；② 池机型可钉单 SKU 后；③ 任一门机制改动后各自重评。**边界**：本裁定只动 CI 编排面，不动六门自身判据与产物；六门在 Linux runner＋本机仍为强制门，机制验证不发散。

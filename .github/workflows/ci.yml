@@ -1045,6 +1045,30 @@ jobs:
         --deselect tests/taiji_native/test_v1_hard_selection.py::test_hard_forward_matches_parent_chain
         --deselect tests/taiji_native/test_v1_hard_selection.py::test_source_pins_and_parent_capsules_match
         --deselect tests/taiji_native/test_v1_hard_selection.py::test_run_guards_refuse_without_authority
+        # 【批次三（2026-12-11，owner 裁定方案 1）：**Windows 腿平台条件族——本清单
+        # 只在 Windows 腿附加，Linux 腿继续全跑**（两腿唯一差异块，清单恒等纪律的
+        # 显式平台例外，理由与重启条件如下）。】
+        # 成员＝族 A 浮点判侧六门：
+        #   test_continuous_structural_growth_gate /
+        #   test_cross_structural_gain_gate / test_interaction_group_multifamily /
+        #   test_online_interaction_structural_bridge_gate /
+        #   test_structural_workspace_net_gain_gate / test_terminal_three_domain_governance_gate
+        # 证据（run 48758108203 vs 12-06 47671969086/12-08 64d692624 绿 run）：
+        # 同镜像 windows-2025-vs2026/20261129.326.1、同 torch 2.13.0+cpu、同清单；
+        # Linux 腿同 commit 全绿、本机（Windows+2.13.0+cpu）隔离与 4 线程皆绿；
+        # 红绿之间唯一代码差（v7 内核 49c1133e4/9a281d73d）不触及六门 import 链
+        # （taiji/__init__ 不引 v7）；windows 绿腿 3h03m vs 红腿 1h44m 的机器速度
+        # 方差＝Azure 池机型异质签名。六门失败于同一条 admission 浮点阈值断言，
+        # 即 ci.yml 批次一注释所载「本机皆绿、runner 判侧不同」族 A 本性的
+        # Windows 侧复现。rerun-failed 分类实验（2026-12-11）结论并入台账 D 条目。
+        # 重启条件：① 六门的 admission/isclose 阈值在 runner 侧插桩定位并加固后；
+        # ② 池机型可钉单 SKU 后；③ 任一门机制改动后各自重评。
+        --deselect tests/taiji_native/test_continuous_structural_growth.py::test_continuous_structural_growth_gate
+        --deselect tests/taiji_native/test_cross_domain_structural_gain.py::test_cross_domain_structural_gain_gate
+        --deselect tests/taiji_native/test_interaction_group_multifamily.py::test_interaction_group_multifamily_leave_one_out_gate
+        --deselect tests/taiji_native/test_online_interaction_structural_bridge.py::test_online_interaction_structural_bridge_gate
+        --deselect tests/taiji_native/test_structural_workspace_net_gain.py::test_structural_workspace_net_gain_gate
+        --deselect tests/taiji_native/test_terminal_three_domain_governance.py::test_terminal_three_domain_governance_gate
     steps:
       # Frozen hashes describe the committed LF bytes; Windows checkout must not
       # convert plans/manifests/source to CRLF before their contracts run.
