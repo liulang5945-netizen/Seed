@@ -10794,3 +10794,5 @@ eports/n33_1_01_sim.json；CPU 0.02/20。
 **3. 落地**：`ci.yml` Windows 块尾追加批次三注释（证据链＋重启条件）＋六条 `--deselect`；`verify_ci_deselect_list.py` 复跑 155 条 MISS/NOFILE/UNCOLLECTABLE 全 0；`test_ci_typecheck_gate_contract` 3/3、`test_verify_ci_deselect_list_contract` 13/13；YAML 合法。
 
 **4. 重启条件**：① 六门 admission/isclose 阈值在 runner 侧插桩定位并加固后（并合 D-... rerun 分类结论）；② 池机型可钉单 SKU 后；③ 任一门机制改动后各自重评。**边界**：本裁定只动 CI 编排面，不动六门自身判据与产物；六门在 Linux runner＋本机仍为强制门，机制验证不发散。
+
+**5. 分类实验受账（2026-12-11 深夜补记）**：rerun-failed 触发成功（HTTP 201）但随后被 GitHub 并发组规则取消（同组新推送使旧 pending rerun 被顶掉，run 48758108203 → completed:cancelled）——机型掷硬币的**正向分类数据未收得**；§1 的排除法证据链（代码因果/镜像/torch/清单四假设逐一排除＋腿耗时方差签名）为 D-702 的唯一依据，裁定不依赖该实验。若日后需正向分类：须在无并发推送的窗口单独 rerun，或对六门在 runner 侧插桩直接读翻转拒因（即重启条件①）。
