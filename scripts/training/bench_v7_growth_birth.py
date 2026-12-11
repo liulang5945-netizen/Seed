@@ -9,7 +9,16 @@ B. steepest-descent probes: the val change of a fixed-norm step along ``-mean_gr
    magnitude, so the loss returned per unit of parameter travel is what a birth mode changes;
 C. credit structure (units): the bypass-gradient spectrum, the lag norms ``||M_k|| / ||M_0||``,
    the alignment of the top right-singular subspaces of ``M_0`` and ``sum_k h_k M_k``, and
-   the exactness of ``grad R_new = (1 - c) (sum_k h_k M_k) p`` on the live network.
+   the exactness of ``grad R_new = (1 - c) (sum_k h_k M_k) p`` on the live network;
+D. short horizon (``--train-steps``): the val path of that many AdamW steps after a birth,
+   against a no-birth control on the same batch stream. All arms are copies of the resumed
+   checkpoint with its saved Adam moments carried over by the training script's own rebuild,
+   and the newborn gets the script's own slice warmup, so arms differ by the birth alone. It
+   is plain CE at the live LR, i.e. without the teacher, cross-event and elastic terms of a
+   real stage-1 step, and it needs the training batch size (a smaller one at the same LR
+   walks the resumed model out of its basin). Arms drift apart on their own within tens of
+   steps, so the realised value of a units birth is `remove_dval`: what losing its cohort
+   costs, read inside the arm's own trajectory.
 
 Read-only for the training run: results go to stdout, and to ``--out`` only when given.
 
@@ -36,11 +45,16 @@ from scripts.training.distill_v4_to_v5_stage1 import (
     _compute_scheduled_lr,
     _split_val_memmap,
 )
+from scripts.training.distill_v6_to_v7_stage1 import (
+    _rebuild_adamw_preserving_state_v7,
+    _register_growth_warmup_v7,
+)
 from taiji.v7 import (
     TaijiEventGraphV7,
     V7GrowthConfig,
     V7GrowthController,
     V7GrowthDecision,
+    V7ParamGroupWarmupManager,
     birth_loop_kernel,
 )
 
@@ -357,6 +371,124 @@ def _measure(
     return res
 
 
+def _train_steps(
+    model: TaijiEventGraphV7,
+    optimizer: torch.optim.Optimizer,
+    warmup: V7ParamGroupWarmupManager,
+    batches: list[torch.Tensor],
+    lr: float,
+) -> None:
+    """The stage-1 optimizer step, as the training script applies it: clip, AdamW, warmup."""
+    model.train()
+    for xb in batches:
+        _backward_once(model, xb)
+        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        warmup.snapshot_pre_step()
+        optimizer.step()
+        warmup.step(lr)
+
+
+def _removed_val(
+    model: TaijiEventGraphV7,
+    axis: str | None,
+    group: int,
+    k_new: int,
+    val_batches: list[torch.Tensor],
+) -> float | None:
+    """Val after really pruning what a units birth added; the cost of losing the cohort as it is.
+
+    Arms drift apart on their own within tens of steps (val jitter of a few 1e-4), so a birth's
+    realised value is read inside one trajectory, by removing its cohort through the training
+    prune op on a copy. `None` for the control and for the axes without such an op.
+    """
+    if axis != "units":
+        return None
+    pruned = copy.deepcopy(model)
+    scores = torch.zeros(int(pruned.event_core.u_counts[group]))
+    scores[-k_new:] = -1.0
+    pruned.prune_units_equal_standing_(group, scores, prune_k=k_new, min_units=1)
+    return _mean_loss(pruned, val_batches)
+
+
+def _short_horizon(
+    base: TaijiEventGraphV7,
+    base_optimizer: torch.optim.Optimizer,
+    *,
+    axis: str | None,
+    mode: str,
+    cfg: dict[str, Any],
+    seed: int,
+    group: int,
+    k_new: int,
+    batches: list[torch.Tensor],
+    val_batches: list[torch.Tensor],
+    lr: float,
+    weight_decay: float,
+    warmup_steps: int,
+    read_every: int,
+    m0: torch.Tensor | None,
+) -> dict[str, Any]:
+    """Reading D for one arm (`axis=None` is the no-birth control): val read every `read_every` steps.
+
+    Every arm is a copy of the resumed model with its Adam moments carried over by the
+    training script's own rebuild, so arms differ by the birth alone. Each reading also
+    records `remove_dval`, what losing the newborn cohort would cost at that moment.
+    """
+    model = copy.deepcopy(base)
+    warmup = V7ParamGroupWarmupManager(default_warmup_steps=warmup_steps)
+    registered = 0
+    if axis is not None:
+        ctrl = V7GrowthController(model.event_core.n_groups, V7GrowthConfig(**cfg))
+        if axis == "units":
+            if m0 is not None:
+                ctrl.group_stats[group].static_credit_mat = m0.float()
+            decision = V7GrowthDecision(
+                should_grow=True, reason="bench", axis=axis, deltas={group: k_new}
+            )
+        else:
+            decision = V7GrowthDecision(should_grow=True, reason="bench", axis=axis)
+        old_shapes = {name: tuple(p.shape) for name, p in model.named_parameters()}
+        applied = ctrl.apply_growth_plan(model, decision, seed=seed)
+        registered = _register_growth_warmup_v7(
+            warmup, old_shapes, model, decision, applied, warmup_steps=warmup_steps
+        )
+    optimizer = _rebuild_adamw_preserving_state_v7(
+        base_optimizer,
+        list(base.named_parameters()),
+        model,
+        lr=lr,
+        weight_decay=weight_decay,
+    )
+
+    def read() -> tuple[float, float | None]:
+        intact = round(_mean_loss(model, val_batches), 6)
+        removed = _removed_val(model, axis, group, k_new, val_batches)
+        return intact, removed
+
+    val0, rm0 = read()
+    vals, removed, steps = [val0], [rm0], [0]
+    for i, xb in enumerate(batches, start=1):
+        _train_steps(model, optimizer, warmup, [xb], lr)
+        if i % read_every == 0 or i == len(batches):
+            val_i, rm_i = read()
+            vals.append(val_i)
+            removed.append(rm_i)
+            steps.append(i)
+    return {
+        "axis": axis,
+        "mode": mode,
+        "seed": seed,
+        "warmup_registered": registered,
+        "params_with_moments": sum(1 for p in optimizer.state.values() if p),
+        "steps": steps,
+        "val": vals,
+        "dval": [round(v - vals[0], 8) for v in vals],
+        "remove_dval": [
+            None if r is None else round(r - v, 8) for r, v in zip(removed, vals, strict=True)
+        ],
+    }
+
+
 def _parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--ckpt", type=Path, default=Path("data/v7_stage1_r2_local_16k/latest_v7.pt"))
@@ -385,11 +517,44 @@ def _parse_args() -> argparse.Namespace:
     p.add_argument("--alphas-macro", type=float, nargs="+", default=[0.3, 1.0, 3.0])
     p.add_argument("--threads", type=int, default=6)
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument(
+        "--train-steps", type=int, default=0, help="also run reading D for this many steps"
+    )
+    p.add_argument("--train-read-every", type=int, default=50)
+    p.add_argument(
+        "--train-seeds", type=int, nargs="+", default=[0, 1], help="seeds per birth mode"
+    )
+    p.add_argument(
+        "--weight-decay",
+        type=float,
+        default=0.01,
+        help="reading D weight decay when the checkpoint has no optimizer state",
+    )
+    p.add_argument(
+        "--warmup-steps", type=int, default=300, help="newborn slice warmup of reading D"
+    )
+    p.add_argument("--horizon-only", action="store_true", help="skip readings A-C")
     return p.parse_args()
 
 
 def _print_summary(rows: list[dict[str, Any]]) -> None:
     for row in rows:
+        if "short_horizon" in row:
+            for arm in row["short_horizon"]:
+                path = ", ".join(
+                    f"{s}:{dv:+.2e}" for s, dv in zip(arm["steps"], arm["dval"], strict=True)
+                )
+                lost = ", ".join(
+                    f"{s}:{'n/a' if r is None else format(r, '+.2e')}"
+                    for s, r in zip(arm["steps"], arm["remove_dval"], strict=True)
+                )
+                print(
+                    f"[steps/{arm['axis']}/{arm['mode']}/seed{arm['seed']}] "
+                    f"val0={arm['val'][0]:.6f} warmup={arm['warmup_registered']} "
+                    f"dval {path}\n    remove_dval {lost} ({arm.get('seconds')}s)",
+                    flush=True,
+                )
+            continue
         if "credit_structure" in row:
             c = row["credit_structure"]
             print(
@@ -487,7 +652,7 @@ def main() -> None:
         rows.append({"credit_structure": structure})
         _print_summary(rows[-1:])
     del probe_model
-    for axis in args.axes:
+    for axis in ([] if args.horizon_only else args.axes):
         modes = UNIT_MODES if axis == "units" else MACRO_MODES
         alphas = [float(a) for a in (args.alphas_units if axis == "units" else args.alphas_macro)]
         for mode, cfg in modes.items():
@@ -511,6 +676,65 @@ def main() -> None:
             row["seconds"] = round(time.perf_counter() - t0, 1)
             rows.append(row)
             _print_summary(rows[-1:])
+    if int(args.train_steps) > 0:
+        # One stream for every arm, disjoint from the fit and measure batches.
+        stream = _fixed_batches(
+            train_data, n=int(args.train_steps), seed=int(args.seed) + 101, **common
+        )
+        # A true resume: the checkpoint's own Adam moments, else a fresh optimizer.
+        base = TaijiEventGraphV7.from_capsule(copy.deepcopy(capsule), device=torch.device("cpu"))
+        base_optimizer = torch.optim.AdamW(
+            base.parameters(), lr=live_lr, weight_decay=float(args.weight_decay)
+        )
+        saved = ck.get("optimizer_state_dict")
+        if isinstance(saved, dict):
+            base_optimizer.load_state_dict(saved)
+        group_kw = base_optimizer.param_groups[0]
+        arm_kw: dict[str, Any] = {
+            "base": base,
+            "base_optimizer": base_optimizer,
+            "group": int(args.group),
+            "k_new": int(args.k_new),
+            "batches": stream,
+            "val_batches": val_batches,
+            "lr": float(group_kw["lr"]),
+            "weight_decay": float(group_kw["weight_decay"]),
+            "warmup_steps": int(args.warmup_steps),
+            "read_every": int(args.train_read_every),
+            "m0": m0,
+        }
+        arms: list[dict[str, Any]] = []
+
+        def run_arm(**kw: Any) -> None:
+            t0 = time.perf_counter()
+            arm = _short_horizon(**arm_kw, **kw)
+            arm["seconds"] = round(time.perf_counter() - t0, 1)
+            arms.append(arm)
+            _print_summary([{"short_horizon": [arm]}])
+
+        run_arm(axis=None, mode="control", cfg={}, seed=int(args.seed))
+        for axis in args.axes:
+            for mode, cfg in (UNIT_MODES if axis == "units" else MACRO_MODES).items():
+                if args.modes and mode not in args.modes:
+                    continue
+                for seed in args.train_seeds:
+                    run_arm(axis=axis, mode=mode, cfg=cfg, seed=int(seed))
+        rows.append(
+            {
+                "horizon": {
+                    "optimizer": "checkpoint" if isinstance(saved, dict) else "fresh",
+                    "steps": int(args.train_steps),
+                    "read_every": int(args.train_read_every),
+                    "seeds": [int(s) for s in args.train_seeds],
+                    "lr": arm_kw["lr"],
+                    "weight_decay": arm_kw["weight_decay"],
+                    "warmup_steps": int(args.warmup_steps),
+                    "stream_seed": int(args.seed) + 101,
+                    **common,
+                },
+                "short_horizon": arms,
+            }
+        )
     if args.out is not None:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         with args.out.open("a", encoding="utf-8") as fh:

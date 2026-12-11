@@ -1673,3 +1673,49 @@ def test_v7_stage1_growth_glue_shields_credit_births_through_prunes_and_resumes(
     rec = json.loads(receipt.read_text(encoding="utf-8").strip())
     assert rec["grown_feedback"] == {"0": {"grown_removed": 0}}
     assert rec["removed_new"] == 0 and rec["removed_old"] == 4
+
+
+def test_v7_bench_short_horizon_resumes_and_reads_the_cohort_inside_its_trajectory() -> None:
+    """Reading D of the birth benchmark on a tiny model: what it claims to hold, holds."""
+    from scripts.training.bench_v7_growth_birth import _backward_once, _short_horizon
+
+    torch.manual_seed(31)
+    base = TaijiEventGraphV7(_tiny_v7_cfg())
+    base_optimizer = torch.optim.AdamW(base.parameters(), lr=1e-3, weight_decay=0.01)
+    _backward_once(base, torch.randint(0, 200, (2, 33)))
+    base_optimizer.step()  # the base now carries Adam moments, as a resumed checkpoint does
+    batches = [torch.randint(0, 200, (2, 33)) for _ in range(4)]
+    common: dict[str, Any] = {
+        "group": 0,
+        "k_new": 2,
+        "batches": batches,
+        "val_batches": [torch.randint(0, 200, (2, 33)) for _ in range(2)],
+        "lr": 1e-3,
+        "weight_decay": 0.01,
+        "warmup_steps": 3,
+        "read_every": 2,
+    }
+    control = _short_horizon(
+        base, base_optimizer, axis=None, mode="control", cfg={}, seed=0, m0=None, **common
+    )
+    credit = _short_horizon(
+        base,
+        base_optimizer,
+        axis="units",
+        mode="credit_scaled",
+        cfg={"unit_credit_init": True, "unit_p_scale_align": True},
+        seed=0,
+        m0=torch.randn(64, 64),
+        **common,
+    )
+    assert control["warmup_registered"] == 0 and credit["warmup_registered"] > 0
+    assert control["steps"] == credit["steps"] == [0, 2, 4]
+    assert credit["params_with_moments"] == control["params_with_moments"] > 0
+    assert credit["val"][0] == pytest.approx(control["val"][0], abs=1e-6)  # a neutral birth
+    assert credit["remove_dval"][0] == pytest.approx(
+        0.0, abs=1e-6
+    )  # costs nothing to undo at birth
+    assert control["remove_dval"] == [None, None, None]
+    assert credit["val"][-1] != credit["val"][0] and all(
+        v is not None for v in credit["remove_dval"]
+    )
