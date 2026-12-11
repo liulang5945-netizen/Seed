@@ -21,6 +21,7 @@ from taiji.v7 import (
     V7GraphConfig,
     V7GrowthConfig,
     V7GrowthController,
+    V7GrowthDecision,
     V7HomeostasisController,
     V7ParamGroupWarmupManager,
     V7SelfCalibrationConfig,
@@ -1056,3 +1057,185 @@ def test_v7_rank_growth_joins_consecutive_unit_yield() -> None:
         ctrl.apply_growth_plan(m, dec, seed=300 + i)
     assert axes_seen == ["rec_rank", "rec_rank", "expr_layer"], axes_seen
     assert len(m.expr_plane.expr_layers) == 2
+
+
+def _prime_v7_plateau(ctrl: V7GrowthController) -> None:
+    ctrl.val_window = [2.0, 2.0, 2.0]
+    ctrl.train_window = [2.0, 2.0, 2.0]
+    ctrl.bus_static_coh = 0.8
+    ctrl.bus_static_obs = 2
+    for st in ctrl.group_stats:
+        st.observations = 10
+        st.ema_grad_mean = 1.0
+        st.ema_saturation = 1.0
+        st.ema_unit_util = 1.0
+        st.static_coh = 0.8
+        st.static_obs = 2
+
+
+def test_v7_prune_feedback_rebases_windows_and_seeds_from_lineage() -> None:
+    ctrl = V7GrowthController(3, V7GrowthConfig(unlock_val_shift=0.05))
+
+    # A val-neutral prune rebases the plateau windows and keeps their trend exactly.
+    ctrl.val_window = [2.0, 1.9, 1.8, 1.7]
+    ctrl.train_window = [2.1, 2.0, 1.9, 1.8]
+    ctrl.shift_windows(0.0005)
+    prev = ctrl.val_window[:-1]
+    deltas = [b - a for a, b in zip(prev, ctrl.val_window[1:], strict=True)]
+    assert deltas == pytest.approx([-0.1, -0.1, -0.1])
+    assert ctrl.val_window[-1] == pytest.approx(1.7005)
+    assert ctrl.train_window[0] == pytest.approx(2.1005)
+
+    # Only original units dropped: not a verdict on growth. Grown units dropped: it is.
+    assert ctrl.record_prune_feedback({0: ["g0_u1", "g0_u4"]}) == {0: {"grown_removed": 0}}
+    assert ctrl.micro_verification_failed is False
+    grown_prune = {1: ["g1_u3", "g1_b12/0", "g1_b12/7"]}
+    assert ctrl.record_prune_feedback(grown_prune, {1: 2}) == {1: {"grown_removed": 2}}
+    assert ctrl.micro_verification_failed is True
+
+    # The verdict survives a resume through the persisted lineage ...
+    assert V7GrowthController(3).seed_micro_yield_from_lineage(
+        [
+            {"op": "grow_units_neutral", "group_idx": 1},
+            {"op": "prune_units_equal_standing", "group_idx": 3, "removed_unit_ids": ["g3_u1"]},
+            {"op": "prune_units_equal_standing", "group_idx": 1, "removed_unit_ids": ["g1_b7/2"]},
+        ]
+    )
+    # ... unless a growth happened after the prune, or only original units were dropped.
+    assert not V7GrowthController(3).seed_micro_yield_from_lineage(
+        [
+            {"op": "prune_units_equal_standing", "group_idx": 1, "removed_unit_ids": ["g1_b7/2"]},
+            {"op": "grow_serial_stage_neutral"},
+        ]
+    )
+    assert not V7GrowthController(3).seed_micro_yield_from_lineage(
+        [{"op": "prune_units_equal_standing", "group_idx": 1, "removed_unit_ids": ["g1_u0"]}]
+    )
+
+
+def test_v7_failed_micro_verification_yields_to_macro_once() -> None:
+    torch.manual_seed(13)
+    m = TaijiEventGraphV7(_tiny_v7_cfg())
+    ctrl = V7GrowthController(
+        m.event_core.n_groups, V7GrowthConfig(window_size=4, cooldown_evals=0)
+    )
+    ctrl.micro_verification_failed = True
+    _prime_v7_plateau(ctrl)
+    dec = ctrl.evaluate_and_plan(m, val_loss=2.0, cur_lr=1e-3, peak_lr=1e-3)
+    assert dec.should_grow and dec.axis == "expr_layer"
+    ctrl.apply_growth_plan(m, dec, seed=301)
+    assert ctrl.micro_verification_failed is False
+    assert len(m.expr_plane.expr_layers) == 2
+
+    # The yield is consumed by that window: pressure-driven width growth is back next.
+    _prime_v7_plateau(ctrl)
+    dec = ctrl.evaluate_and_plan(m, val_loss=2.0, cur_lr=1e-3, peak_lr=1e-3)
+    assert dec.should_grow and dec.axis == "units"
+
+
+def test_v7_cohort_fisher_retention_locks_width_then_deepens_rank() -> None:
+    torch.manual_seed(14)
+    m = TaijiEventGraphV7(_tiny_v7_cfg())
+    cfg = V7GrowthConfig(window_size=4, cooldown_evals=0, cohort_verify_steps=100)
+    ctrl = V7GrowthController(m.event_core.n_groups, cfg)
+    g = 0
+    st = ctrl.group_stats[g]
+
+    def _grow_cohort(born: int, seed: int, live: bool) -> None:
+        ev = m.grow_units_neutral_(g, 8, seed=seed)
+        dec = V7GrowthDecision(should_grow=True, reason="t", axis="units", deltas={g: 8})
+        ctrl.register_cohorts(m, dec, {"events": [ev]}, step=born)
+        assert ctrl._verify_cohorts(m, born + 99) == []  # not of age yet: no verdict
+        n = int(m.event_core.u_counts[g])
+        st.ema_unit_fisher = torch.ones(n)
+        if not live:
+            st.ema_unit_fisher[n - 8 :] = 1e-6  # far below the group's live floor
+
+    _grow_cohort(1000, seed=7, live=False)
+    v = ctrl._verify_cohorts(m, 1100)
+    assert [(x["kind"], x["retention"], x["ineffective"]) for x in v] == [("unit", 0.0, True)]
+    assert st.consecutive_ineffective_units == 1 and not st.units_locked
+    assert ctrl.micro_verification_failed is True
+
+    _grow_cohort(2000, seed=8, live=False)
+    ctrl._verify_cohorts(m, 2100)
+    assert st.consecutive_ineffective_units == 2 and st.units_locked is True
+    assert st.units_lock_reason == "cohort_retention(2)"
+
+    # Locked width escalates to rank deepening: no pressure needed, only `u_blocked`.
+    ctrl.micro_verification_failed = False
+    _prime_v7_plateau(ctrl)
+    for other in ctrl.group_stats[1:]:
+        other.ema_unit_util = 0.0  # silence the remaining groups
+    dec = ctrl.evaluate_and_plan(m, val_loss=2.0, cur_lr=1e-3, peak_lr=1e-3)
+    assert dec.should_grow and dec.axis == "rec_rank"
+    assert set(dec.deltas) == {g} and dec.group_pressures[g] == 0.0
+
+    # A rank cohort that never reaches the live floor starts the rank streak too.
+    r_ev = m.grow_rec_rank_neutral_(g, dec.deltas[g], seed=9)
+    ctrl.register_cohorts(m, dec, {"events": [r_ev]}, step=3000)
+    n_r = int(m.event_core.r_counts[g])
+    st.ema_rank_fisher = torch.ones(n_r)
+    st.ema_rank_fisher[n_r - dec.deltas[g] :] = 0.0
+    v = ctrl._verify_cohorts(m, 3100)
+    assert [(x["kind"], x["ineffective"]) for x in v] == [("rank", True)]
+    assert st.consecutive_ineffective_rank == 1 and not st.rank_locked
+
+    # A live cohort clears the streak and lets the demand scale recover.
+    st.consecutive_ineffective_units = 1
+    st.effective_demand_scale = 0.5
+    _grow_cohort(4000, seed=10, live=True)
+    v = ctrl._verify_cohorts(m, 4100)
+    assert v[0]["ineffective"] is False
+    assert st.consecutive_ineffective_units == 0
+    assert st.effective_demand_scale == pytest.approx(0.575)
+
+
+def test_v7_step_based_settle_waits_for_measurable_gate_sensitivity() -> None:
+    torch.manual_seed(15)
+    m = TaijiEventGraphV7(_tiny_v7_cfg())
+    m.grow_serial_stage_neutral_(seed=41)
+    cfg = V7SelfCalibrationConfig(settle_steps=1, settle_min_steps=1000, settle_max_steps=2000)
+
+    # Awake and load-bearing once the minimum horizon is reached: probe starts and holds.
+    cal = V7HomeostasisController(cfg)
+    cal.register_growth(
+        m, "serial_stage", {"events": [{"new_idx": 1}]}, step=500, pre_growth_val=1.0
+    )
+    comp = cal.tasks[0].components[0]
+    assert comp.status == "settling"
+    for s in (501, 1000, 1499):
+        cal.step_training_calibration(m, step=s)
+        assert comp.status == "settling"
+    comp.sens_ema, comp.sens_obs = -0.05, 3
+    res = cal.step_training_calibration(m, step=1500)
+    assert res["transitions"][0]["action"] == "hold_equilibrium"
+    assert comp.status == "resting_equilibrium" and comp.gate == pytest.approx(1.0)
+
+    # Still a no-op at the minimum: keeps settling (never probes a block that cannot resist)
+    # up to the cap, where it is probed like any other block.
+    cal2 = V7HomeostasisController(cfg)
+    cal2.register_growth(
+        m, "serial_stage", {"events": [{"new_idx": 1}]}, step=0, pre_growth_val=1.0
+    )
+    comp2 = cal2.tasks[0].components[0]
+    assert cal2.step_training_calibration(m, step=1500)["transitions"] == []
+    assert comp2.status == "settling"
+    res = cal2.step_training_calibration(m, step=2000)
+    assert res["transitions"][0]["action"] == "step_down"
+    assert m.get_homeostatic_gates()["serial_stage_gates"][1] == pytest.approx(0.75)
+
+
+def test_v7_axis_lock_resets_on_success_and_unlocks_on_val_shift() -> None:
+    ctrl = V7GrowthController(3, V7GrowthConfig(unlock_val_shift=0.05))
+    ctrl.record_calibration_feedback("serial_stage", 0.0)
+    ctrl.record_calibration_feedback("serial_stage", 1.0)  # a retained growth clears the streak
+    ctrl.record_calibration_feedback("serial_stage", 0.0)
+    assert "serial_stage" not in ctrl.axis_locked
+    ctrl.last_val_loss = 1.50
+    ctrl.record_calibration_feedback("serial_stage", 0.0)
+    assert ctrl.axis_locked.get("serial_stage", "").startswith("zero_retention_excised(2)")
+    ctrl._unlock_axes_on_val_shift(1.46)  # 0.04 better: same regime, stays locked
+    assert "serial_stage" in ctrl.axis_locked
+    ctrl._unlock_axes_on_val_shift(1.45)  # 0.05 better: the axis may be retried
+    assert "serial_stage" not in ctrl.axis_locked

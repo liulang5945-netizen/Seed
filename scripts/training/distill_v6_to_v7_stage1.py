@@ -744,6 +744,9 @@ def _record_growth_applied_v7(
     decision: V7GrowthDecision,
     *,
     val_loss: float,
+    model: TaijiEventGraphV7 | None = None,
+    applied: dict[str, Any] | None = None,
+    step: int = 0,
 ) -> None:
     growth_ctrl.val_window.clear()
     growth_ctrl.train_window.clear()
@@ -752,7 +755,8 @@ def _record_growth_applied_v7(
     growth_ctrl.last_grown_axis = decision.axis
     growth_ctrl.last_grown_groups = sorted(decision.deltas.keys())
     growth_ctrl.last_growth_val_loss = float(val_loss)
-    growth_ctrl.pending_growth_eval = True
+    if model is not None and applied is not None:
+        growth_ctrl.register_cohorts(model, decision, applied, step=step)
 
     if decision.axis == "units":
         for gi, k_new in decision.deltas.items():
@@ -804,6 +808,7 @@ def _try_equal_standing_prune_v7(
     keep_indices_by_group: dict[int, list[int]] = {}
     keep_ranks_by_group: dict[int, list[int]] = {}
     removed_by_group: dict[int, int] = {}
+    removed_ids_by_group: dict[int, list[str]] = {}
     removed_ranks_by_group: dict[int, int] = {}
     score_modes: list[str] = []
     old_removed = 0
@@ -819,6 +824,7 @@ def _try_equal_standing_prune_v7(
         rem_ids = list(ev["removed_unit_ids"])
         if rem_ids:
             removed_by_group[g_i] = len(rem_ids)
+            removed_ids_by_group[g_i] = rem_ids
             keep_indices_by_group[g_i] = list(ev["keep_indices"])
             old_removed += sum(1 for uid in rem_ids if uid.startswith(f"g{g_i}_u"))
             new_removed += sum(1 for uid in rem_ids if not uid.startswith(f"g{g_i}_u"))
@@ -881,12 +887,16 @@ def _try_equal_standing_prune_v7(
             )
             demand_scales[gi] = st_g.effective_demand_scale
 
-    significant_prune = (total_removed + total_ranks_removed >= 8) or (
-        abs(post_ctrl_loss - pre_ctrl_loss) >= 5e-4
-    )
-    if significant_prune:
+    ctrl_shift = float(post_ctrl_loss) - float(pre_ctrl_loss)
+    if abs(ctrl_shift) >= float(args.prune_window_reset_tol):
+        # Large level shift: the trend across the intervention is not comparable.
         growth_ctrl.val_window.clear()
         growth_ctrl.train_window.clear()
+    else:
+        # Keep the pre-prune trend, rebased onto the post-prune level, so a val-neutral
+        # prune costs no plateau statistics.
+        growth_ctrl.shift_windows(ctrl_shift)
+    prune_feedback = growth_ctrl.record_prune_feedback(removed_ids_by_group, removed_ranks_by_group)
     for g_i in set(keep_indices_by_group) | set(keep_ranks_by_group):
         if 0 <= g_i < len(growth_ctrl.group_stats):
             st_g = growth_ctrl.group_stats[g_i]
@@ -929,6 +939,7 @@ def _try_equal_standing_prune_v7(
         "removed_by_group": {str(k): v for k, v in removed_by_group.items()},
         "removed_ranks_by_group": {str(k): v for k, v in removed_ranks_by_group.items()},
         "demand_scales": {str(k): round(v, 3) for k, v in demand_scales.items()},
+        "grown_feedback": {str(k): v for k, v in prune_feedback.items()},
     }
     print(
         f"[v7_stage1] EQUAL_PRUNE trigger={trigger} mode={mode_str} step={step} "
@@ -1004,8 +1015,8 @@ def main() -> None:
     parser.add_argument("--grow-pressure-threshold", type=float, default=0.45)
     parser.add_argument("--grow-min-unit-util", type=float, default=0.85)
     parser.add_argument("--grow-min-coherence", type=float, default=0.15)
-    parser.add_argument("--grow-min-post-gain", type=float, default=5e-4)
     parser.add_argument("--grow-max-ineffective", type=int, default=2)
+    parser.add_argument("--grow-cohort-verify-steps", type=int, default=2000)
     parser.add_argument("--grow-unlock-val-shift", type=float, default=0.05)
     parser.add_argument("--grow-max-params", type=int, default=20_000_000)
     parser.add_argument("--grow-max-units-delta", type=int, default=16)
@@ -1026,12 +1037,26 @@ def main() -> None:
     parser.add_argument("--prune-every-evals", type=int, default=16)
     parser.add_argument("--prune-grace-evals", type=int, default=20)
     parser.add_argument("--prune-max-val-regress", type=float, default=0.005)
+    parser.add_argument("--prune-window-reset-tol", type=float, default=5e-3)
     parser.add_argument("--no-self-calibration", action="store_true")
     parser.add_argument(
         "--calib-settle-evals",
         type=int,
         default=16,
         help="Grace evals newly grown depth/bus blocks train before self-calibration probes down.",
+    )
+    parser.add_argument(
+        "--calib-settle-min-steps",
+        type=int,
+        default=1500,
+        help="Optimizer steps a newly grown block trains at full gate before probing; "
+        "0 falls back to --calib-settle-evals.",
+    )
+    parser.add_argument(
+        "--calib-settle-max-steps",
+        type=int,
+        default=3000,
+        help="Settle cap: a block with no measurable gate sensitivity by then is probed.",
     )
     args = parser.parse_args()
 
@@ -1163,8 +1188,8 @@ def main() -> None:
         pressure_threshold=float(args.grow_pressure_threshold),
         min_unit_util=float(args.grow_min_unit_util),
         min_grad_coherence=float(args.grow_min_coherence),
-        min_post_growth_gain=float(args.grow_min_post_gain),
         max_consecutive_ineffective_growths=int(args.grow_max_ineffective),
+        cohort_verify_steps=int(args.grow_cohort_verify_steps),
         unlock_val_shift=float(args.grow_unlock_val_shift),
         max_params=int(args.grow_max_params),
         max_units_per_group_delta=max(4, int(args.grow_max_units_delta)),
@@ -1177,6 +1202,9 @@ def main() -> None:
         max_wb_cap=int(args.grow_max_wb_cap),
     )
     growth_ctrl = V7GrowthController(model.event_core.n_groups, grow_cfg)
+    warmstart_info["micro_yield_seeded"] = growth_ctrl.seed_micro_yield_from_lineage(
+        model.growth_lineage
+    )
     warmup_mgr = V7ParamGroupWarmupManager(default_warmup_steps=int(args.growth_warmup_steps))
     cadence = _resolve_byte_budget_cadence(
         batch_size=int(args.batch_size),
@@ -1219,7 +1247,11 @@ def main() -> None:
         None
         if (args.no_auto_grow or args.no_self_calibration)
         else V7HomeostasisController(
-            V7SelfCalibrationConfig(settle_steps=max(1, int(args.calib_settle_evals)))
+            V7SelfCalibrationConfig(
+                settle_steps=max(1, int(args.calib_settle_evals)),
+                settle_min_steps=max(0, int(args.calib_settle_min_steps)),
+                settle_max_steps=max(0, int(args.calib_settle_max_steps)),
+            )
         )
     )
     cw_probe_bsz = max(2, min(4, int(args.batch_size)))
@@ -1602,6 +1634,7 @@ def main() -> None:
                         cur_lr=cur_lr,
                         peak_lr=eff_peak_lr,
                         fallback_train_ce=float(losses["ce_loss"].item()),
+                        step=step,
                     )
                     p_summary = {
                         str(k): round(v, 4) for k, v in sorted(decision.group_pressures.items())
@@ -1632,6 +1665,8 @@ def main() -> None:
                         "val_slope": round(decision.val_slope, 6),
                         "val_lcb": round(decision.val_lcb, 6),
                         "val_n_eff": round(decision.val_n_eff, 2),
+                        "micro_yield": bool(growth_ctrl.micro_verification_failed),
+                        "cohort_verdicts": growth_ctrl.last_cohort_verdicts,
                     }
                     print(
                         f"[v7_stage1] grow_diag step={step} axis={decision.axis} reason={decision.reason} "
@@ -1683,7 +1718,14 @@ def main() -> None:
                                 applied,
                                 warmup_steps=int(args.growth_warmup_steps),
                             )
-                            _record_growth_applied_v7(growth_ctrl, decision, val_loss=ctrl_val_loss)
+                            _record_growth_applied_v7(
+                                growth_ctrl,
+                                decision,
+                                val_loss=ctrl_val_loss,
+                                model=model,
+                                applied=applied,
+                                step=step,
+                            )
                             if calib_ctrl is not None and decision.axis in (
                                 "bus_dim",
                                 "serial_stage",

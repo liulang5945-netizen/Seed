@@ -10,7 +10,7 @@ Fixes in v7:
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, cast
 
@@ -255,7 +255,6 @@ class V7GrowthConfig:
     pressure_threshold: float = 0.45
     min_unit_util: float = 0.85
     min_grad_coherence: float = 0.15
-    min_post_growth_gain: float = 5e-4
     max_consecutive_ineffective_growths: int = 2
     unlock_val_shift: float = 0.05
     ema_beta: float = 0.85
@@ -267,6 +266,9 @@ class V7GrowthConfig:
     max_units_cap: int = 512
     max_units_per_d_model: float = 1.0
     max_consecutive_unit_growths: int = 2
+    cohort_verify_steps: int = 2000
+    cohort_fisher_ratio: float = 0.15
+    cohort_min_retention: float = 0.5
     rec_rank_step: int = 16
     max_rec_rank: int = 96
     max_rec_rank_ratio: float = 0.5
@@ -308,6 +310,7 @@ class V7GroupStats:
     consecutive_ineffective_rank: int = 0
     rank_locked: bool = False
     rank_lock_reason: str = ""
+    cohorts: list[dict[str, Any]] = field(default_factory=list)
 
     def reset_for_unit_growth(self, k_new: int) -> None:
         self.ema_dir_even = None
@@ -392,12 +395,17 @@ class V7GrowthController:
         self.last_grown_axis: str = "none"
         self.last_grown_groups: list[int] = []
         self.last_growth_val_loss: float | None = None
-        self.pending_growth_eval: bool = False
+        self.last_val_loss: float | None = None
         self.axis_ineffective: dict[str, int] = {}
         self.axis_locked: dict[str, str] = {}
+        self.axis_lock_val: dict[str, float] = {}
         self.axis_stride_scales: dict[str, float] = {}
         self.consecutive_unit_growths: int = 0
         self.axis_growth_counts: dict[str, int] = {}
+        # Set when a verification says freshly grown micro capacity did not earn
+        # its keep; the next growth window then yields to the macro rotation.
+        self.micro_verification_failed: bool = False
+        self.last_cohort_verdicts: list[dict[str, Any]] = []
 
     @torch.no_grad()
     def observe_step(self, model: Any, train_ce: float) -> None:
@@ -592,6 +600,7 @@ class V7GrowthController:
         r = max(0.0, min(1.0, float(retained_ratio)))
         if r >= 0.85:
             scale = min(1.0, prev * 1.15)
+            self.axis_ineffective.pop(axis, None)
         elif r > 0.0:
             scale = max(0.25, prev * max(0.5, r))
         else:
@@ -603,6 +612,8 @@ class V7GrowthController:
                 and cnt >= self.cfg.max_consecutive_ineffective_growths
             ):
                 self.axis_locked[axis] = f"zero_retention_excised({cnt})"
+                if self.last_val_loss is not None:
+                    self.axis_lock_val[axis] = float(self.last_val_loss)
         self.axis_stride_scales[axis] = float(scale)
         return float(scale)
 
@@ -652,8 +663,12 @@ class V7GrowthController:
         cur_lr: float,
         peak_lr: float,
         fallback_train_ce: float | None = None,
+        step: int | None = None,
     ) -> V7GrowthDecision:
         cfg = self.cfg
+        self.last_val_loss = float(val_loss)
+        self.last_cohort_verdicts = self._verify_cohorts(model, step)
+        self._unlock_axes_on_val_shift(float(val_loss))
         interval_tr = (
             self._interval_train_sum / float(self._interval_train_count)
             if self._interval_train_count > 0
@@ -742,7 +757,7 @@ class V7GrowthController:
 
         core = model.event_core
         u_cap = self._effective_unit_cap(model)
-        units_yield = (
+        units_yield = self.micro_verification_failed or (
             cfg.max_consecutive_unit_growths > 0
             and self.consecutive_unit_growths >= cfg.max_consecutive_unit_growths
         )
@@ -894,6 +909,160 @@ class V7GrowthController:
             )
         return None
 
+    def shift_windows(self, delta: float) -> None:
+        """Rebase the plateau windows onto a measured level shift, keeping the trend intact."""
+        d = float(delta)
+        if not math.isfinite(d) or d == 0.0:
+            return
+        self.val_window = [float(v) + d for v in self.val_window]
+        self.train_window = [float(v) + d for v in self.train_window]
+
+    def _unlock_axes_on_val_shift(self, val_loss: float) -> None:
+        shift = float(self.cfg.unlock_val_shift)
+        if shift <= 0.0 or not self.axis_locked:
+            return
+        for axis in list(self.axis_locked):
+            ref = self.axis_lock_val.get(axis)
+            if ref is not None and val_loss <= ref - shift:
+                del self.axis_locked[axis]
+                self.axis_lock_val.pop(axis, None)
+                self.axis_ineffective.pop(axis, None)
+
+    def register_cohorts(
+        self, model: Any, decision: V7GrowthDecision, applied: dict[str, Any], *, step: int
+    ) -> None:
+        """Queue freshly grown units / rank slices for a later saliency-retention verdict."""
+        if int(self.cfg.cohort_verify_steps) <= 0:
+            return
+        core = model.event_core
+        for ev in applied.get("events", []):
+            gi = int(ev.get("group_idx", -1))
+            if not (0 <= gi < len(self.group_stats)):
+                continue
+            if decision.axis == "units" and int(ev.get("k_new", 0)) > 0:
+                hi = int(core.u_counts[gi])
+                lo, kind = hi - int(ev["k_new"]), "unit"
+            elif decision.axis == "rec_rank" and int(ev.get("after_rec_rank", 0)) > int(
+                ev.get("before_rec_rank", 0)
+            ):
+                lo, kind = int(ev["before_rec_rank"]), "rank"
+                hi = int(ev["after_rec_rank"])
+            else:
+                continue
+            self.group_stats[gi].cohorts.append(
+                {"kind": kind, "lo": lo, "hi": hi, "born_step": int(step)}
+            )
+
+    def _verify_cohorts(self, model: Any, step: int | None) -> list[dict[str, Any]]:
+        """Verdict on grown micro capacity: did its Group-Fisher reach the group's live floor?"""
+        cfg = self.cfg
+        verdicts: list[dict[str, Any]] = []
+        horizon = int(cfg.cohort_verify_steps)
+        if horizon <= 0 or step is None:
+            return verdicts
+        core = model.event_core
+        max_fail = int(cfg.max_consecutive_ineffective_growths)
+        for gi, st in enumerate(self.group_stats):
+            if gi >= core.n_groups:
+                st.cohorts = []
+                continue
+            pending: list[dict[str, Any]] = []
+            for coh in st.cohorts:
+                if int(step) - int(coh["born_step"]) < horizon:
+                    pending.append(coh)
+                    continue
+                is_unit = coh["kind"] == "unit"
+                if is_unit:
+                    fisher, n_now = st.ema_unit_fisher, int(core.u_counts[gi])
+                else:
+                    fisher, n_now = st.ema_rank_fisher, int(core.r_counts[gi])
+                lo, hi = int(coh["lo"]), int(coh["hi"])
+                if fisher is None or fisher.shape[0] != n_now or hi > n_now or hi <= lo:
+                    continue  # topology moved since birth: this cohort gets no verdict
+                med = float(torch.median(fisher).item())
+                live = fisher[lo:hi] >= max(float(cfg.cohort_fisher_ratio) * med, 1e-18)
+                retention = float(live.float().mean().item())
+                ineffective = retention < float(cfg.cohort_min_retention)
+                streak = 0
+                if ineffective:
+                    if is_unit:
+                        st.consecutive_ineffective_units += 1
+                        streak = st.consecutive_ineffective_units
+                    else:
+                        st.consecutive_ineffective_rank += 1
+                        streak = st.consecutive_ineffective_rank
+                    self.micro_verification_failed = True
+                    if max_fail > 0 and streak >= max_fail:
+                        reason = f"cohort_retention({streak})"
+                        if is_unit:
+                            st.units_locked = True
+                            st.units_lock_reason = reason
+                        else:
+                            st.rank_locked = True
+                            st.rank_lock_reason = reason
+                elif is_unit:
+                    st.consecutive_ineffective_units = 0
+                    st.effective_demand_scale = min(1.0, st.effective_demand_scale * 1.15)
+                else:
+                    st.consecutive_ineffective_rank = 0
+                verdicts.append(
+                    {
+                        "step": int(step),
+                        "group": gi,
+                        "kind": coh["kind"],
+                        "age_steps": int(step) - int(coh["born_step"]),
+                        "retention": round(retention, 4),
+                        "ineffective": ineffective,
+                        "streak": streak,
+                    }
+                )
+            st.cohorts = pending
+        return verdicts
+
+    def record_prune_feedback(
+        self,
+        removed_units_by_group: Mapping[int, Sequence[str]] | None = None,
+        removed_ranks_by_group: Mapping[int, int] | None = None,
+    ) -> dict[int, Any]:
+        """A prune that drops grown units is itself a failed verification of the micro axes."""
+        units_removed: Mapping[int, Sequence[str]] = removed_units_by_group or {}
+        ranks_removed: Mapping[int, int] = removed_ranks_by_group or {}
+        out: dict[int, Any] = {}
+        for gi, st in enumerate(self.group_stats):
+            removed = [str(u) for u in units_removed.get(gi, [])]
+            r_removed = int(ranks_removed.get(gi, 0))
+            grown = [u for u in removed if not u.startswith(f"g{gi}_u")]
+            if grown:
+                self.micro_verification_failed = True
+            if removed or r_removed:
+                # compaction re-indexes saliency: cohorts on that axis lose their verdict
+                st.cohorts = [
+                    c
+                    for c in st.cohorts
+                    if (c["kind"] == "unit" and not removed)
+                    or (c["kind"] == "rank" and not r_removed)
+                ]
+                out[gi] = {"grown_removed": len(grown)}
+        return out
+
+    def seed_micro_yield_from_lineage(self, lineage: Sequence[dict[str, Any]]) -> bool:
+        """Carry the latest prune verdict across a resume (controller state is not persisted)."""
+        prunes: list[dict[str, Any]] = []
+        for ev in reversed(list(lineage)):
+            op = str(ev.get("op", ""))
+            if op.startswith("grow_"):
+                break
+            if op.startswith("prune_"):
+                prunes.append(ev)
+        for ev in prunes:
+            if str(ev.get("op", "")) != "prune_units_equal_standing":
+                continue
+            gi = int(ev.get("group_idx", -1))
+            if any(not str(u).startswith(f"g{gi}_u") for u in ev.get("removed_unit_ids", [])):
+                self.micro_verification_failed = True
+                return True
+        return False
+
     def apply_growth_plan(
         self, model: Any, decision: V7GrowthDecision, *, seed: int = 41
     ) -> dict[str, Any]:
@@ -930,6 +1099,7 @@ class V7GrowthController:
                 self.consecutive_unit_growths += 1
             else:
                 self.consecutive_unit_growths = 0
+            self.micro_verification_failed = False
         return {
             "axis": decision.axis,
             "before_params": before_params,

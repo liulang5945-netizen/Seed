@@ -195,6 +195,8 @@ class V7SelfCalibrationConfig:
     """Configuration for dual-mode (autograd + paired SPSA) homeostatic self-calibration."""
 
     settle_steps: int = 4
+    settle_min_steps: int = 0
+    settle_max_steps: int = 0
     probe_step: float = 0.25
     rebound_step: float = 0.25
     sens_ema_beta: float = 0.7
@@ -293,7 +295,8 @@ class V7HomeostasisController:
             return None
         comps: list[V7CalibrationComponent] = []
         settle = max(0, int(self.cfg.settle_steps))
-        init_status = "probing_down" if settle == 0 else "settling"
+        step_mode = int(self.cfg.settle_min_steps) > 0
+        init_status = "probing_down" if (settle == 0 and not step_mode) else "settling"
 
         if axis == "bus_dim":
             ev = events[0]
@@ -482,18 +485,33 @@ class V7HomeostasisController:
 
         return {"op": "none", "removed": False}
 
+    def _settle_finished(
+        self, task: V7CalibrationTask, comp: V7CalibrationComponent, step: int | None
+    ) -> bool:
+        """Settle horizon in optimizer steps; a zero-perturbation block that still has no
+        measurable gate sensitivity keeps settling up to `settle_max_steps`."""
+        min_s = max(0, int(self.cfg.settle_min_steps))
+        max_s = max(min_s, int(self.cfg.settle_max_steps))
+        if min_s <= 0 or step is None:
+            if comp.settle_rem > 0:
+                comp.settle_rem -= 1
+            return comp.settle_rem <= 0
+        since = int(step) - int(task.created_step)
+        if since < min_s:
+            return False
+        if since >= max_s:
+            return True
+        return comp.sens_obs > 0 and abs(float(comp.sens_ema)) >= float(self.cfg.resist_sens_thresh)
+
     def _tick_settling_and_pick(
-        self,
+        self, *, step: int | None = None
     ) -> tuple[V7CalibrationTask | None, V7CalibrationComponent | None]:
         for task in self.tasks:
             if task.completed:
                 continue
             for comp in task.components:
-                if comp.status == "settling":
-                    if comp.settle_rem > 0:
-                        comp.settle_rem -= 1
-                    if comp.settle_rem <= 0:
-                        comp.status = "probing_down"
+                if comp.status == "settling" and self._settle_finished(task, comp, step):
+                    comp.status = "probing_down"
 
         for task in self.tasks:
             if task.completed:
@@ -531,7 +549,7 @@ class V7HomeostasisController:
         eval_fn: Callable[[], float] | None = None,
     ) -> dict[str, Any]:
         """Advance homeostatic calibration using endogenous `dL/dg_k` (and optional eval safety check)."""
-        target_task, target_comp = self._tick_settling_and_pick()
+        target_task, target_comp = self._tick_settling_and_pick(step=int(step))
         transitions: list[dict[str, Any]] = []
         excisions: list[dict[str, Any]] = []
 
