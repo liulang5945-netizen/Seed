@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import math
 from pathlib import Path
 from typing import Any, cast
 
+import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
@@ -1537,3 +1539,99 @@ def test_v7_unit_birth_gradient_is_the_loop_weighted_lag_sum_end_to_end() -> Non
     lead = 0.5 * (m_lead @ core.P.data[g, u0:, :].double().T)
     cos_lead = float(F.cosine_similarity(got.flatten(), lead.flatten(), dim=0))
     assert cos_lead < float(F.cosine_similarity(got.flatten(), want.flatten(), dim=0))
+
+
+def test_v7_stage1_growth_glue_shields_credit_births_through_prunes_and_resumes(
+    tmp_path: Path,
+) -> None:
+    """The training script's growth / prune glue on every path the next resume will take."""
+    import argparse
+
+    from scripts.training.distill_v6_to_v7_stage1 import (
+        _rebuild_adamw_preserving_state_v7,
+        _record_growth_applied_v7,
+        _register_growth_warmup_v7,
+        _try_equal_standing_prune_v7,
+    )
+
+    torch.manual_seed(26)
+    m = TaijiEventGraphV7(_tiny_v7_cfg())
+    g = 0
+    core = m.event_core
+    cfg = V7GrowthConfig(cohort_verify_steps=2000, cooldown_evals=0)
+    ctrl = V7GrowthController(core.n_groups, cfg)
+    ctrl.group_stats[g].static_credit_mat = torch.randn(64, 64)
+    opt = torch.optim.AdamW(m.parameters(), lr=1e-3, weight_decay=0.0)
+    xb = torch.randint(0, 256, (2, 24), dtype=torch.long)
+    logits = m.forward_stage1_byte_lm(xb[:, :-1])
+    F.cross_entropy(logits.reshape(-1, logits.shape[-1]), xb[:, 1:].reshape(-1)).backward()
+    opt.step()  # moments to preserve
+    old_named = list(m.named_parameters())
+    old_shapes = {n: tuple(p.shape) for n, p in old_named}
+    old_p_moments = opt.state[core.P]["exp_avg"].clone()
+
+    # (a) A credit birth through the controller and the script's bookkeeping.
+    decision = V7GrowthDecision(
+        should_grow=True, reason="pressure_plateau_confirmed", axis="units", deltas={g: 6}
+    )
+    applied = ctrl.apply_growth_plan(m, decision, seed=5)
+    birth = cast(dict[str, Any], applied["unit_birth"][str(g)])
+    assert birth["credit_source"] == "w_w_grad" and 1 <= birth["credit_rank"] <= 6
+    _record_growth_applied_v7(ctrl, decision, val_loss=2.0, model=m, applied=applied, step=10_000)
+    assert m.growth_lineage[-1]["step"] == 10_000
+    young = list(range(16, 22))
+    assert ctrl.protected_units(g, 10_500) == young
+    warmup = V7ParamGroupWarmupManager(default_warmup_steps=300)
+    assert (
+        _register_growth_warmup_v7(warmup, old_shapes, m, decision, applied, warmup_steps=300) > 0
+    )
+    opt = _rebuild_adamw_preserving_state_v7(opt, old_named, m, lr=1e-3, weight_decay=0.0)
+    moments = opt.state[core.P]["exp_avg"]
+    assert torch.allclose(moments[g, :16], old_p_moments[g, :16])
+    assert float(moments[g, 16:].abs().max()) == 0.0
+    new_rows = core.P.data[g, 16:].clone()
+
+    # The capsule carries the stamped birth: a resume rebuilds the still-young cohort.
+    restored = TaijiEventGraphV7.from_capsule(m.export_capsule(), device=torch.device("cpu"))
+    assert restored.growth_lineage[-1]["step"] == 10_000
+    fresh = V7GrowthController(core.n_groups, cfg)
+    assert fresh.seed_cohorts_from_lineage(restored, restored.growth_lineage, step=10_500) == 1
+    assert fresh.protected_units(g, 10_500) == young
+
+    # (b) The equal-prune itself: the newborns score lowest, yet only old units go.
+    for gi, st in enumerate(ctrl.group_stats):
+        st.ema_unit_fisher = torch.ones(int(core.u_counts[gi]))
+    ctrl.group_stats[g].ema_unit_fisher = torch.tensor([0.01] * 4 + [1.0] * 12 + [0.01] * 6)
+    args = argparse.Namespace(
+        batch_size=2,
+        seq_len=16,
+        prune_thresh_ratio=0.15,
+        prune_min_units=8,
+        prune_max_val_regress=1e9,  # accept the prune: this test is about who was eligible
+        prune_window_reset_tol=5e-3,
+        weight_decay=0.0,
+    )
+    val = np.random.default_rng(0).integers(0, 256, size=4096).astype(np.uint16)
+    receipt = tmp_path / "prune_receipts.jsonl"
+    m2, opt2, pruned = _try_equal_standing_prune_v7(
+        model=m,
+        optimizer=opt,
+        growth_ctrl=ctrl,
+        warmup_mgr=warmup,
+        val_ctrl_data=val,
+        val_ctrl_batches=2,
+        args=args,
+        device=torch.device("cpu"),
+        use_bf16=False,
+        step=10_500,
+        cur_lr=1e-3,
+        prune_receipts_path=receipt,
+        trigger="test",
+    )
+    assert pruned is True and list(m2.event_core.u_counts) == [18, 16, 16]
+    assert torch.allclose(m2.event_core.P.data[g, 12:], new_rows)
+    assert ctrl.protected_units(g, 10_600) == list(range(12, 18))
+    assert opt2.state[m2.event_core.P]["exp_avg"].shape == m2.event_core.P.shape
+    rec = json.loads(receipt.read_text(encoding="utf-8").strip())
+    assert rec["grown_feedback"] == {"0": {"grown_removed": 0}}
+    assert rec["removed_new"] == 0 and rec["removed_old"] == 4
