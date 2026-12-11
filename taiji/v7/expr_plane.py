@@ -191,6 +191,28 @@ class GatedDeltaNetRecurrence(nn.Module):
             g_gate = g_gate * head_alive
         return q_hat, k_hat, v_hat, alpha, beta, g_gate
 
+    @staticmethod
+    def _chunk_scan_step(
+        u_tilde_ci: torch.Tensor,
+        w_ci: torch.Tensor,
+        q_ci: torch.Tensor,
+        k_ci: torch.Tensor,
+        qk_tril_ci: torch.Tensor,
+        exp_g_ci: torch.Tensor,
+        exp_tail_diff_ci: torch.Tensor,
+        exp_g_last_ci: torch.Tensor,
+        s_state: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        s_t = s_state.transpose(-1, -2)
+        u_ci = u_tilde_ci - torch.matmul(w_ci, s_t)
+        q_scaled = exp_g_ci.unsqueeze(-1) * q_ci
+        y_ci = torch.matmul(q_scaled, s_t) + torch.matmul(qk_tril_ci, u_ci)
+        k_scaled = exp_tail_diff_ci.unsqueeze(-1) * k_ci
+        s_next = exp_g_last_ci.unsqueeze(-1) * s_state + torch.matmul(
+            u_ci.transpose(-1, -2), k_scaled
+        )
+        return y_ci, s_next
+
     def forward_seq(
         self,
         x: torch.Tensor,
@@ -265,20 +287,21 @@ class GatedDeltaNetRecurrence(nn.Module):
             head_alive_m = dead_mask.reshape(nh_a, hd).mean(dim=-1).view(1, nh_a, 1, 1)
             s_state = s_state * head_alive_m
 
+        scan_fn = getattr(self, "_compiled_chunk_scan_fn", None) or self._chunk_scan_step
         y_chunks: list[torch.Tensor] = []
         for ci in range(n_chunks):
-            u_ci = u_tilde_chunks[:, :, ci] - torch.matmul(
-                w_chunks[:, :, ci], s_state.transpose(-1, -2)
-            )
-            q_scaled = exp_g[:, :, ci].unsqueeze(-1) * q_c[:, :, ci]
-            y_ci = torch.matmul(q_scaled, s_state.transpose(-1, -2)) + torch.matmul(
-                qk_tril[:, :, ci], u_ci
+            y_ci, s_state = scan_fn(
+                u_tilde_chunks[:, :, ci],
+                w_chunks[:, :, ci],
+                q_c[:, :, ci],
+                k_c[:, :, ci],
+                qk_tril[:, :, ci],
+                exp_g[:, :, ci],
+                exp_tail_diff[:, :, ci],
+                exp_g_last[:, :, ci],
+                s_state,
             )
             y_chunks.append(y_ci)
-            k_scaled = exp_tail_diff[:, :, ci].unsqueeze(-1) * k_c[:, :, ci]
-            s_state = exp_g_last[:, :, ci].unsqueeze(-1) * s_state + torch.matmul(
-                u_ci.transpose(-1, -2), k_scaled
-            )
 
         y_mem = torch.cat(y_chunks, dim=2)[:, :, :seq_len, :].transpose(1, 2)  # (B, T, nh_a, hd)
         y_tot = y_mem + self.d_skip[:nh_a].view(1, 1, nh_a, 1) * v_hat

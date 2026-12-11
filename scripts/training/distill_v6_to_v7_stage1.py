@@ -178,31 +178,56 @@ def _resolve_byte_budget_cadence(
 
 
 class _Stage1CompiledLM:
-    """Topology-aware torch.compile wrapper for forward_stage1_byte_lm on CUDA."""
+    """Topology-aware sub-kernel torch.compile wrapper for V7 Stage-1 on CUDA.
+
+    Compiles only the loop-free inner kernels (`event_core.step_patch_batched` and
+    `GatedDeltaNetRecurrence._chunk_scan_step`) so Inductor fuses pointwise ops in
+    ~10-20s without unrolling the 64-patch / 16-chunk Python loops or breaking on
+    `observe_prefix_energies_`. Automatically bypassed on Matryoshka sub-widths.
+    """
 
     def __init__(self, model: TaijiEventGraphV7, *, enabled: bool, mode: str) -> None:
         self.model = model
         self.enabled = bool(enabled)
         self.mode = str(mode)
-        self._compiled_fn: Any = None
+        self._step_patch_compiled: Any = None
+        self._chunk_scan_compiled: Any = None
         if self.enabled:
             self.rebuild(model)
 
+    def _set_hooks(self, active: bool) -> None:
+        step_fn = self._step_patch_compiled if active else None
+        scan_fn = self._chunk_scan_compiled if active else None
+        self.model.event_core._compiled_step_patch_fn = step_fn
+        self.model.expr_plane.recurrence._compiled_chunk_scan_fn = scan_fn
+        for blk in self.model.expr_plane.expr_layers:
+            blk.rec._compiled_chunk_scan_fn = scan_fn
+
     def rebuild(self, model: TaijiEventGraphV7) -> None:
         self.model = model
+        self._step_patch_compiled = None
+        self._chunk_scan_compiled = None
+        self._set_hooks(False)
         if not self.enabled:
-            self._compiled_fn = None
             return
         try:
             torch._dynamo.reset()
-            self._compiled_fn = torch.compile(model.forward_stage1_byte_lm, mode=self.mode)
+            self._step_patch_compiled = torch.compile(
+                model.event_core.step_patch_batched, mode=self.mode
+            )
+            self._chunk_scan_compiled = torch.compile(
+                model.expr_plane.recurrence._chunk_scan_step, mode=self.mode
+            )
+            self._set_hooks(True)
         except Exception as exc:  # pragma: no cover
             print(
                 f"[v7_stage1] WARNING: torch.compile init failed ({exc}); falling back to eager",
                 flush=True,
             )
             self.enabled = False
-            self._compiled_fn = None
+            self._step_patch_compiled = None
+            self._chunk_scan_compiled = None
+            self._set_hooks(False)
 
     def __call__(
         self,
@@ -211,19 +236,27 @@ class _Stage1CompiledLM:
         d_active: int | None = None,
         observe_energies: bool = False,
     ) -> torch.Tensor:
-        if not self.enabled or self._compiled_fn is None or d_active is not None:
-            return self.model.forward_stage1_byte_lm(
-                byte_ids, d_active=d_active, observe_energies=observe_energies
-            )
+        if not self.enabled or self._step_patch_compiled is None or d_active is not None:
+            if self.enabled:
+                self._set_hooks(False)
+            try:
+                return self.model.forward_stage1_byte_lm(
+                    byte_ids, d_active=d_active, observe_energies=observe_energies
+                )
+            finally:
+                if self.enabled and self._step_patch_compiled is not None:
+                    self._set_hooks(True)
         try:
-            return self._compiled_fn(byte_ids, observe_energies=observe_energies)
+            return self.model.forward_stage1_byte_lm(byte_ids, observe_energies=observe_energies)
         except Exception as exc:  # pragma: no cover
             print(
                 f"[v7_stage1] WARNING: torch.compile runtime fallback to eager ({exc})",
                 flush=True,
             )
             self.enabled = False
-            self._compiled_fn = None
+            self._step_patch_compiled = None
+            self._chunk_scan_compiled = None
+            self._set_hooks(False)
             return self.model.forward_stage1_byte_lm(byte_ids, observe_energies=observe_energies)
 
 

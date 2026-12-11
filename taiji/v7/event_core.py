@@ -678,6 +678,7 @@ class V7EventGraphCore(nn.Module):
         res_seq_steps: list[torch.Tensor] = []
         h_steps: list[torch.Tensor] = []
 
+        step_fn = getattr(self, "_compiled_step_patch_fn", None) or self.step_patch_batched
         for p_idx in range(n_patches):
             res_delta: torch.Tensor | None = None
             if has_res:
@@ -703,7 +704,7 @@ class V7EventGraphCore(nn.Module):
                 res_delta = res_d
                 res_seq_steps.append(res_sum)
 
-            H, Z, A = self.step_patch_batched(
+            H, Z, A = step_fn(
                 H,
                 Z,
                 A,
