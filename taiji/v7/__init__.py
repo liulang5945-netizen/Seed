@@ -33,6 +33,7 @@ from taiji.v7.growth_controller import (
     V7GrowthController,
     V7GrowthDecision,
     V7ParamGroupWarmupManager,
+    birth_loop_kernel,
     bonferroni_critical_t,
     compute_newey_west_slope_test,
 )
@@ -97,6 +98,7 @@ __all__ = [
     "V7HomeostasisController",
     "compute_newey_west_slope_test",
     "bonferroni_critical_t",
+    "birth_loop_kernel",
     "V7ParamGroupWarmupManager",
     "V7GrowthConfig",
     "V7GroupStats",

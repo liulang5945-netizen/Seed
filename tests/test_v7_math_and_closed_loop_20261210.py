@@ -27,6 +27,7 @@ from taiji.v7 import (
     V7SelfCalibrationConfig,
     V7SerialResidualBlock,
     V7SubjectSession,
+    birth_loop_kernel,
     bonferroni_critical_t,
     compute_newey_west_slope_test,
     compute_v5_option_losses,
@@ -1462,11 +1463,10 @@ def test_v7_macro_inherit_init_is_function_preserving_and_shares_trained_feature
 
 
 def test_v7_unit_birth_gradient_leads_with_bypass_credit_then_lag_terms() -> None:
-    """`grad R_new = (1 - c) (sum_k rho^k M_k) p`: `M_0` is the bypass gradient `grad W_w`,
-    `M_k` the lag-k input/output gradient cross-correlation and
-    `rho = c - b_s * eta * (1 - c)` the retention of the newborn's own leaky loop
-    (`Z_next = c * Z + (1 - c) * tanh(v - b_s * A)`, ~0.37 at birth, where `1 - c = 1/2`).
-    The leading term is `(grad W_w) @ p / 2`.
+    """`grad R_new = (1 - c) (sum_k h_k M_k) p`: `M_0` is the bypass gradient `grad W_w`,
+    `M_k` the lag-k input/output gradient cross-correlation and `h` the response of the
+    newborn's own loop (`Z_next = c Z + (1 - c) tanh(v - b_s A)`, `A_next = (1 - eta) A +
+    eta Z_next`; see `birth_loop_kernel`). The leading term is `(grad W_w) @ p / 2`.
     """
     torch.manual_seed(24)
     m = TaijiEventGraphV7(_tiny_v7_cfg())
@@ -1539,3 +1539,74 @@ def test_v7_unit_birth_gradient_leads_with_bypass_credit_then_lag_terms() -> Non
     got, want = _birth_grad(1.0)
     assert float(F.cosine_similarity(got.flatten(), want.flatten(), dim=0)) > 1 - 1e-5
     assert float(got.norm() / want.norm()) == pytest.approx(1.0, rel=1e-4)
+
+
+def test_v7_birth_loop_kernel_is_a_zero_sum_second_order_response() -> None:
+    h = birth_loop_kernel(64)
+    eta = 1.0 / (1.0 + math.e)
+    assert h[0] == 1.0  # the leading term ...
+    assert h[1] == pytest.approx(0.5 - eta * 0.5)  # ... then the retained state less the adaptation
+    assert sum(h) == pytest.approx(1.0, abs=1e-9)  # 1 / ((1 - c) (1 + b_s)): no DC gain
+    a, b = 1.0 - eta + 0.5 - eta * 0.5, 0.5 * (1.0 - eta)
+    for k in range(2, 24):
+        assert h[k] == pytest.approx(a * h[k - 1] - b * h[k - 2])
+    assert math.sqrt(b) == pytest.approx(0.6046, abs=1e-3)  # pole radius: ~14-step ringing
+    # A frozen loop is the bare leading term.
+    assert birth_loop_kernel(4, c=0.0, eta=0.0) == [1.0, 0.0, 0.0, 0.0, 0.0]
+    assert birth_loop_kernel(0) == [1.0]
+
+
+def test_v7_unit_birth_gradient_is_the_loop_weighted_lag_sum_end_to_end() -> None:
+    """The full formula, checked against autograd on the real step (not a re-implementation)."""
+    torch.manual_seed(25)
+    m = TaijiEventGraphV7(_tiny_v7_cfg())
+    g = 0
+    core = m.event_core
+    u0, d = int(core.u_counts[g]), int(m.cfg.d_model)
+    m.grow_units_neutral_(g, 2, seed=8)
+    u_m = int(max(core.u_counts))
+    m.train()
+    x = torch.randint(0, 256, (2, 64), dtype=torch.long)
+    xbs: list[torch.Tensor] = []
+    outs: list[torch.Tensor] = []
+    real_bmm = torch.bmm
+
+    def spy(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+        out = real_bmm(a, b)
+        if b.ndim == 3 and b.shape[1] == d and b.shape[2] == 2 * u_m + 2 * d:
+            xbs.append(a.detach()[g])  # rclw = xb @ [R | C_proj | W_l | W_w]
+        elif b.ndim == 3 and tuple(b.shape[1:]) == (u_m, d) and a.shape[2] == u_m:
+            out.retain_grad()  # cand_pre = w_proj + W_b + Z_next @ P_w
+            outs.append(out)
+        return out
+
+    torch.bmm = spy  # type: ignore[assignment]
+    try:
+        m.zero_grad(set_to_none=True)
+        logits = m.forward_stage1_byte_lm(x[:, :-1])
+        F.cross_entropy(logits.reshape(-1, logits.shape[-1]), x[:, 1:].reshape(-1)).backward()
+    finally:
+        torch.bmm = real_bmm  # type: ignore[assignment]
+    assert len(xbs) == len(outs) > 4
+    xb = [t.double() for t in xbs]
+    assert all(o.grad is not None for o in outs)
+    gc = [o.grad[g].double() for o in outs if o.grad is not None]
+    assert len(gc) == len(outs)
+    m_loop = torch.zeros(d, d, dtype=torch.float64)
+    for k, h_k in enumerate(birth_loop_kernel(2 * len(xb))):
+        m_k = torch.zeros(d, d, dtype=torch.float64)
+        for t in range(len(xb) - k):
+            m_k += xb[t].T @ gc[t + k]
+        m_loop += h_k * m_k
+    assert core.R.grad is not None
+    got = core.R.grad[g][:, u0:].double()
+    want = 0.5 * (m_loop @ core.P.data[g, u0:, :].double().T)
+    assert float(F.cosine_similarity(got.flatten(), want.flatten(), dim=0)) > 1 - 1e-4
+    assert float(got.norm() / want.norm()) == pytest.approx(1.0, rel=1e-3)
+    # ... and explains strictly more of the birth gradient than the bare leading term.
+    m_lead = torch.zeros(d, d, dtype=torch.float64)
+    for t in range(len(xb)):
+        m_lead += xb[t].T @ gc[t]
+    lead = 0.5 * (m_lead @ core.P.data[g, u0:, :].double().T)
+    cos_lead = float(F.cosine_similarity(got.flatten(), lead.flatten(), dim=0))
+    assert cos_lead < float(F.cosine_similarity(got.flatten(), want.flatten(), dim=0))

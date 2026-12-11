@@ -382,6 +382,31 @@ def _rebase_cohort(coh: dict[str, Any], keep: Sequence[int] | None) -> dict[str,
     return {**coh, "lo": new_lo, "hi": new_lo + (hi - lo)}
 
 
+def birth_loop_kernel(
+    max_lag: int, *, c: float = 0.5, b_s: float = 1.0, eta: float | None = None
+) -> list[float]:
+    """Impulse response `h` of a newborn unit's own loop: `grad R_new = (1 - c) sum_k h_k M_k p`.
+
+    `M_k` is the lag-k input/output gradient cross-correlation. With
+    `Z_next = c Z + (1 - c) tanh(v - b_s A)` and `A_next = (1 - eta) A + eta Z_next`, a unit
+    whose state is identically zero has `G(t) = q(t) + c G(t+1) + eta D(t+1)` and
+    `D(s) = -b_s (1 - c) G(s) + (1 - eta) D(s+1)`, i.e. (backward shift `z`)
+    `h(z) = (1 - (1 - eta) z) / (1 - a z + b z^2)` with `a = 1 - eta + c - eta b_s (1 - c)`
+    and `b = c (1 - eta)`. At birth (`c = 1/2`, `b_s = 1`, `eta = sigmoid(-1)`) the poles sit
+    at radius ~0.6: the lag terms decay over ~10 steps and ring with a ~14-step period. Their
+    sum is `1 / ((1 - c) (1 + b_s))`, so they add no DC gain: for slowly varying gradients
+    `sum_k h_k M_k` is `M_0` plus zero-sum lobes.
+    """
+    c_f, b_f = float(c), float(b_s)
+    e = (1.0 / (1.0 + math.e)) if eta is None else float(eta)
+    a = 1.0 - e + c_f - e * b_f * (1.0 - c_f)
+    b = c_f * (1.0 - e)
+    h = [1.0, c_f - e * b_f * (1.0 - c_f)]
+    while len(h) <= int(max_lag):
+        h.append(a * h[-1] - b * h[-2])
+    return h[: int(max_lag) + 1]
+
+
 def _quantize_units(raw: float, *, align: int, lo: int, hi: int) -> int:
     step = max(1, int(align))
     val = int(round(raw / float(step))) * step
@@ -931,10 +956,10 @@ class V7GrowthController:
 
         `static_credit_mat` is the bypass gradient `grad W_w` laid out `[input, output]`.
         A newborn's state is identically zero, so `c = sigmoid(0) = 1/2` and its first-step
-        input gradient is `grad R_new = (1 - c) (sum_k rho^k M_k) @ p`: `M_0` is `grad W_w`,
-        `M_k` the lag-k input/output gradient cross-correlation and
-        `rho = c - b_s * eta * (1 - c)` the retention of the unit's own leaky loop (~0.37 at
-        birth). The leading energy is maximised by the right singular vectors of `grad W_w`.
+        input gradient is `grad R_new = (1 - c) (sum_k h_k M_k) @ p`: `M_0` is `grad W_w`,
+        `M_k` the lag-k input/output gradient cross-correlation and `h` the newborn's own
+        loop response (see `birth_loop_kernel`). The `M_0` energy is maximised by its right
+        singular vectors.
         """
         meta: dict[str, Any] = {
             "credit_source": "none",
