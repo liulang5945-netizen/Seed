@@ -923,7 +923,10 @@ class V7GrowthController:
             self.axis_growth_counts[decision.axis] = (
                 self.axis_growth_counts.get(decision.axis, 0) + 1
             )
-            if decision.axis == "units":
+            # units and rec_rank are both per-group micro axes; an over-cap group
+            # unlocks rank with no pressure signal, so rank must join the same
+            # consecutive-yield counter or it monopolizes pre-macro windows.
+            if decision.axis in ("units", "rec_rank"):
                 self.consecutive_unit_growths += 1
             else:
                 self.consecutive_unit_growths = 0

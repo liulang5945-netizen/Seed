@@ -1015,3 +1015,44 @@ def test_v7_balanced_growth_cap_and_macro_rotation() -> None:
     assert macro_axes == ["serial_stage", "bus_dim"], macro_axes
     assert len(m.serial_stages) == 2
     assert m.cfg.d_model == _tiny_v7_cfg().d_model + 32
+
+
+def test_v7_rank_growth_joins_consecutive_unit_yield() -> None:
+    torch.manual_seed(12)
+    m = TaijiEventGraphV7(_tiny_v7_cfg())
+    cfg = V7GrowthConfig(
+        window_size=4,
+        cooldown_evals=0,
+        max_units_per_d_model=0.25,
+        max_consecutive_unit_growths=2,
+        max_rec_rank_ratio=4.0,
+        bus_dim_step=32,
+    )
+    ctrl = V7GrowthController(m.event_core.n_groups, cfg)
+
+    def _prime_plateau() -> None:
+        ctrl.val_window = [2.0, 2.0, 2.0]
+        ctrl.train_window = [2.0, 2.0, 2.0]
+        ctrl.bus_static_coh = 0.8
+        ctrl.bus_static_obs = 2
+        for st in ctrl.group_stats:
+            st.observations = 10
+            st.ema_grad_mean = 1.0
+            st.ema_saturation = 1.0
+            st.ema_unit_util = 1.0
+            st.static_coh = 0.8
+            st.static_obs = 2
+
+    # The d_model-relative cap (0.25 * 64) pins every group at its initial
+    # u_per_group=16, so rec_rank is the only micro axis left. It must yield to
+    # the macro rotation after two windows, even though its rank headroom
+    # (ratio=4.0 -> r_cap=64) is far from exhausted.
+    axes_seen: list[str] = []
+    for i in range(3):
+        _prime_plateau()
+        dec = ctrl.evaluate_and_plan(m, val_loss=2.0, cur_lr=1e-3, peak_lr=1e-3)
+        assert dec.should_grow, f"step {i} failed: {dec.reason}"
+        axes_seen.append(dec.axis)
+        ctrl.apply_growth_plan(m, dec, seed=300 + i)
+    assert axes_seen == ["rec_rank", "rec_rank", "expr_layer"], axes_seen
+    assert len(m.expr_plane.expr_layers) == 2
