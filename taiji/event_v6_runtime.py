@@ -87,8 +87,22 @@ class V6SubjectSession(V5SubjectSession):
         self._reset_aligned_snapshots_()
         return self.current_policy_chain()
 
+    def align_after_bus_pruning_(self, keep_bus_indices: Sequence[int]) -> PolicyChainRevision:
+        self.state = self.model.align_state_after_bus_pruning(self.state, keep_bus_indices)
+        self._reset_aligned_snapshots_()
+        return self.current_policy_chain()
+
     def align_after_evidence_head_growth_(self, n_added: int = 1) -> PolicyChainRevision:
         self.state = self.model.align_state_after_evidence_head_growth(self.state, n_added=n_added)
+        self._reset_aligned_snapshots_()
+        return self.current_policy_chain()
+
+    def align_after_evidence_head_pruning_(
+        self, keep_head_indices: Sequence[int]
+    ) -> PolicyChainRevision:
+        self.state = self.model.align_state_after_evidence_head_pruning(
+            self.state, keep_head_indices
+        )
         self._reset_aligned_snapshots_()
         return self.current_policy_chain()
 

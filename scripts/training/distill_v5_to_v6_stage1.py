@@ -26,6 +26,7 @@ from taiji.event_graph_v5 import (
 )
 from taiji.event_graph_v6 import V6_PRESETS, TaijiEventGraphV6, V6EventGroup
 from taiji.v6_growth_controller import V6GrowthConfig, V6MultiAxisGrowthController
+from taiji.v6_self_calibration import V6SelfCalibrationConfig, V6SelfCalibrationController
 
 _MHA_QKV_PREFIXES = (
     "wb_q.",
@@ -185,8 +186,12 @@ def _rebuild_adamw_preserving_state_v6(
     lr: float,
     weight_decay: float,
     keep_indices_by_group: dict[int, list[int]] | None = None,
+    keep_ranks_by_group: dict[int, list[int]] | None = None,
+    keep_bus_indices: list[int] | None = None,
+    keep_wb_indices: list[int] | None = None,
+    keep_ec_indices: list[int] | None = None,
 ) -> torch.optim.AdamW:
-    """Rebuild AdamW preserving optimizer moments across 5-axis growth & unit pruning."""
+    """Rebuild AdamW preserving optimizer moments across 5-axis growth, pruning & self-calibration excision."""
     old_state_by_name: dict[str, dict[str, Any]] = {}
     for name, old_p in old_named_params:
         st = old_optimizer.state.get(old_p)
@@ -194,15 +199,21 @@ def _rebuild_adamw_preserving_state_v6(
             old_state_by_name[name] = st
 
     new_optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
+    bus_dim_target = len(keep_bus_indices) if keep_bus_indices is not None else None
     for name, new_p in model.named_parameters():
         old_st = old_state_by_name.get(name)
         if not old_st:
             continue
         keep_idx: list[int] | None = None
-        if keep_indices_by_group and name.startswith("groups."):
+        keep_rank_idx: list[int] | None = None
+        if name.startswith("groups."):
             parts = name.split(".")
             if len(parts) >= 2 and parts[1].isdigit():
-                keep_idx = keep_indices_by_group.get(int(parts[1]))
+                gi = int(parts[1])
+                if keep_indices_by_group:
+                    keep_idx = keep_indices_by_group.get(gi)
+                if keep_ranks_by_group:
+                    keep_rank_idx = keep_ranks_by_group.get(gi)
 
         is_gru_3gate = any(tag in name for tag in ("_w_ih", "_w_hh", "_b_ih", "_b_hh"))
         mha_heads = 0
@@ -217,6 +228,50 @@ def _rebuild_adamw_preserving_state_v6(
                 new_st[k] = v
             elif v.ndim == 0 or v.shape == new_p.shape:
                 new_st[k] = v.clone()
+            elif (
+                keep_idx is not None
+                and keep_rank_idx is not None
+                and v.ndim == 2
+                and new_p.ndim == 2
+                and name.endswith(".W_in")
+                and len(keep_idx) == new_p.shape[0]
+                and len(keep_rank_idx) == new_p.shape[1]
+            ):
+                uk = torch.tensor(keep_idx, device=v.device, dtype=torch.long)
+                rk = torch.tensor(keep_rank_idx, device=v.device, dtype=torch.long)
+                new_st[k] = v.index_select(0, uk).index_select(1, rk).clone()
+            elif (
+                keep_idx is not None
+                and keep_rank_idx is not None
+                and v.ndim == 2
+                and new_p.ndim == 2
+                and name.endswith(".W_out")
+                and len(keep_rank_idx) == new_p.shape[0]
+                and len(keep_idx) == new_p.shape[1]
+            ):
+                rk = torch.tensor(keep_rank_idx, device=v.device, dtype=torch.long)
+                uk = torch.tensor(keep_idx, device=v.device, dtype=torch.long)
+                new_st[k] = v.index_select(0, rk).index_select(1, uk).clone()
+            elif (
+                keep_rank_idx is not None
+                and v.ndim == 2
+                and new_p.ndim == 2
+                and name.endswith(".W_out")
+                and len(keep_rank_idx) == new_p.shape[0]
+                and v.shape[1] == new_p.shape[1]
+            ):
+                rk = torch.tensor(keep_rank_idx, device=v.device, dtype=torch.long)
+                new_st[k] = v.index_select(0, rk).clone()
+            elif (
+                keep_rank_idx is not None
+                and v.ndim == 2
+                and new_p.ndim == 2
+                and name.endswith(".W_in")
+                and len(keep_rank_idx) == new_p.shape[1]
+                and v.shape[0] == new_p.shape[0]
+            ):
+                rk = torch.tensor(keep_rank_idx, device=v.device, dtype=torch.long)
+                new_st[k] = v.index_select(1, rk).clone()
             elif (
                 keep_idx is not None
                 and v.ndim == new_p.ndim
@@ -236,6 +291,84 @@ def _rebuild_adamw_preserving_state_v6(
             ):
                 kt = torch.tensor(keep_idx, device=v.device, dtype=torch.long)
                 new_st[k] = v.index_select(1, kt).clone()
+            elif (
+                keep_bus_indices is not None
+                and bus_dim_target is not None
+                and is_mha_qkv
+                and v.ndim == 2
+                and new_p.ndim == 2
+                and new_p.shape[1] == bus_dim_target
+                and v.shape[1] > new_p.shape[1]
+            ):
+                hk = keep_ec_indices if name.startswith("expr_ctx_") else keep_wb_indices
+                if hk is not None and len(hk) == new_p.shape[0]:
+                    rt = torch.tensor(hk, device=v.device, dtype=torch.long)
+                    ct = torch.tensor(keep_bus_indices, device=v.device, dtype=torch.long)
+                    new_st[k] = v.index_select(0, rt).index_select(1, ct).clone()
+                else:
+                    new_st = {}
+                    break
+            elif (
+                keep_bus_indices is not None
+                and bus_dim_target is not None
+                and is_mha_out
+                and v.ndim == 2
+                and new_p.ndim == 2
+                and new_p.shape[0] == bus_dim_target
+                and v.shape[0] > new_p.shape[0]
+            ):
+                hk = keep_ec_indices if name.startswith("expr_ctx_") else keep_wb_indices
+                if hk is not None and len(hk) == new_p.shape[1]:
+                    rt = torch.tensor(keep_bus_indices, device=v.device, dtype=torch.long)
+                    ct = torch.tensor(hk, device=v.device, dtype=torch.long)
+                    new_st[k] = v.index_select(0, rt).index_select(1, ct).clone()
+                else:
+                    new_st = {}
+                    break
+            elif (
+                keep_bus_indices is not None
+                and bus_dim_target is not None
+                and is_gru_3gate
+                and v.ndim == new_p.ndim
+                and v.shape[0] % 3 == 0
+                and new_p.shape[0] == 3 * bus_dim_target
+                and v.shape[0] > new_p.shape[0]
+            ):
+                c_old = v.shape[0] // 3
+                bt = torch.tensor(keep_bus_indices, device=v.device, dtype=torch.long)
+                chunks = v.split(c_old, dim=0)
+                if v.ndim == 2 and new_p.shape[1] == bus_dim_target and v.shape[1] > bus_dim_target:
+                    new_st[k] = torch.cat(
+                        [ch.index_select(0, bt).index_select(1, bt) for ch in chunks], dim=0
+                    ).clone()
+                elif v.ndim == 1:
+                    new_st[k] = torch.cat([ch.index_select(0, bt) for ch in chunks], dim=0).clone()
+                else:
+                    new_st = {}
+                    break
+            elif (
+                keep_bus_indices is not None
+                and bus_dim_target is not None
+                and v.ndim == new_p.ndim
+                and all(
+                    (o == n) or (o > n and n == bus_dim_target)
+                    for o, n in zip(v.shape, new_p.shape, strict=True)
+                )
+            ):
+                bt = torch.tensor(keep_bus_indices, device=v.device, dtype=torch.long)
+                res_t = v
+                for ax, (o, n) in enumerate(zip(v.shape, new_p.shape, strict=True)):
+                    if o > n and n == bus_dim_target:
+                        res_t = res_t.index_select(ax, bt)
+                new_st[k] = res_t.clone()
+            elif (
+                name in ("wb_rel_bias", "expr_ctx_rel_bias")
+                and v.ndim == 2
+                and new_p.ndim == 2
+                and v.shape[0] == new_p.shape[0]
+                and v.shape[1] > new_p.shape[1]
+            ):
+                new_st[k] = v[:, : new_p.shape[1]].clone()
             elif (
                 is_mha_qkv
                 and mha_heads > 0
@@ -399,6 +532,7 @@ def _try_equal_standing_prune_v6(
 ) -> tuple[TaijiEventGraphV6, torch.optim.AdamW, bool]:
     before_p = model.count_parameters()
     before_units = [cast(V6EventGroup, g).u_g for g in model.groups]
+    before_ranks = [cast(V6EventGroup, g).rec_rank for g in model.groups]
     pre_ctrl_loss, _ = _eval_val_v6(
         model,
         val_ctrl_data,
@@ -412,7 +546,9 @@ def _try_equal_standing_prune_v6(
     old_named_params = list(model.named_parameters())
 
     keep_indices_by_group: dict[int, list[int]] = {}
+    keep_ranks_by_group: dict[int, list[int]] = {}
     removed_by_group: dict[int, int] = {}
+    removed_ranks_by_group: dict[int, int] = {}
     score_modes: list[str] = []
     old_removed = 0
     new_removed = 0
@@ -431,8 +567,18 @@ def _try_equal_standing_prune_v6(
             old_removed += sum(1 for uid in rem_ids if uid.startswith("u"))
             new_removed += sum(1 for uid in rem_ids if not uid.startswith("u"))
 
+        r_scores, _ = growth_ctrl.get_rank_saliency_scores(model, g_i)
+        r_med = float(torch.median(r_scores).item())
+        r_thresh = float(args.prune_thresh_ratio) * r_med
+        r_ev = model.prune_rec_rank_equal_standing_(g_i, r_scores, threshold=r_thresh, min_rank=8)
+        r_rem = list(r_ev["removed_rank_ids"])
+        if r_rem:
+            removed_ranks_by_group[g_i] = len(r_rem)
+            keep_ranks_by_group[g_i] = list(r_ev["keep_indices"])
+
     total_removed = sum(removed_by_group.values())
-    if total_removed == 0:
+    total_ranks_removed = sum(removed_ranks_by_group.values())
+    if total_removed + total_ranks_removed == 0:
         growth_ctrl.record_prune_feedback({}, {})
         return model, optimizer, False
 
@@ -452,13 +598,15 @@ def _try_equal_standing_prune_v6(
         )
         print(
             f"[v6_stage1] EQUAL_PRUNE_ROLLBACK trigger={trigger} step={step} "
-            f"pre_ctrl={pre_ctrl_loss:.4f} post_ctrl={post_ctrl_loss:.4f} removed={total_removed}",
+            f"pre_ctrl={pre_ctrl_loss:.4f} post_ctrl={post_ctrl_loss:.4f} "
+            f"removed={total_removed} ranks={total_ranks_removed}",
             flush=True,
         )
         return restored, restored_opt, False
 
     after_p = model.count_parameters()
     after_units = [cast(V6EventGroup, g).u_g for g in model.groups]
+    after_ranks = [cast(V6EventGroup, g).rec_rank for g in model.groups]
     new_opt = _rebuild_adamw_preserving_state_v6(
         optimizer,
         old_named_params,
@@ -466,13 +614,16 @@ def _try_equal_standing_prune_v6(
         lr=cur_lr,
         weight_decay=args.weight_decay,
         keep_indices_by_group=keep_indices_by_group,
+        keep_ranks_by_group=keep_ranks_by_group,
     )
     demand_scales = growth_ctrl.record_prune_feedback(keep_indices_by_group, removed_by_group)
-    significant_prune = (total_removed >= 8) or (abs(post_ctrl_loss - pre_ctrl_loss) >= 5e-4)
+    significant_prune = (total_removed + total_ranks_removed >= 8) or (
+        abs(post_ctrl_loss - pre_ctrl_loss) >= 5e-4
+    )
     if significant_prune:
         growth_ctrl.val_window.clear()
         growth_ctrl.train_window.clear()
-    for g_i in keep_indices_by_group:
+    for g_i in set(keep_indices_by_group) | set(keep_ranks_by_group):
         if 0 <= g_i < len(growth_ctrl.group_stats):
             st_g = growth_ctrl.group_stats[g_i]
             if significant_prune or st_g.dir_source != "w_proj":
@@ -490,16 +641,21 @@ def _try_equal_standing_prune_v6(
         "after_params": after_p,
         "before_units": before_units,
         "after_units": after_units,
+        "before_ranks": before_ranks,
+        "after_ranks": after_ranks,
         "removed_total": total_removed,
+        "removed_ranks_total": total_ranks_removed,
         "removed_old": old_removed,
         "removed_new": new_removed,
         "removed_by_group": {str(k): v for k, v in removed_by_group.items()},
+        "removed_ranks_by_group": {str(k): v for k, v in removed_ranks_by_group.items()},
         "demand_scales": {str(k): round(v, 3) for k, v in demand_scales.items()},
     }
     print(
         f"[v6_stage1] EQUAL_PRUNE trigger={trigger} mode={mode_str} step={step} "
         f"params={before_p}->{after_p} units={before_units}->{after_units} "
-        f"removed={total_removed} (old={old_removed}, new={new_removed}) "
+        f"ranks={before_ranks}->{after_ranks} "
+        f"removed={total_removed}(+{total_ranks_removed}r) (old={old_removed}, new={new_removed}) "
         f"ctrl_val={pre_ctrl_loss:.4f}->{post_ctrl_loss:.4f} (bpb={post_ctrl_bpb:.4f})",
         flush=True,
     )
@@ -576,7 +732,7 @@ def main() -> None:
     parser.add_argument("--grow-max-wb-cap", type=int, default=512)
     parser.add_argument("--grow-probe-batches", type=int, default=4)
 
-    # Equal-standing pruning arguments
+    # Equal-standing pruning & decoupled self-calibration arguments
     parser.add_argument("--enable-equal-prune", action="store_true")
     parser.add_argument("--prune-on-resume", action="store_true")
     parser.add_argument("--prune-thresh-ratio", type=float, default=0.15)
@@ -584,6 +740,7 @@ def main() -> None:
     parser.add_argument("--prune-every-evals", type=int, default=16)
     parser.add_argument("--prune-grace-evals", type=int, default=20)
     parser.add_argument("--prune-max-val-regress", type=float, default=0.005)
+    parser.add_argument("--no-self-calibration", action="store_true")
     args = parser.parse_args()
 
     if args.device == "auto":
@@ -739,6 +896,41 @@ def main() -> None:
     growth_receipts_path = args.out_dir / "growth_receipts.jsonl"
     growth_diag_path = args.out_dir / "growth_diag.jsonl"
     prune_receipts_path = args.out_dir / "prune_receipts.jsonl"
+    calibration_receipts_path = args.out_dir / "calibration_receipts.jsonl"
+    calib_ctrl: V6SelfCalibrationController | None = (
+        None
+        if (args.no_auto_grow or args.no_self_calibration)
+        else V6SelfCalibrationController(
+            V6SelfCalibrationConfig(cross_event_weight=float(args.cross_event_weight))
+        )
+    )
+    cw_probe_bsz = max(2, min(4, int(args.batch_size)))
+    cw_probe_rows = []
+    for _bi in range(cw_probe_bsz):
+        _s0 = (_bi * args.seq_len) % max(1, len(val_ctrl) - args.seq_len)
+        cw_probe_rows.append(val_ctrl[_s0 : _s0 + args.seq_len].astype(np.int64))
+    cw_probe_xb = torch.from_numpy(np.stack(cw_probe_rows, axis=0)).to(
+        device=device, dtype=torch.long
+    )
+
+    @torch.no_grad()
+    def _eval_joint_for_calibration() -> float:
+        was_tr = model.training
+        model.eval()
+        v_loss, _ = _eval_val_v6(
+            model,
+            val_ctrl,
+            n_batches=val_ctrl_batches,
+            batch_size=args.batch_size,
+            seq_len=args.seq_len,
+            device=device,
+            use_bf16=use_bf16,
+        )
+        if float(args.cross_event_weight) > 0.0 and int(cw_probe_xb.shape[1]) > 4:
+            cw_out = _compute_cross_event_window_loss_v6(model, cw_probe_xb[:, :-1])
+            v_loss = v_loss + float(args.cross_event_weight) * float(cw_out["loss"].item())
+        model.train(was_tr)
+        return float(v_loss)
 
     if resumed_ck is not None and args.prune_on_resume:
         model, optimizer, _ = _try_equal_standing_prune_v6(
@@ -798,6 +990,7 @@ def main() -> None:
             "growth_receipts.jsonl",
             "growth_diag.jsonl",
             "prune_receipts.jsonl",
+            "calibration_receipts.jsonl",
         ):
             src_f = args.out_dir / fname
             if src_f.is_file():
@@ -1047,11 +1240,14 @@ def main() -> None:
 
                 pruned_this_eval = False
                 grew_this_eval = False
+                calibrated_excised_this_eval = False
                 if local_idx % args.eval_every == 0 and not hit_wall_limit:
                     eval_counter += 1
                     evals_since_growth += 1
+                    calib_active = calib_ctrl is not None and calib_ctrl.has_active_calibration()
                     if (
                         args.enable_equal_prune
+                        and not calib_active
                         and eval_counter % max(1, int(args.prune_every_evals)) == 0
                         and evals_since_growth >= int(args.prune_grace_evals)
                         and growth_ctrl.cooldown_rem == 0
@@ -1075,9 +1271,49 @@ def main() -> None:
                             _invalidate_cuda_graph()
 
                 if (
+                    calib_ctrl is not None
+                    and local_idx > 1
+                    and not pruned_this_eval
+                    and not hit_wall_limit
+                    and calib_ctrl.has_active_calibration()
+                ):
+                    pre_cal_named = list(model.named_parameters())
+                    cal_res = calib_ctrl.step_calibration(
+                        model, _eval_joint_for_calibration, step=step
+                    )
+                    for exc_ev in cal_res.get("excisions", []):
+                        calibrated_excised_this_eval = True
+                        _invalidate_cuda_graph()
+                        optimizer = _rebuild_adamw_preserving_state_v6(
+                            optimizer,
+                            pre_cal_named,
+                            model,
+                            lr=cur_lr,
+                            weight_decay=args.weight_decay,
+                            keep_bus_indices=exc_ev.get("keep_bus_indices"),
+                            keep_wb_indices=exc_ev.get("keep_wb_indices"),
+                            keep_ec_indices=exc_ev.get("keep_ec_indices"),
+                        )
+                        pre_cal_named = list(model.named_parameters())
+                        print(
+                            f"[v6_stage1] CALIBRATION_EXCISE axis={exc_ev.get('axis')} step={step} "
+                            f"params={exc_ev.get('before_params')}->{exc_ev.get('after_params')}",
+                            flush=True,
+                        )
+                    for done_t in cal_res.get("completed_tasks", []):
+                        new_sc = growth_ctrl.record_calibration_feedback(
+                            str(done_t["axis"]), float(done_t["retained_ratio"])
+                        )
+                        done_t["new_stride_scale"] = round(new_sc, 4)
+                    if cal_res.get("transitions") or cal_res.get("completed_tasks"):
+                        with calibration_receipts_path.open("a", encoding="utf-8") as ch:
+                            ch.write(json.dumps(cal_res, ensure_ascii=False) + "\n")
+
+                if (
                     not args.no_auto_grow
                     and local_idx > 1
                     and not pruned_this_eval
+                    and not calibrated_excised_this_eval
                     and not hit_wall_limit
                 ):
                     if int(args.grow_probe_batches) > 0:
@@ -1135,42 +1371,71 @@ def main() -> None:
                         dh.write(json.dumps(diag_rec, ensure_ascii=False) + "\n")
 
                     if decision.should_grow:
-                        _invalidate_cuda_graph()
-                        old_named_params = list(model.named_parameters())
-                        applied = growth_ctrl.apply_growth_plan(
-                            model, decision, seed=args.seed + step
-                        )
-                        optimizer = _rebuild_adamw_preserving_state_v6(
-                            optimizer,
-                            old_named_params,
-                            model,
-                            lr=cur_lr,
-                            weight_decay=args.weight_decay,
-                        )
-                        growth_ctrl.record_growth_applied(decision, val_loss=ctrl_val_loss)
-                        evals_since_growth = 0
-                        grew_this_eval = True
-                        g_rec = {
-                            "step": step,
-                            "val_loss": round(val_loss, 4),
-                            "val_bpb": round(val_bpb, 4),
-                            **applied,
-                            "deltas": {str(k): v for k, v in sorted(decision.deltas.items())},
-                            "scalar_delta": int(decision.scalar_delta),
-                            "group_pressures": p_summary,
-                            "group_coherences": c_summary,
-                            "bus_coherence": round(decision.bus_coherence, 4),
-                        }
-                        print(
-                            f"[v6_stage1] NATURAL_GROWTH axis={decision.axis} step={step} "
-                            f"params={applied['before_params']}->{applied['after_params']} "
-                            f"topo={applied['topology']}",
-                            flush=True,
-                        )
-                        with growth_receipts_path.open("a", encoding="utf-8") as gh:
-                            gh.write(json.dumps(g_rec, ensure_ascii=False) + "\n")
+                        rebounded = False
+                        if calib_ctrl is not None and calib_ctrl.has_resting_capacity():
+                            reb_res = calib_ctrl.try_rebound_resting_(
+                                model, step=step, prefer_axis=decision.axis
+                            )
+                            if reb_res.get("rebounded"):
+                                rebounded = True
+                                growth_ctrl.val_window.clear()
+                                growth_ctrl.train_window.clear()
+                                growth_ctrl.cooldown_rem = growth_ctrl.cfg.cooldown_evals
+                                grew_this_eval = True
+                                print(
+                                    f"[v6_stage1] CALIBRATION_REBOUND step={step} changes={reb_res['changes']}",
+                                    flush=True,
+                                )
+                                with calibration_receipts_path.open("a", encoding="utf-8") as ch:
+                                    ch.write(
+                                        json.dumps({"step": step, **reb_res}, ensure_ascii=False)
+                                        + "\n"
+                                    )
+                        if not rebounded:
+                            _invalidate_cuda_graph()
+                            old_named_params = list(model.named_parameters())
+                            applied = growth_ctrl.apply_growth_plan(
+                                model, decision, seed=args.seed + step
+                            )
+                            optimizer = _rebuild_adamw_preserving_state_v6(
+                                optimizer,
+                                old_named_params,
+                                model,
+                                lr=cur_lr,
+                                weight_decay=args.weight_decay,
+                            )
+                            growth_ctrl.record_growth_applied(decision, val_loss=ctrl_val_loss)
+                            if calib_ctrl is not None:
+                                calib_ctrl.register_growth(
+                                    model,
+                                    decision.axis,
+                                    applied,
+                                    step=step,
+                                    pre_growth_val=ctrl_val_loss,
+                                )
+                            evals_since_growth = 0
+                            grew_this_eval = True
+                            g_rec = {
+                                "step": step,
+                                "val_loss": round(val_loss, 4),
+                                "val_bpb": round(val_bpb, 4),
+                                **applied,
+                                "deltas": {str(k): v for k, v in sorted(decision.deltas.items())},
+                                "scalar_delta": int(decision.scalar_delta),
+                                "group_pressures": p_summary,
+                                "group_coherences": c_summary,
+                                "bus_coherence": round(decision.bus_coherence, 4),
+                            }
+                            print(
+                                f"[v6_stage1] NATURAL_GROWTH axis={decision.axis} step={step} "
+                                f"params={applied['before_params']}->{applied['after_params']} "
+                                f"topo={applied['topology']}",
+                                flush=True,
+                            )
+                            with growth_receipts_path.open("a", encoding="utf-8") as gh:
+                                gh.write(json.dumps(g_rec, ensure_ascii=False) + "\n")
 
-                if pruned_this_eval or grew_this_eval:
+                if pruned_this_eval or grew_this_eval or calibrated_excised_this_eval:
                     _atomic_torch_save(
                         _build_ckpt_payload(step, sched_step, val_loss, val_bpb),
                         args.out_dir / "latest_v6.pt",

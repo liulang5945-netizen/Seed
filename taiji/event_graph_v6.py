@@ -44,6 +44,7 @@ __all__ = [
     "V6_OPTION_KINDS",
     "V6_PRESETS",
     "V6GraphConfig",
+    "V6DeviceActivationProfile",
     "V6EvidenceContribution",
     "V6ExpressionState",
     "V6SubjectState",
@@ -132,6 +133,20 @@ class V6GraphConfig:
         raw["deltas"] = tuple(float(v) for v in raw.get("deltas", (0.0, 0.05, 0.5)))
         valid = {k: v for k, v in raw.items() if k in cls.__dataclass_fields__}
         return cls(**valid)
+
+
+@dataclass(frozen=True)
+class V6DeviceActivationProfile:
+    """Ephemeral device-adaptive compute overlay; never alters persistent weights or lineage."""
+
+    name: str = "full"
+    compute_budget: float = 1.0
+    serial_stage_scale: list[float] | None = None
+    expr_layer_scale: list[float] | None = None
+    evidence_head_scale: list[float] | None = None
+    bus_block_scale: list[float] | None = None
+    active_wb_cap: int | None = None
+    active_group_units: list[int] | None = None
 
 
 V6_PRESETS: dict[str, V6GraphConfig] = {
@@ -362,6 +377,99 @@ def _expand_gru_gate_weights(
         return nn.Parameter(out)
 
     return _exp_mat(w_ih), _exp_mat(w_hh), _exp_bias(b_ih), _exp_bias(b_hh)
+
+
+@torch.no_grad()
+def _shrink_linear_in(lin: nn.Linear, keep_in: Sequence[int]) -> nn.Linear:
+    dev, dt = lin.weight.device, lin.weight.dtype
+    idx_t = torch.tensor(list(keep_in), device=dev, dtype=torch.long)
+    out_f = lin.weight.shape[0]
+    new_lin = nn.Linear(int(idx_t.numel()), out_f, bias=(lin.bias is not None), dtype=dt).to(dev)
+    new_lin.weight.copy_(lin.weight.detach().index_select(1, idx_t))
+    if lin.bias is not None and new_lin.bias is not None:
+        new_lin.bias.copy_(lin.bias.detach())
+    return new_lin
+
+
+@torch.no_grad()
+def _shrink_linear_out(lin: nn.Linear, keep_out: Sequence[int]) -> nn.Linear:
+    dev, dt = lin.weight.device, lin.weight.dtype
+    idx_t = torch.tensor(list(keep_out), device=dev, dtype=torch.long)
+    in_f = lin.weight.shape[1]
+    new_lin = nn.Linear(in_f, int(idx_t.numel()), bias=(lin.bias is not None), dtype=dt).to(dev)
+    new_lin.weight.copy_(lin.weight.detach().index_select(0, idx_t))
+    if lin.bias is not None and new_lin.bias is not None:
+        new_lin.bias.copy_(lin.bias.detach().index_select(0, idx_t))
+    return new_lin
+
+
+@torch.no_grad()
+def _shrink_linear_square(lin: nn.Linear, keep_idx: Sequence[int]) -> nn.Linear:
+    dev, dt = lin.weight.device, lin.weight.dtype
+    idx_t = torch.tensor(list(keep_idx), device=dev, dtype=torch.long)
+    d_new = int(idx_t.numel())
+    new_lin = nn.Linear(d_new, d_new, bias=(lin.bias is not None), dtype=dt).to(dev)
+    new_lin.weight.copy_(lin.weight.detach().index_select(0, idx_t).index_select(1, idx_t))
+    if lin.bias is not None and new_lin.bias is not None:
+        new_lin.bias.copy_(lin.bias.detach().index_select(0, idx_t))
+    return new_lin
+
+
+@torch.no_grad()
+def _shrink_mha_proj_qkv(
+    lin: nn.Linear, keep_head_flat_idx: Sequence[int], keep_bus_idx: Sequence[int]
+) -> nn.Linear:
+    dev, dt = lin.weight.device, lin.weight.dtype
+    row_t = torch.tensor(list(keep_head_flat_idx), device=dev, dtype=torch.long)
+    col_t = torch.tensor(list(keep_bus_idx), device=dev, dtype=torch.long)
+    new_lin = nn.Linear(
+        int(col_t.numel()), int(row_t.numel()), bias=(lin.bias is not None), dtype=dt
+    ).to(dev)
+    new_lin.weight.copy_(lin.weight.detach().index_select(0, row_t).index_select(1, col_t))
+    if lin.bias is not None and new_lin.bias is not None:
+        new_lin.bias.copy_(lin.bias.detach().index_select(0, row_t))
+    return new_lin
+
+
+@torch.no_grad()
+def _shrink_mha_proj_out(
+    lin: nn.Linear, keep_bus_idx: Sequence[int], keep_head_flat_idx: Sequence[int]
+) -> nn.Linear:
+    dev, dt = lin.weight.device, lin.weight.dtype
+    row_t = torch.tensor(list(keep_bus_idx), device=dev, dtype=torch.long)
+    col_t = torch.tensor(list(keep_head_flat_idx), device=dev, dtype=torch.long)
+    new_lin = nn.Linear(
+        int(col_t.numel()), int(row_t.numel()), bias=(lin.bias is not None), dtype=dt
+    ).to(dev)
+    new_lin.weight.copy_(lin.weight.detach().index_select(0, row_t).index_select(1, col_t))
+    if lin.bias is not None and new_lin.bias is not None:
+        new_lin.bias.copy_(lin.bias.detach().index_select(0, row_t))
+    return new_lin
+
+
+@torch.no_grad()
+def _shrink_gru_gate_weights(
+    w_ih: nn.Parameter,
+    w_hh: nn.Parameter,
+    b_ih: nn.Parameter,
+    b_hh: nn.Parameter,
+    d_old: int,
+    keep_idx: Sequence[int],
+) -> tuple[nn.Parameter, nn.Parameter, nn.Parameter, nn.Parameter]:
+    dev = w_ih.device
+    idx_t = torch.tensor(list(keep_idx), device=dev, dtype=torch.long)
+
+    def _sh_mat(mat: torch.Tensor) -> nn.Parameter:
+        chunks = mat.detach().split(d_old, dim=0)
+        kept = [ch.index_select(0, idx_t).index_select(1, idx_t) for ch in chunks]
+        return nn.Parameter(torch.cat(kept, dim=0))
+
+    def _sh_bias(vec: torch.Tensor) -> nn.Parameter:
+        chunks = vec.detach().split(d_old, dim=0)
+        kept = [ch.index_select(0, idx_t) for ch in chunks]
+        return nn.Parameter(torch.cat(kept, dim=0))
+
+    return _sh_mat(w_ih), _sh_mat(w_hh), _sh_bias(b_ih), _sh_bias(b_hh)
 
 
 # =============================================================================
@@ -736,6 +844,11 @@ class V6ByteTextOrgan(nn.Module):
         self.d_model += k_dim
 
     @torch.no_grad()
+    def shrink_bus_(self, keep_idx: Sequence[int]) -> None:
+        self.to_event = _shrink_linear_out(self.to_event, keep_idx)
+        self.d_model = len(keep_idx)
+
+    @torch.no_grad()
     def warmstart_from_v5_organ_(self, v5_organ: nn.Module) -> dict[str, Any]:
         """Copy compatible `byte_emb` and `conv1` weights from a trained V5 text organ."""
         copied: list[str] = []
@@ -778,10 +891,29 @@ class V6SerialResidualBlock(nn.Module):
         if neutral:
             nn.init.zeros_(self.w_down.weight)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self,
+        x: torch.Tensor,
+        *,
+        gate: float = 1.0,
+        bus_mask: torch.Tensor | None = None,
+        dead_mask: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        g = float(gate)
+        if g <= 0.0:
+            return x
         xn = scale_floor_norm_v6(x, d_ref=self.d_ref)
         h = F.silu(self.w_gate(xn)) * self.w_up(xn)
-        return cast(torch.Tensor, x + self.w_down(h))
+        delta = self.w_down(h)
+        if g < 1.0:
+            delta = g * delta
+        if bus_mask is not None:
+            delta = delta * bus_mask
+        out = cast(torch.Tensor, x + delta)
+        return out if dead_mask is None else cast(torch.Tensor, out * dead_mask)
+
+    def forward_gated(self, x: torch.Tensor, gate: float) -> torch.Tensor:
+        return self.forward(x, gate=gate)
 
     @torch.no_grad()
     def expand_bus_(self, k_dim: int, *, gen: torch.Generator | None = None) -> None:
@@ -789,6 +921,13 @@ class V6SerialResidualBlock(nn.Module):
         self.w_up = _expand_linear_in(self.w_up, k_dim, init_std=0.02, gen=gen)
         self.w_down = _expand_linear_out(self.w_down, k_dim)
         self.d_model += k_dim
+
+    @torch.no_grad()
+    def shrink_bus_(self, keep_idx: Sequence[int]) -> None:
+        self.w_gate = _shrink_linear_in(self.w_gate, keep_idx)
+        self.w_up = _shrink_linear_in(self.w_up, keep_idx)
+        self.w_down = _shrink_linear_out(self.w_down, keep_idx)
+        self.d_model = len(keep_idx)
 
 
 class V6AdditiveResidualGroup(nn.Module):
@@ -838,6 +977,15 @@ class V6AdditiveResidualGroup(nn.Module):
         new_rate[: self.d_model].copy_(self.decay_rate.detach())
         self.decay_rate = nn.Parameter(new_rate)
         self.d_model += k_dim
+
+    @torch.no_grad()
+    def shrink_bus_(self, keep_idx: Sequence[int]) -> None:
+        idx_t = torch.tensor(list(keep_idx), device=self.decay_rate.device, dtype=torch.long)
+        self.in_h = _shrink_linear_square(self.in_h, keep_idx)
+        self.in_u = _shrink_linear_square(self.in_u, keep_idx)
+        self.out_proj = _shrink_linear_square(self.out_proj, keep_idx)
+        self.decay_rate = nn.Parameter(self.decay_rate.detach().index_select(0, idx_t))
+        self.d_model = len(keep_idx)
 
 
 class V6EventGroup(nn.Module):
@@ -1269,6 +1417,60 @@ class V6EventGroup(nn.Module):
         )
         self.d_model = d_new
 
+    @torch.no_grad()
+    def shrink_bus_(self, keep_idx: Sequence[int]) -> None:
+        dev = self.R.device
+        idx_t = torch.tensor(list(keep_idx), device=dev, dtype=torch.long)
+        d_old = self.d_model
+        d_new = len(keep_idx)
+
+        for attr in (
+            "k_proj",
+            "v_proj",
+            "q_proj_h",
+            "q_proj_u",
+            "q_proj_goal",
+            "port_h",
+            "port_u",
+            "port_m",
+            "port_re",
+            "port_goal",
+            "port_action",
+            "port_time",
+            "port_source",
+            "L_proj",
+            "W_proj",
+            "anc_u",
+            "anc_goal",
+            "anc_re",
+            "anc_time",
+            "anc_h",
+            "M_h",
+            "W_init_work",
+            "work_port_h",
+            "work_port_u",
+            "work_port_goal",
+            "work_port_re",
+        ):
+            setattr(self, attr, _shrink_linear_square(getattr(self, attr), keep_idx))
+        self.port_drives = _shrink_linear_out(self.port_drives, keep_idx)
+
+        self.R = nn.Parameter(self.R.detach().index_select(1, idx_t))
+        self.C_proj = nn.Parameter(self.C_proj.detach().index_select(1, idx_t))
+        self.P = nn.Parameter(self.P.detach().index_select(0, idx_t))
+        self.M_z = nn.Parameter(self.M_z.detach().index_select(1, idx_t))
+        self.gamma_h_raw = nn.Parameter(self.gamma_h_raw.detach().index_select(0, idx_t))
+
+        self.work_w_ih, self.work_w_hh, self.work_b_ih, self.work_b_hh = _shrink_gru_gate_weights(
+            self.work_w_ih,
+            self.work_w_hh,
+            self.work_b_ih,
+            self.work_b_hh,
+            d_old,
+            keep_idx,
+        )
+        self.d_model = d_new
+
 
 # =============================================================================
 # Complete Event Neural Graph v6
@@ -1498,19 +1700,349 @@ class TaijiEventGraphV6(nn.Module):
         self.growth_lineage: list[dict[str, Any]] = []
         self._last_enc_digest: str = self.encoder_param_digest()
 
+        # Continuous homeostatic capacity gates g in [0, 1] & ephemeral device profile
+        self.bus_block_size: int = math.lcm(self.wb_n_heads, self.expr_ctx_n_heads)
+        self.serial_stage_gates: list[float] = [1.0 for _ in self.serial_stages]
+        self.expr_layer_gates: list[float] = [1.0 for _ in self.expr_layers]
+        self.evidence_head_gates: list[float] = [1.0 for _ in self.K_heads]
+        self.bus_block_gates: list[float] = [1.0 for _ in range(c.d_model // self.bus_block_size)]
+        self.window_tail_start: int = int(c.work_buffer_cap)
+        self.window_tail_gate: float = 1.0
+        self.device_profile: V6DeviceActivationProfile | None = None
+
+    # =========================================================================
+    # Homeostatic Capacity Gates & Device-Adaptive Partial Activation
+    # =========================================================================
+    @staticmethod
+    def _clamp_gate(val: float) -> float:
+        return max(0.0, min(1.0, float(val)))
+
+    def _sync_gate_lengths_(self) -> None:
+        while len(self.serial_stage_gates) < len(self.serial_stages):
+            self.serial_stage_gates.append(1.0)
+        self.serial_stage_gates = self.serial_stage_gates[: len(self.serial_stages)]
+
+        while len(self.expr_layer_gates) < len(self.expr_layers):
+            self.expr_layer_gates.append(1.0)
+        self.expr_layer_gates = self.expr_layer_gates[: len(self.expr_layers)]
+
+        while len(self.evidence_head_gates) < len(self.K_heads):
+            self.evidence_head_gates.append(1.0)
+        self.evidence_head_gates = self.evidence_head_gates[: len(self.K_heads)]
+
+        n_blocks = max(1, self.cfg.d_model // max(1, self.bus_block_size))
+        while len(self.bus_block_gates) < n_blocks:
+            self.bus_block_gates.append(1.0)
+        self.bus_block_gates = self.bus_block_gates[:n_blocks]
+
+        self.window_tail_start = max(1, min(self.window_tail_start, self.cfg.work_buffer_cap))
+        self.window_tail_gate = self._clamp_gate(self.window_tail_gate)
+
+    def _eff_serial_gates(self) -> list[float]:
+        self._sync_gate_lengths_()
+        prof = self.device_profile
+        if prof is None or prof.serial_stage_scale is None:
+            return [self._clamp_gate(g) for g in self.serial_stage_gates]
+        return [
+            self._clamp_gate(g)
+            * (
+                self._clamp_gate(prof.serial_stage_scale[i])
+                if i < len(prof.serial_stage_scale)
+                else 1.0
+            )
+            for i, g in enumerate(self.serial_stage_gates)
+        ]
+
+    def _eff_expr_gates(self) -> list[float]:
+        self._sync_gate_lengths_()
+        prof = self.device_profile
+        if prof is None or prof.expr_layer_scale is None:
+            return [self._clamp_gate(g) for g in self.expr_layer_gates]
+        return [
+            self._clamp_gate(g)
+            * (
+                self._clamp_gate(prof.expr_layer_scale[i])
+                if i < len(prof.expr_layer_scale)
+                else 1.0
+            )
+            for i, g in enumerate(self.expr_layer_gates)
+        ]
+
+    def _eff_evidence_gates(self) -> list[float]:
+        self._sync_gate_lengths_()
+        prof = self.device_profile
+        if prof is None or prof.evidence_head_scale is None:
+            return [self._clamp_gate(g) for g in self.evidence_head_gates]
+        return [
+            self._clamp_gate(g)
+            * (
+                self._clamp_gate(prof.evidence_head_scale[i])
+                if i < len(prof.evidence_head_scale)
+                else 1.0
+            )
+            for i, g in enumerate(self.evidence_head_gates)
+        ]
+
+    def _eff_bus_block_gates(self) -> list[float]:
+        self._sync_gate_lengths_()
+        prof = self.device_profile
+        if prof is None or prof.bus_block_scale is None:
+            return [self._clamp_gate(g) for g in self.bus_block_gates]
+        return [
+            self._clamp_gate(g)
+            * (self._clamp_gate(prof.bus_block_scale[i]) if i < len(prof.bus_block_scale) else 1.0)
+            for i, g in enumerate(self.bus_block_gates)
+        ]
+
+    def _eff_wb_cap(self) -> int:
+        cap = int(self.cfg.work_buffer_cap)
+        prof = self.device_profile
+        if prof is not None and prof.active_wb_cap is not None:
+            return max(1, min(cap, int(prof.active_wb_cap)))
+        return cap
+
+    def _eff_window_tail_gate(self) -> float:
+        return self._clamp_gate(self.window_tail_gate)
+
+    def _eff_group_units(self) -> list[int]:
+        grps = [cast(V6EventGroup, g) for g in self.groups]
+        prof = self.device_profile
+        if prof is None or prof.active_group_units is None:
+            return [g.u_g for g in grps]
+        out: list[int] = []
+        for idx, grp in enumerate(grps):
+            if idx < len(prof.active_group_units):
+                out.append(max(1, min(grp.u_g, int(prof.active_group_units[idx]))))
+            else:
+                out.append(grp.u_g)
+        return out
+
+    def _effective_bus_masks(
+        self, dev: torch.device, dt: torch.dtype
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None:
+        """Build bus & per-head MHA masks when any block gate < 1.0; else None fast path."""
+        eff_blocks = self._eff_bus_block_gates()
+        if all(g >= 1.0 for g in eff_blocks):
+            return None
+        bs = max(1, int(self.bus_block_size))
+        blk_t = torch.tensor(eff_blocks, device=dev, dtype=dt)
+        bus_mask = blk_t.repeat_interleave(bs)[: self.cfg.d_model]
+
+        bs_wb = max(1, bs // self.wb_n_heads)
+        wb_head_flat = blk_t.repeat_interleave(bs_wb).unsqueeze(0).expand(self.wb_n_heads, -1)
+        wb_mask = wb_head_flat.unsqueeze(0).unsqueeze(2)  # (1, nh, 1, hd_wb)
+
+        bs_ec = max(1, bs // self.expr_ctx_n_heads)
+        ec_head_flat = blk_t.repeat_interleave(bs_ec).unsqueeze(0).expand(self.expr_ctx_n_heads, -1)
+        ec_mask = ec_head_flat.unsqueeze(0).unsqueeze(2)  # (1, nh_e, 1, hd_ec)
+        return bus_mask, wb_mask, ec_mask
+
+    @staticmethod
+    def _mask_gru_cand_params(
+        w_ih: torch.Tensor,
+        w_hh: torch.Tensor,
+        b_ih: torch.Tensor,
+        b_hh: torch.Tensor,
+        bus_mask: torch.Tensor | None,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        if bus_mask is None:
+            return w_ih, w_hh, b_ih, b_hh
+        d = int(bus_mask.shape[0])
+        ones_2d = torch.ones(2 * d, device=bus_mask.device, dtype=bus_mask.dtype)
+        m3 = torch.cat([ones_2d, bus_mask], dim=0)
+        return (
+            w_ih * m3.unsqueeze(1),
+            w_hh * m3.unsqueeze(1),
+            b_ih * m3,
+            b_hh * m3,
+        )
+
+    def _effective_rel_bias(
+        self, raw_bias: torch.Tensor, cap: int, dt: torch.dtype
+    ) -> torch.Tensor:
+        b = raw_bias[:, :cap].to(dtype=dt)
+        tail_g = self._eff_window_tail_gate()
+        tail_s = int(self.window_tail_start)
+        if tail_s < cap and tail_g < 1.0:
+            b = b.clone()
+            if tail_g <= 0.0:
+                b[:, tail_s:] = torch.finfo(dt).min
+            else:
+                b[:, tail_s:] = b[:, tail_s:] - 20.0 * (1.0 - tail_g)
+        return b
+
+    @torch.no_grad()
+    def set_homeostatic_gate_(self, axis: str, index: int | None, value: float) -> float:
+        """Clamp and assign continuous equilibrium gate `g in [0, 1]` for an axis/subblock."""
+        self._sync_gate_lengths_()
+        val = self._clamp_gate(value)
+        if axis == "serial_stage":
+            if index is None or not (0 <= int(index) < len(self.serial_stage_gates)):
+                raise IndexError(f"serial_stage gate index out of range: {index}")
+            self.serial_stage_gates[int(index)] = val
+        elif axis == "expr_layer":
+            if index is None or not (0 <= int(index) < len(self.expr_layer_gates)):
+                raise IndexError(f"expr_layer gate index out of range: {index}")
+            self.expr_layer_gates[int(index)] = val
+        elif axis == "evidence_head":
+            if index is None or not (0 <= int(index) < len(self.evidence_head_gates)):
+                raise IndexError(f"evidence_head gate index out of range: {index}")
+            self.evidence_head_gates[int(index)] = val
+        elif axis == "bus_dim":
+            if index is None or not (0 <= int(index) < len(self.bus_block_gates)):
+                raise IndexError(f"bus_dim gate block index out of range: {index}")
+            self.bus_block_gates[int(index)] = val
+        elif axis == "window":
+            self.window_tail_gate = val
+        else:
+            raise ValueError(f"Unknown homeostatic gate axis: {axis}")
+        return val
+
+    def get_homeostatic_gates(self) -> dict[str, Any]:
+        self._sync_gate_lengths_()
+        return {
+            "bus_block_size": int(self.bus_block_size),
+            "serial_stage_gates": list(self.serial_stage_gates),
+            "expr_layer_gates": list(self.expr_layer_gates),
+            "evidence_head_gates": list(self.evidence_head_gates),
+            "bus_block_gates": list(self.bus_block_gates),
+            "window_tail_start": int(self.window_tail_start),
+            "window_tail_gate": float(self.window_tail_gate),
+        }
+
+    def set_device_activation_profile(self, profile: V6DeviceActivationProfile | None) -> None:
+        self.device_profile = profile
+
+    @staticmethod
+    def _rank_active_scales(gates: list[float], budget: float, min_keep: int) -> list[float]:
+        n = len(gates)
+        if n == 0:
+            return []
+        keep_cnt = max(min(n, int(min_keep)), min(n, int(math.ceil(n * budget))))
+        order = sorted(range(n), key=lambda idx: (-gates[idx], idx))
+        keep_set = set(order[:keep_cnt])
+        return [1.0 if i in keep_set else 0.0 for i in range(n)]
+
+    def configure_for_device(
+        self,
+        compute_budget: float = 1.0,
+        *,
+        min_wb_cap: int = 32,
+        min_serial_stages: int = 1,
+        min_expr_layers: int = 1,
+        min_evidence_heads: int = 1,
+        min_bus_ratio: float = 0.5,
+        min_units_ratio: float = 0.5,
+        name: str | None = None,
+    ) -> V6DeviceActivationProfile:
+        """Configure ephemeral partial activation for a target compute budget in `(0, 1]`."""
+        self._sync_gate_lengths_()
+        b = max(0.05, min(1.0, float(compute_budget)))
+        if b >= 0.999:
+            self.device_profile = None
+            return V6DeviceActivationProfile(name=name or "full", compute_budget=1.0)
+
+        stage_sc = self._rank_active_scales(self.serial_stage_gates, b, min_serial_stages)
+        expr_sc = self._rank_active_scales(self.expr_layer_gates, b, min_expr_layers)
+        head_sc = self._rank_active_scales(self.evidence_head_gates, b, min_evidence_heads)
+
+        cap_full = int(self.cfg.work_buffer_cap)
+        wb_lo = min(cap_full, max(8, int(min_wb_cap)))
+        wb_active = max(wb_lo, min(cap_full, int(round(cap_full * b))))
+
+        n_blocks = len(self.bus_block_gates)
+        core_blocks = min(
+            n_blocks,
+            max(
+                1,
+                int(
+                    math.ceil(
+                        (max(1, int(round(self.d_ref * float(min_bus_ratio)))))
+                        / max(1, self.bus_block_size)
+                    )
+                ),
+            ),
+        )
+        target_blocks = max(
+            core_blocks, min(n_blocks, int(math.ceil(n_blocks * max(b, min_bus_ratio))))
+        )
+        extra_order = sorted(
+            range(core_blocks, n_blocks), key=lambda i: (-self.bus_block_gates[i], i)
+        )
+        keep_blocks = set(range(core_blocks)) | set(
+            extra_order[: max(0, target_blocks - core_blocks)]
+        )
+        bus_sc = [1.0 if i in keep_blocks else 0.0 for i in range(n_blocks)]
+
+        u_ratio = max(float(min_units_ratio), b)
+        active_units: list[int] = []
+        for gm in self.groups:
+            grp = cast(V6EventGroup, gm)
+            min_u = max(4, int(round(grp.u_g * float(min_units_ratio))))
+            active_units.append(max(min_u, min(grp.u_g, int(round(grp.u_g * u_ratio)))))
+
+        prof = V6DeviceActivationProfile(
+            name=name or f"budget_{int(round(b * 100))}",
+            compute_budget=b,
+            serial_stage_scale=stage_sc,
+            expr_layer_scale=expr_sc,
+            evidence_head_scale=head_sc,
+            bus_block_scale=bus_sc,
+            active_wb_cap=wb_active,
+            active_group_units=active_units,
+        )
+        self.device_profile = prof
+        return prof
+
+    def active_device_summary(self) -> dict[str, Any]:
+        eff_st = self._eff_serial_gates()
+        eff_ex = self._eff_expr_gates()
+        eff_ev = self._eff_evidence_gates()
+        eff_bus = self._eff_bus_block_gates()
+        return {
+            "profile_name": self.device_profile.name if self.device_profile else "full",
+            "compute_budget": self.device_profile.compute_budget if self.device_profile else 1.0,
+            "active_serial_stages": sum(1 for g in eff_st if g > 0.0),
+            "active_expr_layers": sum(1 for g in eff_ex if g > 0.0),
+            "active_evidence_heads": sum(1 for g in eff_ev if g > 0.0),
+            "active_bus_dim": int(sum(1 for g in eff_bus if g > 0.0) * self.bus_block_size),
+            "active_wb_cap": self._eff_wb_cap(),
+            "active_group_units": self._eff_group_units(),
+        }
+
     # =========================================================================
     # Helpers, Readout, Slot Binding & enc_rev Tracking
     # =========================================================================
-    def _apply_serial_stages(self, x: torch.Tensor) -> torch.Tensor:
-        out = x
-        for blk in self.serial_stages:
-            out = blk(out)
+    def _apply_serial_stages(
+        self,
+        x: torch.Tensor,
+        *,
+        bus_mask: torch.Tensor | None = None,
+        dead_mask: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        out = x if dead_mask is None else x * dead_mask
+        eff_gates = self._eff_serial_gates()
+        for idx, blk in enumerate(self.serial_stages):
+            g = eff_gates[idx] if idx < len(eff_gates) else 1.0
+            if g <= 0.0:
+                continue
+            out = blk(out, gate=g, bus_mask=bus_mask, dead_mask=dead_mask)
         return out
 
-    def _apply_expr_layers(self, x: torch.Tensor) -> torch.Tensor:
-        out = x
-        for blk in self.expr_layers:
-            out = blk(out)
+    def _apply_expr_layers(
+        self,
+        x: torch.Tensor,
+        *,
+        bus_mask: torch.Tensor | None = None,
+        dead_mask: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        out = x if dead_mask is None else x * dead_mask
+        eff_gates = self._eff_expr_gates()
+        for idx, blk in enumerate(self.expr_layers):
+            g = eff_gates[idx] if idx < len(eff_gates) else 1.0
+            if g <= 0.0:
+                continue
+            out = blk(out, gate=g, bus_mask=bus_mask, dead_mask=dead_mask)
         return out
 
     def common_group_readout(
@@ -1520,22 +2052,35 @@ class TaijiEventGraphV6(nn.Module):
         res_h: list[torch.Tensor] | None = None,
     ) -> torch.Tensor:
         dev, dt = self.device, self.lambdas.dtype
+        masks = self._effective_bus_masks(dev, dt)
+        bus_mask = masks[0] if masks is not None else None
+        dead_mask = (bus_mask > 0.0).to(dtype=dt) if bus_mask is not None else None
         if not h_list:
             base = torch.zeros(self.cfg.d_model, device=dev, dtype=dt)
         else:
             H = torch.stack(h_list, dim=0)  # (G, d)
+            if dead_mask is not None:
+                H = H * dead_mask
             g_vec = (
                 goal if goal is not None else torch.zeros(self.cfg.d_model, device=dev, dtype=dt)
             )
-            scores = self.readout_v(
-                torch.tanh(self.readout_q_h(H) + self.readout_q_g(g_vec).unsqueeze(0))
-            ).squeeze(-1)
+            if bus_mask is not None:
+                g_vec = g_vec * bus_mask
+            rq = self.readout_q_h(H) + self.readout_q_g(g_vec).unsqueeze(0)
+            if bus_mask is not None:
+                rq = rq * bus_mask
+            scores = self.readout_v(torch.tanh(rq)).squeeze(-1)
             weights = F.softmax(scores, dim=0)
             base = cast(torch.Tensor, (weights.unsqueeze(-1) * H).sum(dim=0))
         if res_h:
             res_sum = torch.stack(res_h, dim=0).sum(dim=0)
-            base = base + self.readout_res(res_sum)
-        return base
+            if bus_mask is not None:
+                res_sum = res_sum * bus_mask
+                res_proj = self.readout_res(res_sum) * bus_mask
+            else:
+                res_proj = self.readout_res(res_sum)
+            base = base + res_proj
+        return base if dead_mask is None else base * dead_mask
 
     def bind_objects(
         self,
@@ -1544,7 +2089,12 @@ class TaijiEventGraphV6(nn.Module):
         *,
         n_iters: int = 2,
     ) -> tuple[torch.Tensor, dict[str, Any]]:
+        masks = self._effective_bus_masks(entity_obs.device, self.lambdas.dtype)
+        bus_mask = masks[0] if masks is not None else None
+        dead_mask = (bus_mask > 0.0).to(dtype=self.lambdas.dtype) if bus_mask is not None else None
         S = self.obj_slot_init if slots is None else slots
+        if dead_mask is not None:
+            S = S * dead_mask
         if entity_obs.numel() == 0 or entity_obs.shape[0] == 0:
             uniform = torch.full(
                 (self.n_obj_slots, 1),
@@ -1558,27 +2108,33 @@ class TaijiEventGraphV6(nn.Module):
                 "identity_uncertain": True,
                 "max_assignment_prob": 1.0 / max(1, self.n_obj_slots),
             }
-        K = self.obj_k(entity_obs)
-        V = self.obj_v(entity_obs)
+        obs_in = entity_obs if bus_mask is None else entity_obs * bus_mask
+        K = self.obj_k(obs_in)
+        V = self.obj_v(obs_in)
+        if bus_mask is not None:
+            K = K * bus_mask
+            V = V * bus_mask
         next_slots = S
         slot_probs = torch.empty(
             (self.n_obj_slots, entity_obs.shape[0]), device=S.device, dtype=S.dtype
         )
         attn_scale = 1.0 / math.sqrt(self.d_ref)
+        w_ih, w_hh, b_ih, b_hh = self._mask_gru_cand_params(
+            self.obj_w_ih, self.obj_w_hh, self.obj_b_ih, self.obj_b_hh, bus_mask
+        )
         for _ in range(max(1, int(n_iters))):
             Q = self.obj_q(next_slots)
+            if bus_mask is not None:
+                Q = Q * bus_mask
             attn_logits = (Q @ K.T) * attn_scale
             slot_probs = F.softmax(attn_logits, dim=0)
             denom = slot_probs.sum(dim=-1, keepdim=True).clamp(min=1e-6)
             updates = (slot_probs @ V) / denom
-            next_slots = torch._VF.gru_cell(
-                updates,
-                next_slots,
-                self.obj_w_ih,
-                self.obj_w_hh,
-                self.obj_b_ih,
-                self.obj_b_hh,
-            )
+            if bus_mask is not None:
+                updates = updates * bus_mask
+            next_slots = torch._VF.gru_cell(updates, next_slots, w_ih, w_hh, b_ih, b_hh)
+            if dead_mask is not None:
+                next_slots = next_slots * dead_mask
         ent = -(slot_probs * (slot_probs.clamp(min=1e-9)).log()).sum(dim=0).mean()
         max_ent = math.log(max(2, self.n_obj_slots))
         norm_ent = float(ent.item()) / max_ent
@@ -1591,10 +2147,17 @@ class TaijiEventGraphV6(nn.Module):
         }
 
     def read_object_relations(self, slots: torch.Tensor, query: torch.Tensor) -> torch.Tensor:
-        q = self.obj_rel_q(query)
-        w = F.softmax((slots @ q) / math.sqrt(self.d_ref), dim=0)
-        pooled = (w.unsqueeze(-1) * slots).sum(dim=0)
-        return cast(torch.Tensor, self.obj_rel_out(pooled))
+        masks = self._effective_bus_masks(slots.device, slots.dtype)
+        bus_mask = masks[0] if masks is not None else None
+        slots_in = slots if bus_mask is None else slots * (bus_mask > 0.0).to(dtype=slots.dtype)
+        query_in = query if bus_mask is None else query * bus_mask
+        q = self.obj_rel_q(query_in)
+        if bus_mask is not None:
+            q = q * bus_mask
+        w = F.softmax((slots_in @ q) / math.sqrt(self.d_ref), dim=0)
+        pooled = (w.unsqueeze(-1) * slots_in).sum(dim=0)
+        out = self.obj_rel_out(pooled)
+        return cast(torch.Tensor, out if bus_mask is None else out * bus_mask)
 
     def encoder_param_names(self) -> list[str]:
         prefixes = (
@@ -1739,7 +2302,13 @@ class TaijiEventGraphV6(nn.Module):
     def encode_record(
         self, raw_vec: torch.Tensor
     ) -> tuple[list[torch.Tensor], list[torch.Tensor], list[torch.Tensor]]:
-        phi = torch.tanh(self.phi_enc(scale_floor_norm_v6(raw_vec, d_ref=self.d_ref)))
+        masks = self._effective_bus_masks(raw_vec.device, raw_vec.dtype)
+        bus_mask = masks[0] if masks is not None else None
+        raw_in = raw_vec if bus_mask is None else raw_vec * bus_mask
+        phi_pre = self.phi_enc(scale_floor_norm_v6(raw_in, d_ref=self.d_ref))
+        if bus_mask is not None:
+            phi_pre = phi_pre * bus_mask
+        phi = torch.tanh(phi_pre)
         ks, vs, ws = [], [], []
         for j in range(len(self.K_heads)):
             ks.append(bound_vec_v6(self.K_heads[j](phi)))
@@ -2181,10 +2750,18 @@ class TaijiEventGraphV6(nn.Module):
         allowed_scopes: set[str] | None = None,
     ) -> torch.Tensor:
         dev, dt = self.device, self.lambdas.dtype
+        masks = self._effective_bus_masks(dev, dt)
+        bus_mask = masks[0] if masks is not None else None
+        q_in = query if bus_mask is None else query * bus_mask
+        eff_heads = self._eff_evidence_gates()
         reads: list[torch.Tensor] = []
         any_evidence = False
         has_scope_buckets = len(state.A_by_scope) > 0
         for j in range(len(self.K_heads)):
+            head_g = eff_heads[j] if j < len(eff_heads) else 1.0
+            if head_g <= 0.0:
+                reads.append(torch.zeros(self.cfg.mem_v, device=dev, dtype=dt))
+                continue
             sc_j = state.ridge_scales[j] if j < len(state.ridge_scales) else 1.0
             if allowed_scopes is None:
                 A_j = (
@@ -2221,13 +2798,17 @@ class TaijiEventGraphV6(nn.Module):
             if B_j.requires_grad or float(B_j.abs().sum().item()) > 0.0:
                 any_evidence = True
                 F_j = self.solve_F(A_j, B_j, j, scale=sc_j)
-                q_j = bound_vec_v6(self.Q_heads[j](query))
-                reads.append(F_j.T @ q_j)
+                q_j = bound_vec_v6(self.Q_heads[j](q_in))
+                r_j = F_j.T @ q_j
+                if head_g < 1.0:
+                    r_j = r_j * float(head_g)
+                reads.append(r_j)
             else:
                 reads.append(torch.zeros(self.cfg.mem_v, device=dev, dtype=dt))
         if not any_evidence:
             return torch.zeros(self.cfg.d_model, device=dev, dtype=dt)
-        return cast(torch.Tensor, self.r_e_out(torch.cat(reads, dim=-1)))
+        out = self.r_e_out(torch.cat(reads, dim=-1))
+        return cast(torch.Tensor, out if bus_mask is None else out * bus_mask)
 
     def read_evidence_support_sets(
         self,
@@ -2240,11 +2821,19 @@ class TaijiEventGraphV6(nn.Module):
         """§41.6 conflict-isolated query-side reads over up to `max_support_sets` record subsets."""
         out: list[dict[str, Any]] = []
         dev, dt = self.device, self.lambdas.dtype
+        masks = self._effective_bus_masks(dev, dt)
+        bus_mask = masks[0] if masks is not None else None
+        q_in = query if bus_mask is None else query * bus_mask
+        eff_heads = self._eff_evidence_gates()
         n_heads = len(self.K_heads)
         for subset in support_sets[: self.cfg.max_support_sets]:
             reads = []
             any_ev = False
             for j in range(n_heads):
+                head_g = eff_heads[j] if j < len(eff_heads) else 1.0
+                if head_g <= 0.0:
+                    reads.append(torch.zeros(self.cfg.mem_v, device=dev, dtype=dt))
+                    continue
                 A_l = torch.zeros(self.cfg.mem_k, self.cfg.mem_k, device=dev, dtype=dt)
                 B_l = torch.zeros(self.cfg.mem_k, self.cfg.mem_v, device=dev, dtype=dt)
                 for c in state.contributions:
@@ -2262,15 +2851,19 @@ class TaijiEventGraphV6(nn.Module):
                 if float(B_l.abs().sum().item()) > 0.0:
                     any_ev = True
                     F_l = self.solve_F(A_l, B_l, j)
-                    q_j = bound_vec_v6(self.Q_heads[j](query))
-                    reads.append(F_l.T @ q_j)
+                    q_j = bound_vec_v6(self.Q_heads[j](q_in))
+                    r_j = F_l.T @ q_j
+                    if head_g < 1.0:
+                        r_j = r_j * float(head_g)
+                    reads.append(r_j)
                 else:
                     reads.append(torch.zeros(self.cfg.mem_v, device=dev, dtype=dt))
-            read_vec = (
-                cast(torch.Tensor, self.r_e_out(torch.cat(reads, dim=-1)))
-                if any_ev
-                else torch.zeros(self.cfg.d_model, device=dev, dtype=dt)
-            )
+            if any_ev:
+                read_vec = cast(torch.Tensor, self.r_e_out(torch.cat(reads, dim=-1)))
+                if bus_mask is not None:
+                    read_vec = read_vec * bus_mask
+            else:
+                read_vec = torch.zeros(self.cfg.d_model, device=dev, dtype=dt)
             out.append(
                 {
                     "support_record_ids": sorted(subset),
@@ -2296,25 +2889,47 @@ class TaijiEventGraphV6(nn.Module):
         entity_obs: torch.Tensor | None = None,
     ) -> V6SubjectState:
         nxt = state.clone_detached()
-        r_e = self.read_evidence(nxt, goal_n, allowed_scopes=allowed_scopes)
+        dev, dt = self.device, self.lambdas.dtype
+        masks = self._effective_bus_masks(dev, dt)
+        bus_mask = masks[0] if masks is not None else None
+        dead_mask = (bus_mask > 0.0).to(dtype=dt) if bus_mask is not None else None
+        eff_cap = self._eff_wb_cap()
+        eff_units = self._eff_group_units()
+
+        u_in = u_n if bus_mask is None else u_n * bus_mask
+        goal_in = goal_n if bus_mask is None else goal_n * bus_mask
+        action_in = action_n if bus_mask is None else action_n * bus_mask
+        time_in = time_emb if bus_mask is None else time_emb * bus_mask
+        source_in = source_emb if bus_mask is None else source_emb * bus_mask
+
+        r_e = self.read_evidence(nxt, goal_in, allowed_scopes=allowed_scopes)
         if entity_obs is not None:
             new_slots, bind_info = self.bind_objects(nxt.obj_slots, entity_obs)
             nxt.obj_slots = new_slots
             nxt.last_identity_entropy_norm = float(bind_info["identity_entropy_norm"])
             nxt.last_identity_uncertain = bool(bind_info["identity_uncertain"])
 
-        res_delta = torch.zeros_like(u_n)
+        res_delta = torch.zeros_like(u_in)
         for r_idx, rg_mod in enumerate(self.residual_groups):
             rg = cast(V6AdditiveResidualGroup, rg_mod)
-            prev_r = nxt.res_h[r_idx] if r_idx < len(nxt.res_h) else torch.zeros_like(u_n)
-            nxt_rh, d_rh = rg.step(prev_r, u_n, dt=0.0)
+            prev_r = nxt.res_h[r_idx] if r_idx < len(nxt.res_h) else torch.zeros_like(u_in)
+            if dead_mask is not None:
+                prev_r = prev_r * dead_mask
+            nxt_rh, d_rh = rg.step(prev_r, u_in, dt=0.0)
+            if bus_mask is not None:
+                assert dead_mask is not None
+                nxt_rh = nxt_rh * dead_mask
+                d_rh = d_rh * bus_mask
             if r_idx < len(nxt.res_h):
                 nxt.res_h[r_idx] = nxt_rh
             else:
                 nxt.res_h.append(nxt_rh)
             res_delta = res_delta + d_rh
 
-        h_norm = [scale_floor_norm_v6(hg, d_ref=self.d_ref) for hg in nxt.h]
+        h_norm = [
+            scale_floor_norm_v6(hg if dead_mask is None else hg * dead_mask, d_ref=self.d_ref)
+            for hg in nxt.h
+        ]
         k_st = torch.stack(
             [
                 cast(V6EventGroup, self.groups[j]).k_proj(h_norm[j])
@@ -2329,43 +2944,70 @@ class TaijiEventGraphV6(nn.Module):
             ],
             dim=0,
         )
+        if bus_mask is not None:
+            k_st = k_st * bus_mask.unsqueeze(0)
+            v_st = v_st * bus_mask.unsqueeze(0)
 
         new_h, new_z, new_a, new_mu_h, new_mu_z = [], [], [], [], []
         attn_scale = 1.0 / math.sqrt(self.d_ref)
         for g_idx, g_mod in enumerate(self.groups):
             grp = cast(V6EventGroup, g_mod)
-            b_g = 2.0 * torch.sigmoid(grp.b_raw)
-            eta_g = torch.sigmoid(grp.eta_raw)
-            q_g = grp.q_proj_h(h_norm[g_idx]) + grp.q_proj_u(u_n) + grp.q_proj_goal(goal_n)
+            au = eff_units[g_idx] if g_idx < len(eff_units) else grp.u_g
+            b_g = 2.0 * torch.sigmoid(grp.b_raw[:au])
+            eta_g = torch.sigmoid(grp.eta_raw[:au])
+            q_g = grp.q_proj_h(h_norm[g_idx]) + grp.q_proj_u(u_in) + grp.q_proj_goal(goal_in)
+            if bus_mask is not None:
+                q_g = q_g * bus_mask
             attn = F.softmax((k_st @ q_g) * attn_scale, dim=0)
             m_g = (attn.unsqueeze(-1) * v_st).sum(dim=0)
 
             x_bus = grp.assemble_bus(
                 h_norm[g_idx],
-                u_n,
+                u_in,
                 m_g,
                 r_e=r_e,
-                goal_n=goal_n,
-                action_n=action_n,
-                time_emb=time_emb,
-                source_emb=source_emb,
+                goal_n=goal_in,
+                action_n=action_in,
+                time_emb=time_in,
+                source_emb=source_in,
                 drives=drives,
             )
+            if bus_mask is not None:
+                x_bus = x_bus * bus_mask
+            z_cur = nxt.z[g_idx][:au]
+            a_cur = nxt.a[g_idx][:au]
             v_g = (
-                F.linear(x_bus, grp.R)
-                + F.linear(F.linear(nxt.z[g_idx], grp.W_out), grp.W_in)
-                - b_g * nxt.a[g_idx]
+                F.linear(x_bus, grp.R[:au])
+                + F.linear(F.linear(z_cur, grp.W_out[:, :au]), grp.W_in[:au, :])
+                - b_g * a_cur
             )
-            c_g = torch.sigmoid(F.linear(x_bus, grp.C_proj, grp.c_bias))
-            z_p = c_g * nxt.z[g_idx] + (1.0 - c_g) * torch.tanh(v_g)
-            a_p = (1.0 - eta_g) * nxt.a[g_idx] + eta_g * z_p
+            c_g = torch.sigmoid(F.linear(x_bus, grp.C_proj[:au], grp.c_bias[:au]))
+            z_p_act = c_g * z_cur + (1.0 - c_g) * torch.tanh(v_g)
+            a_p_act = (1.0 - eta_g) * a_cur + eta_g * z_p_act
             ell_g = torch.sigmoid(grp.L_proj(x_bus))
-            cand_pre = grp.W_proj(x_bus) + F.linear(z_p, grp.P) + res_delta
-            h_p = (1.0 - ell_g) * nxt.h[g_idx] + ell_g * torch.tanh(cand_pre)
+            cand_pre = grp.W_proj(x_bus) + F.linear(z_p_act, grp.P[:, :au]) + res_delta
+            if bus_mask is not None:
+                cand_pre = cand_pre * bus_mask
+            h_prev_g = nxt.h[g_idx] if dead_mask is None else nxt.h[g_idx] * dead_mask
+            h_p = (1.0 - ell_g) * h_prev_g + ell_g * torch.tanh(cand_pre)
+            if dead_mask is not None:
+                h_p = h_p * dead_mask
 
-            a_bus = grp.assemble_anchor_bus(u_n, goal_n, r_e, time_emb, h_norm[g_idx])
+            a_bus = grp.assemble_anchor_bus(u_in, goal_in, r_e, time_in, h_norm[g_idx])
+            if bus_mask is not None:
+                a_bus = a_bus * bus_mask
             mu_h_p = grp.M_h(a_bus)
-            mu_z_p = F.linear(a_bus, grp.M_z)
+            if bus_mask is not None:
+                mu_h_p = mu_h_p * bus_mask
+            mu_z_p_act = F.linear(a_bus, grp.M_z[:au])
+
+            if au < grp.u_g:
+                pad_u = torch.zeros(grp.u_g - au, device=dev, dtype=dt)
+                z_p = torch.cat([z_p_act, pad_u], dim=0)
+                a_p = torch.cat([a_p_act, pad_u], dim=0)
+                mu_z_p = torch.cat([mu_z_p_act, pad_u], dim=0)
+            else:
+                z_p, a_p, mu_z_p = z_p_act, a_p_act, mu_z_p_act
 
             new_h.append(h_p)
             new_z.append(z_p)
@@ -2375,12 +3017,16 @@ class TaijiEventGraphV6(nn.Module):
 
         nxt.h, nxt.z, nxt.a, nxt.mu_h, nxt.mu_z = new_h, new_z, new_a, new_mu_h, new_mu_z
         nxt.event_seq += 1
-        h_agg_step = self._apply_serial_stages(self.common_group_readout(new_h, goal_n, nxt.res_h))
+        h_agg_step = self._apply_serial_stages(
+            self.common_group_readout(new_h, goal_in, nxt.res_h),
+            bus_mask=bus_mask,
+            dead_mask=dead_mask,
+        )
         nxt.event_h_history.append(h_agg_step)
-        nxt.event_u_history.append(u_n)
-        if len(nxt.event_h_history) > self.cfg.work_buffer_cap:
-            nxt.event_h_history = nxt.event_h_history[-self.cfg.work_buffer_cap :]
-            nxt.event_u_history = nxt.event_u_history[-self.cfg.work_buffer_cap :]
+        nxt.event_u_history.append(u_in)
+        if len(nxt.event_h_history) > eff_cap:
+            nxt.event_h_history = nxt.event_h_history[-eff_cap:]
+            nxt.event_u_history = nxt.event_u_history[-eff_cap:]
         return nxt
 
     # =========================================================================
@@ -2400,55 +3046,71 @@ class TaijiEventGraphV6(nn.Module):
         reset_work: bool = False,
     ) -> V6SubjectState:
         nxt = state if differentiable else state.clone_detached()
+        dev, dt = self.device, self.lambdas.dtype
+        masks = self._effective_bus_masks(dev, dt)
+        bus_mask = masks[0] if masks is not None else None
+        dead_mask = (bus_mask > 0.0).to(dtype=dt) if bus_mask is not None else None
+        eff_cap = self._eff_wb_cap()
+        goal_in = goal if bus_mask is None else goal * bus_mask
+        src_in = source_mode if bus_mask is None else source_mode * bus_mask
+
         w_cur: list[torch.Tensor] = []
         for g_idx, g_mod in enumerate(self.groups):
             grp = cast(V6EventGroup, g_mod)
             if reset_work or g_idx >= len(nxt.w_work):
-                w_cur.append(torch.tanh(grp.W_init_work(nxt.h[g_idx])))
+                h_in = nxt.h[g_idx] if dead_mask is None else nxt.h[g_idx] * dead_mask
+                w0 = torch.tanh(grp.W_init_work(h_in) * (bus_mask if bus_mask is not None else 1.0))
+                w_cur.append(w0)
             else:
-                w_cur.append(nxt.w_work[g_idx])
-        r_e = self.read_evidence(nxt, goal, allowed_scopes=allowed_scopes)
+                w_cur.append(
+                    nxt.w_work[g_idx] if dead_mask is None else nxt.w_work[g_idx] * dead_mask
+                )
+        r_e = self.read_evidence(nxt, goal_in, allowed_scopes=allowed_scopes)
         for _ in range(max(1, int(n_microsteps))):
             new_w: list[torch.Tensor] = []
             for g_idx, g_mod in enumerate(self.groups):
                 grp = cast(V6EventGroup, g_mod)
+                h_in = nxt.h[g_idx] if dead_mask is None else nxt.h[g_idx] * dead_mask
                 w_in = (
-                    grp.work_port_h(nxt.h[g_idx])
-                    + grp.work_port_u(source_mode)
-                    + grp.work_port_goal(goal)
+                    grp.work_port_h(h_in)
+                    + grp.work_port_u(src_in)
+                    + grp.work_port_goal(goal_in)
                     + grp.work_port_re(r_e)
+                )
+                if bus_mask is not None:
+                    w_in = w_in * bus_mask
+                w_ih, w_hh, b_ih, b_hh = self._mask_gru_cand_params(
+                    grp.work_w_ih, grp.work_w_hh, grp.work_b_ih, grp.work_b_hh, bus_mask
                 )
                 w_next = torch._VF.gru_cell(
                     w_in.unsqueeze(0),
                     w_cur[g_idx].unsqueeze(0),
-                    grp.work_w_ih,
-                    grp.work_w_hh,
-                    grp.work_b_ih,
-                    grp.work_b_hh,
+                    w_ih,
+                    w_hh,
+                    b_ih,
+                    b_hh,
                 ).squeeze(0)
+                if dead_mask is not None:
+                    w_next = w_next * dead_mask
                 new_w.append(w_next)
             w_cur = new_w
         nxt.w_work = w_cur
         nxt.compute_step += max(1, int(n_microsteps))
-        w_summary = self.common_group_readout(w_cur, goal)
+        w_summary = self.common_group_readout(w_cur, goal_in)
         src_tuple = tuple(str(x) for x in dep_sources)
         sc_tuple = tuple(str(x) for x in dep_scopes)
         if differentiable:
-            nxt.work_buffer = [*nxt.work_buffer, w_summary][-self.cfg.work_buffer_cap :]
-            nxt.work_buffer_sources = [*nxt.work_buffer_sources, src_tuple][
-                -self.cfg.work_buffer_cap :
-            ]
-            nxt.work_buffer_scopes = [*nxt.work_buffer_scopes, sc_tuple][
-                -self.cfg.work_buffer_cap :
-            ]
+            nxt.work_buffer = [*nxt.work_buffer, w_summary][-eff_cap:]
+            nxt.work_buffer_sources = [*nxt.work_buffer_sources, src_tuple][-eff_cap:]
+            nxt.work_buffer_scopes = [*nxt.work_buffer_scopes, sc_tuple][-eff_cap:]
         else:
             nxt.work_buffer.append(w_summary.detach())
             nxt.work_buffer_sources.append(src_tuple)
             nxt.work_buffer_scopes.append(sc_tuple)
-            if len(nxt.work_buffer) > self.cfg.work_buffer_cap:
-                nxt.work_buffer = nxt.work_buffer[-self.cfg.work_buffer_cap :]
-                nxt.work_buffer_sources = nxt.work_buffer_sources[-self.cfg.work_buffer_cap :]
-                nxt.work_buffer_scopes = nxt.work_buffer_scopes[-self.cfg.work_buffer_cap :]
+            if len(nxt.work_buffer) > eff_cap:
+                nxt.work_buffer = nxt.work_buffer[-eff_cap:]
+                nxt.work_buffer_sources = nxt.work_buffer_sources[-eff_cap:]
+                nxt.work_buffer_scopes = nxt.work_buffer_scopes[-eff_cap:]
         return nxt
 
     # =========================================================================
@@ -2475,45 +3137,67 @@ class TaijiEventGraphV6(nn.Module):
     ) -> dict[str, torch.Tensor]:
         base_h = self._apply_serial_stages(self.common_group_readout(state.h, goal, state.res_h))
         u_cur = state.event_u_history[-1] if state.event_u_history else None
-        h_agg = base_h + self._compute_wb_sliding_context_single(
+        h_agg_base = base_h + self._compute_wb_sliding_context_single(
             base_h,
             state.event_h_history,
             u_cur=u_cur,
             u_history=state.event_u_history,
         )
-        g_q = goal if goal is not None else torch.zeros_like(h_agg)
+        dev, dt = h_agg_base.device, h_agg_base.dtype
+        masks = self._effective_bus_masks(dev, dt)
+        bus_mask = masks[0] if masks is not None else None
+        g_q = goal if goal is not None else torch.zeros_like(h_agg_base)
+        if bus_mask is not None:
+            g_q = g_q * bus_mask
+        h_agg = h_agg_base
         if state.obj_slots is not None:
             h_agg = h_agg + self.read_object_relations(state.obj_slots, g_q)
         mem_r = self.read_evidence(state, g_q, allowed_scopes=allowed_scopes)
-        h_agg = h_agg + self.mem_readout_proj(mem_r)
-        w_agg = self.work_readout_proj(self.common_group_readout(state.w_work, goal))
+        mem_proj = self.mem_readout_proj(mem_r)
+        if bus_mask is not None:
+            mem_proj = mem_proj * bus_mask
+        h_agg = h_agg + mem_proj
+        w_proj = self.work_readout_proj(self.common_group_readout(state.w_work, g_q))
+        w_agg = w_proj if bus_mask is None else w_proj * bus_mask
         eff_unc = float(uncertainty) + (0.25 if state.last_identity_uncertain else 0.0)
         scalars = torch.tensor(
             [float(time_remaining), eff_unc, float(memory_pressure)],
             device=h_agg.device,
             dtype=h_agg.dtype,
         )
-        s = torch.tanh(
+        s_pre = (
             self.opt_enc_h(h_agg)
             + self.opt_enc_w(w_agg)
             + self.opt_enc_drv(drives)
             + self.opt_enc_scl(scalars)
         )
+        if bus_mask is not None:
+            s_pre = s_pre * bus_mask
+        s = torch.tanh(s_pre)
         ps = self.opt_P(s)
+        if bus_mask is not None:
+            ps = ps * bus_mask
         logits, qs, risks, betas = [], [], [], []
         h_s = self.opt_head_s(s)
         t_s = self.term_head_s(s)
         for idx in range(self.cfg.n_options):
             e_o = self.opt_emb(torch.tensor(idx, device=h_agg.device, dtype=torch.long))
+            if bus_mask is not None:
+                e_o = e_o * bus_mask
             meta = torch.stack([costs[idx], deadlines[idx]])
-            y_h = F.silu(
+            y_pre = (
                 h_s + self.opt_head_e(e_o) + self.opt_head_ep(e_o * ps) + self.opt_head_meta(meta)
             )
+            t_pre = t_s + self.term_head_e(e_o)
+            if bus_mask is not None:
+                y_pre = y_pre * bus_mask
+                t_pre = t_pre * bus_mask
+            y_h = F.silu(y_pre)
             out = self.opt_head_out(y_h)
             logits.append(out[0])
             qs.append(out[1])
             risks.append(out[2])
-            betas.append(self.term_head_out(F.silu(t_s + self.term_head_e(e_o))).squeeze(-1))
+            betas.append(self.term_head_out(F.silu(t_pre)).squeeze(-1))
 
         logit_vec = torch.stack(logits)
         q_vec = torch.stack(qs)
@@ -2539,7 +3223,14 @@ class TaijiEventGraphV6(nn.Module):
 
         beta_term = beta_term_all[chosen]
         e_chosen = self.opt_emb(torch.tensor(chosen, device=h_agg.device, dtype=torch.long))
-        arg_disc_logits = self.arg_disc_out(F.silu(self.arg_disc_s(s) + self.arg_disc_e(e_chosen)))
+        if bus_mask is not None:
+            e_chosen = e_chosen * bus_mask
+        arg_disc_pre = self.arg_disc_s(s) + self.arg_disc_e(e_chosen)
+        arg_cont_pre = self.arg_cont_s(s) + self.arg_cont_e(e_chosen)
+        if bus_mask is not None:
+            arg_disc_pre = arg_disc_pre * bus_mask
+            arg_cont_pre = arg_cont_pre * bus_mask
+        arg_disc_logits = self.arg_disc_out(F.silu(arg_disc_pre))
         arg_disc_probs = F.softmax(arg_disc_logits, dim=-1)
         if forced_arg_discrete_idx is not None:
             arg_disc_idx = int(forced_arg_discrete_idx)
@@ -2548,7 +3239,7 @@ class TaijiEventGraphV6(nn.Module):
         else:
             arg_disc_idx = int(torch.argmax(arg_disc_probs).item())
 
-        arg_cont_raw = self.arg_cont_out(F.silu(self.arg_cont_s(s) + self.arg_cont_e(e_chosen)))
+        arg_cont_raw = self.arg_cont_out(F.silu(arg_cont_pre))
         cont_mu = arg_cont_raw[0]
         cont_std = F.softplus(arg_cont_raw[1]).clamp(min=1e-3, max=2.0)
         if forced_arg_cont_sample is not None:
@@ -2618,11 +3309,19 @@ class TaijiEventGraphV6(nn.Module):
             u_cur=u_cur,
             u_history=state.event_u_history,
         )
+        dev, w_dt = h_agg.device, h_agg.dtype
+        masks = self._effective_bus_masks(dev, w_dt)
+        bus_mask = masks[0] if masks is not None else None
+        g_in = goal if bus_mask is None else goal * bus_mask
+        a_in = action if bus_mask is None else action * bus_mask
         if state.obj_slots is not None:
-            h_agg = h_agg + self.read_object_relations(state.obj_slots, goal)
-        h_agg = h_agg + self.mem_readout_proj(
-            self.read_evidence(state, goal, allowed_scopes=allowed_scopes)
+            h_agg = h_agg + self.read_object_relations(state.obj_slots, g_in)
+        mem_proj = self.mem_readout_proj(
+            self.read_evidence(state, g_in, allowed_scopes=allowed_scopes)
         )
+        if bus_mask is not None:
+            mem_proj = mem_proj * bus_mask
+        h_agg = h_agg + mem_proj
         h_dt = max(0.0, float(dt if horizon_dt is None else horizon_dt))
         unit_s = max(
             1e-6, float(self.cfg.world_time_unit_s if time_unit_s is None else time_unit_s)
@@ -2631,14 +3330,22 @@ class TaijiEventGraphV6(nn.Module):
 
         means, logvars, out_logits, log_durs = [], [], [], []
         for idx in range(len(self.world_in_h)):
-            hidden = F.silu(
+            hid_pre = (
                 self.world_in_h[idx](h_agg)
-                + self.world_in_g[idx](goal)
-                + self.world_in_a[idx](action)
+                + self.world_in_g[idx](g_in)
+                + self.world_in_a[idx](a_in)
                 + self.world_in_dt[idx](dt_feat)
             )
-            means.append(self.world_out_mean[idx](hidden))
-            logvars.append(self.world_out_logvar[idx](hidden).clamp(-6.0, 4.0))
+            if bus_mask is not None:
+                hid_pre = hid_pre * bus_mask
+            hidden = F.silu(hid_pre)
+            m_out = self.world_out_mean[idx](hidden)
+            lv_out = self.world_out_logvar[idx](hidden).clamp(-6.0, 4.0)
+            if bus_mask is not None:
+                m_out = m_out * bus_mask
+                lv_out = lv_out * bus_mask
+            means.append(m_out)
+            logvars.append(lv_out)
             meta = self.world_out_meta[idx](hidden)
             out_logits.append(meta[:2])
             log_durs.append(meta[2])
@@ -2735,19 +3442,39 @@ class TaijiEventGraphV6(nn.Module):
         d = self.cfg.d_model
         nh = self.wb_n_heads
         hd = d // nh
-        seq_items = history[-self.cfg.work_buffer_cap :] if history else [h_cur]
+        eff_cap = self._eff_wb_cap()
+        masks = self._effective_bus_masks(h_cur.device, h_cur.dtype)
+        bus_mask = masks[0] if masks is not None else None
+        wb_head_mask = masks[1] if masks is not None else None
+        dead_mask = (bus_mask > 0.0).to(dtype=h_cur.dtype) if bus_mask is not None else None
+
+        seq_items = history[-eff_cap:] if history else [h_cur]
         L = len(seq_items)
         u_items = self._align_wb_u_history(u_history, L, device=h_cur.device, dtype=h_cur.dtype)
         u_cur_vec = u_cur if u_cur is not None else torch.zeros_like(h_cur)
-        k_seq = scale_floor_norm_v6(torch.stack(seq_items, dim=0), d_ref=self.d_ref).unsqueeze(0)
-        u_seq = scale_floor_norm_v6(torch.stack(u_items, dim=0), d_ref=self.d_ref).unsqueeze(0)
-        q_item = scale_floor_norm_v6(h_cur, d_ref=self.d_ref).unsqueeze(0).unsqueeze(0)
-        u_item = scale_floor_norm_v6(u_cur_vec, d_ref=self.d_ref).unsqueeze(0).unsqueeze(0)
+        k_raw = torch.stack(seq_items, dim=0)
+        u_raw = torch.stack(u_items, dim=0)
+        q_raw = h_cur
+        uq_raw = u_cur_vec
+        if dead_mask is not None:
+            k_raw = k_raw * dead_mask
+            u_raw = u_raw * dead_mask
+            q_raw = q_raw * dead_mask
+            uq_raw = uq_raw * dead_mask
+        k_seq = scale_floor_norm_v6(k_raw, d_ref=self.d_ref).unsqueeze(0)
+        u_seq = scale_floor_norm_v6(u_raw, d_ref=self.d_ref).unsqueeze(0)
+        q_item = scale_floor_norm_v6(q_raw, d_ref=self.d_ref).unsqueeze(0).unsqueeze(0)
+        u_item = scale_floor_norm_v6(uq_raw, d_ref=self.d_ref).unsqueeze(0).unsqueeze(0)
         q_wb = (self.wb_q(q_item) + self.wb_u_q(u_item)).reshape(1, 1, nh, hd).transpose(1, 2)
         k_wb = (self.wb_k(k_seq) + self.wb_u_k(u_seq)).reshape(1, L, nh, hd).transpose(1, 2)
         v_wb = (self.wb_v(k_seq) + self.wb_u_v(u_seq)).reshape(1, L, nh, hd).transpose(1, 2)
+        if wb_head_mask is not None:
+            q_wb = q_wb * wb_head_mask
+            k_wb = k_wb * wb_head_mask
+            v_wb = v_wb * wb_head_mask
+        wb_bias = self._effective_rel_bias(self.wb_rel_bias, eff_cap, q_wb.dtype)
         rel_idx = torch.arange(L - 1, -1, -1, device=q_wb.device, dtype=torch.long)
-        rel_b = self.wb_rel_bias[:, rel_idx].to(dtype=q_wb.dtype).unsqueeze(0).unsqueeze(2)
+        rel_b = wb_bias[:, rel_idx].unsqueeze(0).unsqueeze(2)
         wb_ctx = (
             F.scaled_dot_product_attention(
                 q_wb, k_wb, v_wb, attn_mask=rel_b, scale=1.0 / math.sqrt(self.wb_head_dim_ref)
@@ -2755,7 +3482,8 @@ class TaijiEventGraphV6(nn.Module):
             .transpose(1, 2)
             .reshape(d)
         )
-        return cast(torch.Tensor, self.wb_out(wb_ctx))
+        out = self.wb_out(wb_ctx)
+        return cast(torch.Tensor, out if bus_mask is None else out * bus_mask)
 
     def _compute_expr_ctx_single(
         self,
@@ -2766,12 +3494,25 @@ class TaijiEventGraphV6(nn.Module):
         d = self.cfg.d_model
         nh_e = self.expr_ctx_n_heads
         hd_e = d // nh_e
-        h_items = h_history[-self.cfg.work_buffer_cap :] if h_history else [torch.zeros_like(dec_h)]
+        eff_cap = self._eff_wb_cap()
+        masks = self._effective_bus_masks(dec_h.device, dec_h.dtype)
+        bus_mask = masks[0] if masks is not None else None
+        ec_head_mask = masks[2] if masks is not None else None
+        dead_mask = (bus_mask > 0.0).to(dtype=dec_h.dtype) if bus_mask is not None else None
+
+        h_items = h_history[-eff_cap:] if h_history else [torch.zeros_like(dec_h)]
         L = len(h_items)
         u_items = self._align_wb_u_history(u_history, L, device=dec_h.device, dtype=dec_h.dtype)
-        h_seq = scale_floor_norm_v6(torch.stack(h_items, dim=0), d_ref=self.d_ref).unsqueeze(0)
-        u_seq = scale_floor_norm_v6(torch.stack(u_items, dim=0), d_ref=self.d_ref).unsqueeze(0)
-        q_in = scale_floor_norm_v6(dec_h, d_ref=self.d_ref).unsqueeze(0).unsqueeze(0)
+        h_raw = torch.stack(h_items, dim=0)
+        u_raw = torch.stack(u_items, dim=0)
+        q_raw = dec_h
+        if dead_mask is not None:
+            h_raw = h_raw * dead_mask
+            u_raw = u_raw * dead_mask
+            q_raw = q_raw * dead_mask
+        h_seq = scale_floor_norm_v6(h_raw, d_ref=self.d_ref).unsqueeze(0)
+        u_seq = scale_floor_norm_v6(u_raw, d_ref=self.d_ref).unsqueeze(0)
+        q_in = scale_floor_norm_v6(q_raw, d_ref=self.d_ref).unsqueeze(0).unsqueeze(0)
         q_ec = self.expr_ctx_q(q_in).reshape(1, 1, nh_e, hd_e).transpose(1, 2)
         k_ec = (
             (self.expr_ctx_k_h(h_seq) + self.expr_ctx_k_u(u_seq))
@@ -2783,8 +3524,13 @@ class TaijiEventGraphV6(nn.Module):
             .reshape(1, L, nh_e, hd_e)
             .transpose(1, 2)
         )
+        if ec_head_mask is not None:
+            q_ec = q_ec * ec_head_mask
+            k_ec = k_ec * ec_head_mask
+            v_ec = v_ec * ec_head_mask
+        ec_bias = self._effective_rel_bias(self.expr_ctx_rel_bias, eff_cap, q_ec.dtype)
         rel_idx = torch.arange(L - 1, -1, -1, device=q_ec.device, dtype=torch.long)
-        rel_b = self.expr_ctx_rel_bias[:, rel_idx].to(dtype=q_ec.dtype).unsqueeze(0).unsqueeze(2)
+        rel_b = ec_bias[:, rel_idx].unsqueeze(0).unsqueeze(2)
         ec_ctx = (
             F.scaled_dot_product_attention(
                 q_ec, k_ec, v_ec, attn_mask=rel_b, scale=1.0 / math.sqrt(self.ec_head_dim_ref)
@@ -2792,7 +3538,8 @@ class TaijiEventGraphV6(nn.Module):
             .transpose(1, 2)
             .reshape(d)
         )
-        return cast(torch.Tensor, self.expr_ctx_out(ec_ctx))
+        out = self.expr_ctx_out(ec_ctx)
+        return cast(torch.Tensor, out if bus_mask is None else out * bus_mask)
 
     def decode_next_byte_logits(
         self,
@@ -2802,7 +3549,17 @@ class TaijiEventGraphV6(nn.Module):
         *,
         allowed_scopes: set[str] | None = None,
     ) -> tuple[torch.Tensor, V6ExpressionState]:
-        base_h = self._apply_serial_stages(self.common_group_readout(state.h, goal, state.res_h))
+        dev, dt = self.device, self.lambdas.dtype
+        masks = self._effective_bus_masks(dev, dt)
+        bus_mask = masks[0] if masks is not None else None
+        dead_mask = (bus_mask > 0.0).to(dtype=dt) if bus_mask is not None else None
+        goal_in = goal if bus_mask is None else goal * bus_mask
+
+        base_h = self._apply_serial_stages(
+            self.common_group_readout(state.h, goal_in, state.res_h),
+            bus_mask=bus_mask,
+            dead_mask=dead_mask,
+        )
         u_cur = state.event_u_history[-1] if state.event_u_history else None
         h_agg = base_h + self._compute_wb_sliding_context_single(
             base_h,
@@ -2811,27 +3568,42 @@ class TaijiEventGraphV6(nn.Module):
             u_history=state.event_u_history,
         )
         if state.obj_slots is not None:
-            h_agg = h_agg + self.read_object_relations(state.obj_slots, goal)
-        h_agg = h_agg + self.mem_readout_proj(
-            self.read_evidence(state, goal, allowed_scopes=allowed_scopes)
+            h_agg = h_agg + self.read_object_relations(state.obj_slots, goal_in)
+        mem_proj = self.mem_readout_proj(
+            self.read_evidence(state, goal_in, allowed_scopes=allowed_scopes)
         )
-        w_agg = self.work_readout_proj(self.common_group_readout(state.w_work, goal))
+        if bus_mask is not None:
+            mem_proj = mem_proj * bus_mask
+        h_agg = h_agg + mem_proj
+        w_agg = self.work_readout_proj(self.common_group_readout(state.w_work, goal_in))
+        if bus_mask is not None:
+            w_agg = w_agg * bus_mask
         b_emb = self.expr_byte_emb(
             torch.tensor(int(prev_byte_id), device=h_agg.device, dtype=torch.long)
         )
-        gru_in = b_emb + h_agg + w_agg + goal
+        gru_in = b_emb + h_agg + w_agg + goal_in
+        if bus_mask is not None:
+            gru_in = gru_in * bus_mask
+        prev_dec_h = (
+            state.expr_state.dec_h if dead_mask is None else state.expr_state.dec_h * dead_mask
+        )
+        ew_ih, ew_hh, eb_ih, eb_hh = self._mask_gru_cand_params(
+            self.expr_w_ih, self.expr_w_hh, self.expr_b_ih, self.expr_b_hh, bus_mask
+        )
         next_dec_h = torch._VF.gru_cell(
             gru_in.unsqueeze(0),
-            state.expr_state.dec_h.unsqueeze(0),
-            self.expr_w_ih,
-            self.expr_w_hh,
-            self.expr_b_ih,
-            self.expr_b_hh,
+            prev_dec_h.unsqueeze(0),
+            ew_ih,
+            ew_hh,
+            eb_ih,
+            eb_hh,
         ).squeeze(0)
+        if dead_mask is not None:
+            next_dec_h = next_dec_h * dead_mask
         dec_out = next_dec_h + self._compute_expr_ctx_single(
             next_dec_h, state.event_h_history, state.event_u_history
         )
-        dec_out = self._apply_expr_layers(dec_out)
+        dec_out = self._apply_expr_layers(dec_out, bus_mask=bus_mask, dead_mask=dead_mask)
         logits = self.expr_lm_head(dec_out)
         next_expr = V6ExpressionState(
             dec_h=next_dec_h,
@@ -2861,7 +3633,16 @@ class TaijiEventGraphV6(nn.Module):
         p_sz = c.patch_size
 
         # 1. Shared causal UTF-8 patch encoder
+        masks = self._effective_bus_masks(dev, dt)
+        bus_mask = masks[0] if masks is not None else None
+        wb_head_mask = masks[1] if masks is not None else None
+        ec_head_mask = masks[2] if masks is not None else None
+        dead_mask = (bus_mask > 0.0).to(dtype=dt) if bus_mask is not None else None
+        eff_cap = self._eff_wb_cap()
+
         u_patches = self.text_organ.encode_patches(byte_ids, patch_size=p_sz)  # (B, N_p, d)
+        if bus_mask is not None:
+            u_patches = u_patches * bus_mask
         n_patches = int(u_patches.shape[1])
 
         # 2. Vectorized EventJump across all G groups
@@ -2869,15 +3650,18 @@ class TaijiEventGraphV6(nn.Module):
         G = len(self.groups)
         attn_scale = 1.0 / math.sqrt(self.d_ref)
         grps = [cast(V6EventGroup, g) for g in self.groups]
-        u_max = max(g.u_g for g in grps)
+        eff_units = self._eff_group_units()
+        u_max = max(eff_units)
         r_max = max(g.rec_rank for g in grps)
-        same_u = all(g.u_g == u_max for g in grps)
+        same_u = all(au == u_max for au in eff_units)
         same_r = all(g.rec_rank == r_max for g in grps)
 
         if goal_vec is not None:
             g_seq = (
                 goal_vec.unsqueeze(1).expand(bsz, n_patches, d) if goal_vec.ndim == 2 else goal_vec
             ).to(device=dev, dtype=dt)
+            if bus_mask is not None:
+                g_seq = g_seq * bus_mask
         else:
             g_seq = torch.zeros(bsz, n_patches, d, device=dev, dtype=dt)
 
@@ -2918,46 +3702,103 @@ class TaijiEventGraphV6(nn.Module):
         W_b_s = torch.stack([g.W_proj.bias for g in grps], dim=0)
 
         if same_u:
-            R_w = torch.stack([g.R for g in grps], dim=0)
-            C_w = torch.stack([g.C_proj for g in grps], dim=0)
-            c_bias_s = torch.stack([g.c_bias for g in grps], dim=0)
-            P_s = torch.stack([g.P for g in grps], dim=0)
-            b_s = 2.0 * torch.sigmoid(torch.stack([g.b_raw for g in grps], dim=0))
-            eta_s = torch.sigmoid(torch.stack([g.eta_raw for g in grps], dim=0))
+            R_w = torch.stack([g.R[:au] for g, au in zip(grps, eff_units, strict=True)], dim=0)
+            C_w = torch.stack([g.C_proj[:au] for g, au in zip(grps, eff_units, strict=True)], dim=0)
+            c_bias_s = torch.stack(
+                [g.c_bias[:au] for g, au in zip(grps, eff_units, strict=True)], dim=0
+            )
+            P_s = torch.stack([g.P[:, :au] for g, au in zip(grps, eff_units, strict=True)], dim=0)
+            b_s = 2.0 * torch.sigmoid(
+                torch.stack([g.b_raw[:au] for g, au in zip(grps, eff_units, strict=True)], dim=0)
+            )
+            eta_s = torch.sigmoid(
+                torch.stack([g.eta_raw[:au] for g, au in zip(grps, eff_units, strict=True)], dim=0)
+            )
             u_mask: torch.Tensor | None = None
         else:
-            R_w = torch.stack([_pad_rows(g.R, u_max) for g in grps], dim=0)
-            C_w = torch.stack([_pad_rows(g.C_proj, u_max) for g in grps], dim=0)
-            c_bias_s = torch.stack([_pad_1d(g.c_bias, u_max) for g in grps], dim=0)
-            P_s = torch.stack([_pad_cols(g.P, u_max) for g in grps], dim=0)
-            b_s = 2.0 * torch.sigmoid(torch.stack([_pad_1d(g.b_raw, u_max) for g in grps], dim=0))
-            eta_s = torch.sigmoid(torch.stack([_pad_1d(g.eta_raw, u_max) for g in grps], dim=0))
+            R_w = torch.stack(
+                [_pad_rows(g.R[:au], u_max) for g, au in zip(grps, eff_units, strict=True)], dim=0
+            )
+            C_w = torch.stack(
+                [_pad_rows(g.C_proj[:au], u_max) for g, au in zip(grps, eff_units, strict=True)],
+                dim=0,
+            )
+            c_bias_s = torch.stack(
+                [_pad_1d(g.c_bias[:au], u_max) for g, au in zip(grps, eff_units, strict=True)],
+                dim=0,
+            )
+            P_s = torch.stack(
+                [_pad_cols(g.P[:, :au], u_max) for g, au in zip(grps, eff_units, strict=True)],
+                dim=0,
+            )
+            b_s = 2.0 * torch.sigmoid(
+                torch.stack(
+                    [_pad_1d(g.b_raw[:au], u_max) for g, au in zip(grps, eff_units, strict=True)],
+                    dim=0,
+                )
+            )
+            eta_s = torch.sigmoid(
+                torch.stack(
+                    [_pad_1d(g.eta_raw[:au], u_max) for g, au in zip(grps, eff_units, strict=True)],
+                    dim=0,
+                )
+            )
             mask_rows = []
-            for g in grps:
+            for au in eff_units:
                 row = torch.zeros(u_max, device=dev, dtype=dt)
-                row[: g.u_g] = 1.0
+                row[:au] = 1.0
                 mask_rows.append(row)
             u_mask = torch.stack(mask_rows, dim=0).unsqueeze(0)
 
         if same_u and same_r:
-            W_out_s = torch.stack([g.W_out for g in grps], dim=0)
-            W_in_s = torch.stack([g.W_in for g in grps], dim=0)
+            W_out_s = torch.stack(
+                [g.W_out[:, :au] for g, au in zip(grps, eff_units, strict=True)], dim=0
+            )
+            W_in_s = torch.stack(
+                [g.W_in[:au, :] for g, au in zip(grps, eff_units, strict=True)], dim=0
+            )
         else:
-            W_out_s = torch.stack([_pad_2d(g.W_out, r_max, u_max) for g in grps], dim=0)
-            W_in_s = torch.stack([_pad_2d(g.W_in, u_max, r_max) for g in grps], dim=0)
+            W_out_s = torch.stack(
+                [
+                    _pad_2d(g.W_out[:, :au], r_max, u_max)
+                    for g, au in zip(grps, eff_units, strict=True)
+                ],
+                dim=0,
+            )
+            W_in_s = torch.stack(
+                [
+                    _pad_2d(g.W_in[:au, :], u_max, r_max)
+                    for g, au in zip(grps, eff_units, strict=True)
+                ],
+                dim=0,
+            )
 
         H = (
             torch.stack([_expand_batch(t) for t in init_h], dim=1)
             if init_h is not None
             else torch.zeros(bsz, G, d, device=dev, dtype=dt)
         )
+        if dead_mask is not None and init_h is not None:
+            H = H * dead_mask
         Z = (
-            torch.stack([_pad_cols(_expand_batch(t), u_max) for t in init_z], dim=1)
+            torch.stack(
+                [
+                    _pad_cols(_expand_batch(t)[:, :au], u_max)
+                    for t, au in zip(init_z, eff_units, strict=True)
+                ],
+                dim=1,
+            )
             if init_z is not None
             else torch.zeros(bsz, G, u_max, device=dev, dtype=dt)
         )
         A = (
-            torch.stack([_pad_cols(_expand_batch(t), u_max) for t in init_a], dim=1)
+            torch.stack(
+                [
+                    _pad_cols(_expand_batch(t)[:, :au], u_max)
+                    for t, au in zip(init_a, eff_units, strict=True)
+                ],
+                dim=1,
+            )
             if init_a is not None
             else torch.zeros(bsz, G, u_max, device=dev, dtype=dt)
         )
@@ -2992,6 +3833,8 @@ class TaijiEventGraphV6(nn.Module):
             for aux_k, attr_name in port_map.items():
                 if aux_k in aux_inputs:
                     val_t = aux_inputs[aux_k].to(device=dev, dtype=dt)
+                    if bus_mask is not None and aux_k in ("r_e", "action", "time", "source"):
+                        val_t = val_t * bus_mask
                     if val_t.ndim == 2:
                         val_t = val_t.unsqueeze(1).expand(bsz, n_patches, -1)
                     pw = torch.stack([getattr(g, attr_name).weight for g in grps], dim=0)
@@ -3014,6 +3857,10 @@ class TaijiEventGraphV6(nn.Module):
                 for r_idx, rg_mod in enumerate(self.residual_groups):
                     rg = cast(V6AdditiveResidualGroup, rg_mod)
                     nxt_rh, d_rh = rg.step(res_states[r_idx], u_raw_p, dt=0.0)
+                    if bus_mask is not None:
+                        assert dead_mask is not None
+                        nxt_rh = nxt_rh * dead_mask
+                        d_rh = d_rh * bus_mask
                     res_states[r_idx] = nxt_rh
                     assert res_sum is not None
                     res_sum = res_sum + nxt_rh
@@ -3022,10 +3869,15 @@ class TaijiEventGraphV6(nn.Module):
                 assert res_sum is not None
                 res_seq_steps.append(res_sum)
 
-            H_n = scale_floor_norm_v6(H, d_ref=self.d_ref)  # (B, G, d)
+            H_in = H if dead_mask is None else H * dead_mask
+            H_n = scale_floor_norm_v6(H_in, d_ref=self.d_ref)  # (B, G, d)
             kvq = torch.einsum("bgd,gkd->bgk", H_n, KVQ_w)
             K_st, V_st, q_h = kvq.chunk(3, dim=-1)
             q_all = q_h + q_static[:, p_idx]
+            if bus_mask is not None:
+                K_st = K_st * bus_mask
+                V_st = V_st * bus_mask
+                q_all = q_all * bus_mask
             scores = torch.einsum("bjd,bgd->bgj", K_st, q_all) * attn_scale
             attn = F.softmax(scores, dim=-1)
             m_all = torch.einsum("bgj,bjd->bgd", attn, V_st)
@@ -3035,6 +3887,8 @@ class TaijiEventGraphV6(nn.Module):
                 + torch.einsum("bgd,gkd->bgk", m_all, Pm_w)
                 + x_static[:, p_idx]
             )
+            if bus_mask is not None:
+                x_bus = x_bus * bus_mask
             r_proj = torch.einsum("bgd,gud->bgu", x_bus, R_w)
             c_proj = torch.einsum("bgd,gud->bgu", x_bus, C_w)
             l_proj = torch.einsum("bgd,gkd->bgk", x_bus, L_w)
@@ -3053,7 +3907,11 @@ class TaijiEventGraphV6(nn.Module):
             cand_pre = w_proj + W_b_u + torch.einsum("bgu,gdu->bgd", Z, P_s)
             if res_delta is not None:
                 cand_pre = cand_pre + res_delta.unsqueeze(1)
-            H = (1.0 - ell_all) * H + ell_all * torch.tanh(cand_pre)
+            if bus_mask is not None:
+                cand_pre = cand_pre * bus_mask
+            H = (1.0 - ell_all) * H_in + ell_all * torch.tanh(cand_pre)
+            if dead_mask is not None:
+                H = H * dead_mask
             H_steps.append(H)
 
         # 3. Common group readout + serial event stages + causal working-buffer attention
@@ -3061,13 +3919,20 @@ class TaijiEventGraphV6(nn.Module):
         r_q = self.readout_q_h(H_all)
         if goal_vec is not None:
             r_q = r_q + self.readout_q_g(g_seq).unsqueeze(2)
+        if bus_mask is not None:
+            r_q = r_q * bus_mask
         r_scores_all = self.readout_v(torch.tanh(r_q)).squeeze(-1)
         r_weights_all = F.softmax(r_scores_all, dim=2).unsqueeze(-1)
         h_seq = (r_weights_all * H_all).sum(dim=2)
         if has_res:
             res_seq = torch.stack(res_seq_steps, dim=1)
-            h_seq = h_seq + self.readout_res(res_seq)
-        h_seq = self._apply_serial_stages(h_seq)
+            if bus_mask is not None:
+                res_seq = res_seq * bus_mask
+                res_proj_seq = self.readout_res(res_seq) * bus_mask
+            else:
+                res_proj_seq = self.readout_res(res_seq)
+            h_seq = h_seq + res_proj_seq
+        h_seq = self._apply_serial_stages(h_seq, bus_mask=bus_mask, dead_mask=dead_mask)
 
         h_shifted = torch.cat(
             [torch.zeros(bsz, 1, d, device=dev, dtype=dt), h_seq[:, :-1, :]], dim=1
@@ -3075,6 +3940,9 @@ class TaijiEventGraphV6(nn.Module):
         u_shifted = torch.cat(
             [torch.zeros(bsz, 1, d, device=dev, dtype=dt), u_patches[:, :-1, :]], dim=1
         )
+        if dead_mask is not None:
+            h_shifted = h_shifted * dead_mask
+            u_shifted = u_shifted * dead_mask
         nh = self.wb_n_heads
         hd = d // nh
         h_wb_in = scale_floor_norm_v6(h_shifted, d_ref=self.d_ref)
@@ -3094,14 +3962,19 @@ class TaijiEventGraphV6(nn.Module):
             .reshape(bsz, n_patches, nh, hd)
             .transpose(1, 2)
         )
+        if wb_head_mask is not None:
+            q_wb = q_wb * wb_head_mask
+            k_wb = k_wb * wb_head_mask
+            v_wb = v_wb * wb_head_mask
         idx = torch.arange(n_patches, device=dev)
         diff = idx.unsqueeze(1) - idx.unsqueeze(0)
-        wb_mask = (diff >= 0) & (diff < c.work_buffer_cap)
-        diff_clamped = diff.clamp(min=0, max=c.work_buffer_cap - 1)
+        wb_mask = (diff >= 0) & (diff < eff_cap)
+        diff_clamped = diff.clamp(min=0, max=eff_cap - 1)
         wb_neg_inf = torch.finfo(q_wb.dtype).min
+        wb_bias = self._effective_rel_bias(self.wb_rel_bias, eff_cap, q_wb.dtype)
         wb_attn_bias = torch.where(
             wb_mask.unsqueeze(0),
-            self.wb_rel_bias[:, diff_clamped].to(dtype=q_wb.dtype),
+            wb_bias[:, diff_clamped],
             torch.full((), wb_neg_inf, device=dev, dtype=q_wb.dtype),
         ).unsqueeze(0)
         wb_ctx = (
@@ -3115,7 +3988,12 @@ class TaijiEventGraphV6(nn.Module):
             .transpose(1, 2)
             .reshape(bsz, n_patches, d)
         )
-        h_enriched = h_shifted + self.wb_out(wb_ctx)
+        wb_out_proj = self.wb_out(wb_ctx)
+        if bus_mask is not None:
+            wb_out_proj = wb_out_proj * bus_mask
+        h_enriched = h_shifted + wb_out_proj
+        if dead_mask is not None:
+            h_enriched = h_enriched * dead_mask
         h_per_byte = h_enriched.repeat_interleave(p_sz, dim=1)[:, :seq_len, :]
 
         # 4. Additive expression GRU + per-byte cross-readout + serial expr_layers
@@ -3123,11 +4001,16 @@ class TaijiEventGraphV6(nn.Module):
         gru_in = b_embs + h_per_byte
         if goal_vec is not None:
             gru_in = gru_in + g_seq.repeat_interleave(p_sz, dim=1)[:, :seq_len, :]
+        if bus_mask is not None:
+            gru_in = gru_in * bus_mask
         h0 = torch.zeros(1, bsz, d, device=dev, dtype=dt)
+        ew_ih, ew_hh, eb_ih, eb_hh = self._mask_gru_cand_params(
+            self.expr_w_ih, self.expr_w_hh, self.expr_b_ih, self.expr_b_hh, bus_mask
+        )
         dec_seq, _ = torch._VF.gru(
             gru_in,
             h0,
-            (self.expr_w_ih, self.expr_w_hh, self.expr_b_ih, self.expr_b_hh),
+            (ew_ih, ew_hh, eb_ih, eb_hh),
             True,
             1,
             0.0,
@@ -3135,6 +4018,8 @@ class TaijiEventGraphV6(nn.Module):
             False,
             True,
         )
+        if dead_mask is not None:
+            dec_seq = dec_seq * dead_mask
         nh_e = self.expr_ctx_n_heads
         hd_e = d // nh_e
         q_ec = (
@@ -3152,14 +4037,19 @@ class TaijiEventGraphV6(nn.Module):
             .reshape(bsz, n_patches, nh_e, hd_e)
             .transpose(1, 2)
         )
+        if ec_head_mask is not None:
+            q_ec = q_ec * ec_head_mask
+            k_ec = k_ec * ec_head_mask
+            v_ec = v_ec * ec_head_mask
         patch_of_byte = torch.arange(seq_len, device=dev) // p_sz
         ec_diff = patch_of_byte.unsqueeze(1) - idx.unsqueeze(0)
-        ec_mask = (ec_diff >= 0) & (ec_diff < c.work_buffer_cap)
-        ec_diff_clamped = ec_diff.clamp(min=0, max=c.work_buffer_cap - 1)
+        ec_mask = (ec_diff >= 0) & (ec_diff < eff_cap)
+        ec_diff_clamped = ec_diff.clamp(min=0, max=eff_cap - 1)
         ec_neg_inf = torch.finfo(q_ec.dtype).min
+        ec_bias = self._effective_rel_bias(self.expr_ctx_rel_bias, eff_cap, q_ec.dtype)
         ec_attn_bias = torch.where(
             ec_mask.unsqueeze(0),
-            self.expr_ctx_rel_bias[:, ec_diff_clamped].to(dtype=q_ec.dtype),
+            ec_bias[:, ec_diff_clamped],
             torch.full((), ec_neg_inf, device=dev, dtype=q_ec.dtype),
         ).unsqueeze(0)
         ec_ctx = (
@@ -3173,10 +4063,29 @@ class TaijiEventGraphV6(nn.Module):
             .transpose(1, 2)
             .reshape(bsz, seq_len, d)
         )
-        dec_out = self._apply_expr_layers(dec_seq + self.expr_ctx_out(ec_ctx))
+        ec_out_proj = self.expr_ctx_out(ec_ctx)
+        if bus_mask is not None:
+            ec_out_proj = ec_out_proj * bus_mask
+        dec_out = self._apply_expr_layers(
+            dec_seq + ec_out_proj, bus_mask=bus_mask, dead_mask=dead_mask
+        )
         final_h = [H[:, gi, :] for gi in range(G)]
-        final_z = [Z[:, gi, : grps[gi].u_g] for gi in range(G)]
-        final_a = [A[:, gi, : grps[gi].u_g] for gi in range(G)]
+        final_z = [
+            (
+                F.pad(Z[:, gi, : eff_units[gi]], (0, grps[gi].u_g - eff_units[gi]))
+                if eff_units[gi] < grps[gi].u_g
+                else Z[:, gi, : grps[gi].u_g]
+            )
+            for gi in range(G)
+        ]
+        final_a = [
+            (
+                F.pad(A[:, gi, : eff_units[gi]], (0, grps[gi].u_g - eff_units[gi]))
+                if eff_units[gi] < grps[gi].u_g
+                else A[:, gi, : grps[gi].u_g]
+            )
+            for gi in range(G)
+        ]
         return cast(torch.Tensor, self.expr_lm_head(dec_out)), (final_h, final_z, final_a)
 
     def forward_stage1_byte_lm(
@@ -3729,10 +4638,200 @@ class TaijiEventGraphV6(nn.Module):
         cfg_d["d_ref"] = self.d_ref
         self.cfg = V6GraphConfig.from_dict(cfg_d)
         self._last_enc_digest = self.encoder_param_digest()
+        added_blocks = max(0, k_dim // max(1, self.bus_block_size))
+        self.bus_block_gates.extend([1.0] * added_blocks)
+        self._sync_gate_lengths_()
 
         ev = {
             "op": "grow_bus_dim_neutral",
             "k_dim": k_dim,
+            "before_d": d_old,
+            "after_d": d_new,
+            "before_blocks": d_old // max(1, self.bus_block_size),
+            "after_blocks": d_new // max(1, self.bus_block_size),
+            "before_params": before_params,
+            "after_params": self.count_parameters(),
+        }
+        self.growth_lineage.append(ev)
+        return ev
+
+    @torch.no_grad()
+    def prune_bus_blocks_exact_(
+        self,
+        drop_blocks: Sequence[int],
+        *,
+        min_blocks: int = 1,
+    ) -> dict[str, Any]:
+        """Excise dead (`g == 0`) aligned bus blocks across every V6 organ at zero perturbation."""
+        bs = max(1, int(self.bus_block_size))
+        n_blocks = self.cfg.d_model // bs
+        drop_set = {int(b) for b in drop_blocks if 0 <= int(b) < n_blocks}
+        keep_blocks = [b for b in range(n_blocks) if b not in drop_set]
+        if len(keep_blocks) < max(1, int(min_blocks)) or len(keep_blocks) == n_blocks:
+            return {
+                "op": "prune_bus_blocks_exact",
+                "dropped_blocks": [],
+                "keep_blocks": list(range(n_blocks)),
+                "keep_bus_indices": list(range(self.cfg.d_model)),
+                "keep_wb_indices": list(range(self.cfg.d_model)),
+                "keep_ec_indices": list(range(self.cfg.d_model)),
+                "before_d": self.cfg.d_model,
+                "after_d": self.cfg.d_model,
+                "before_params": self.count_parameters(),
+                "after_params": self.count_parameters(),
+            }
+
+        dev = self.lambdas.device
+        before_params = self.count_parameters()
+        d_old = self.cfg.d_model
+        d_new = len(keep_blocks) * bs
+
+        keep_bus_idx = [b * bs + j for b in keep_blocks for j in range(bs)]
+        bs_wb = bs // self.wb_n_heads
+        hd_wb_old = d_old // self.wb_n_heads
+        keep_wb_idx = [
+            h * hd_wb_old + b * bs_wb + j
+            for h in range(self.wb_n_heads)
+            for b in keep_blocks
+            for j in range(bs_wb)
+        ]
+        bs_ec = bs // self.expr_ctx_n_heads
+        hd_ec_old = d_old // self.expr_ctx_n_heads
+        keep_ec_idx = [
+            h * hd_ec_old + b * bs_ec + j
+            for h in range(self.expr_ctx_n_heads)
+            for b in keep_blocks
+            for j in range(bs_ec)
+        ]
+
+        bus_t = torch.tensor(keep_bus_idx, device=dev, dtype=torch.long)
+
+        self.text_organ.shrink_bus_(keep_bus_idx)
+        for gm in self.groups:
+            cast(V6EventGroup, gm).shrink_bus_(keep_bus_idx)
+        for rgm in self.residual_groups:
+            cast(V6AdditiveResidualGroup, rgm).shrink_bus_(keep_bus_idx)
+        for sbm in self.serial_stages:
+            cast(V6SerialResidualBlock, sbm).shrink_bus_(keep_bus_idx)
+        for ebm in self.expr_layers:
+            cast(V6SerialResidualBlock, ebm).shrink_bus_(keep_bus_idx)
+
+        self.readout_q_h = _shrink_linear_square(self.readout_q_h, keep_bus_idx)
+        self.readout_q_g = _shrink_linear_square(self.readout_q_g, keep_bus_idx)
+        self.readout_v = _shrink_linear_in(self.readout_v, keep_bus_idx)
+        self.readout_res = _shrink_linear_square(self.readout_res, keep_bus_idx)
+
+        for attr in ("wb_q", "wb_k", "wb_v", "wb_u_q", "wb_u_k", "wb_u_v"):
+            setattr(
+                self,
+                attr,
+                _shrink_mha_proj_qkv(getattr(self, attr), keep_wb_idx, keep_bus_idx),
+            )
+        self.wb_out = _shrink_mha_proj_out(self.wb_out, keep_bus_idx, keep_wb_idx)
+
+        self.obj_slot_init = nn.Parameter(self.obj_slot_init.detach().index_select(1, bus_t))
+        self.obj_q = _shrink_linear_square(self.obj_q, keep_bus_idx)
+        self.obj_k = _shrink_linear_square(self.obj_k, keep_bus_idx)
+        self.obj_v = _shrink_linear_square(self.obj_v, keep_bus_idx)
+        self.obj_w_ih, self.obj_w_hh, self.obj_b_ih, self.obj_b_hh = _shrink_gru_gate_weights(
+            self.obj_w_ih, self.obj_w_hh, self.obj_b_ih, self.obj_b_hh, d_old, keep_bus_idx
+        )
+        self.obj_rel_q = _shrink_linear_square(self.obj_rel_q, keep_bus_idx)
+        self.obj_rel_out = _shrink_linear_square(self.obj_rel_out, keep_bus_idx)
+
+        self.phi_enc = _shrink_linear_square(self.phi_enc, keep_bus_idx)
+        for j in range(len(self.K_heads)):
+            self.K_heads[j] = _shrink_linear_in(cast(nn.Linear, self.K_heads[j]), keep_bus_idx)
+            self.V_heads[j] = _shrink_linear_in(cast(nn.Linear, self.V_heads[j]), keep_bus_idx)
+            self.Q_heads[j] = _shrink_linear_in(cast(nn.Linear, self.Q_heads[j]), keep_bus_idx)
+            self.write_heads[j] = _shrink_linear_in(
+                cast(nn.Linear, self.write_heads[j]), keep_bus_idx
+            )
+        self.r_e_out = _shrink_linear_out(self.r_e_out, keep_bus_idx)
+        self.mem_readout_proj = _shrink_linear_square(self.mem_readout_proj, keep_bus_idx)
+        self.work_readout_proj = _shrink_linear_square(self.work_readout_proj, keep_bus_idx)
+
+        self.opt_enc_h = _shrink_linear_square(self.opt_enc_h, keep_bus_idx)
+        self.opt_enc_w = _shrink_linear_square(self.opt_enc_w, keep_bus_idx)
+        self.opt_enc_drv = _shrink_linear_out(self.opt_enc_drv, keep_bus_idx)
+        self.opt_enc_scl = _shrink_linear_out(self.opt_enc_scl, keep_bus_idx)
+        dt = self.lambdas.dtype
+        new_emb = nn.Embedding(self.cfg.n_options, d_new, dtype=dt).to(dev)
+        new_emb.weight.copy_(self.opt_emb.weight.detach().index_select(1, bus_t))
+        self.opt_emb = new_emb
+        self.opt_P = _shrink_linear_square(self.opt_P, keep_bus_idx)
+        self.opt_head_s = _shrink_linear_square(self.opt_head_s, keep_bus_idx)
+        self.opt_head_e = _shrink_linear_square(self.opt_head_e, keep_bus_idx)
+        self.opt_head_ep = _shrink_linear_square(self.opt_head_ep, keep_bus_idx)
+        self.opt_head_meta = _shrink_linear_out(self.opt_head_meta, keep_bus_idx)
+        self.opt_head_out = _shrink_linear_in(self.opt_head_out, keep_bus_idx)
+        self.value_head = _shrink_linear_in(self.value_head, keep_bus_idx)
+        self.term_head_s = _shrink_linear_square(self.term_head_s, keep_bus_idx)
+        self.term_head_e = _shrink_linear_square(self.term_head_e, keep_bus_idx)
+        self.term_head_out = _shrink_linear_in(self.term_head_out, keep_bus_idx)
+        self.arg_disc_s = _shrink_linear_square(self.arg_disc_s, keep_bus_idx)
+        self.arg_disc_e = _shrink_linear_square(self.arg_disc_e, keep_bus_idx)
+        self.arg_disc_out = _shrink_linear_in(self.arg_disc_out, keep_bus_idx)
+        self.arg_cont_s = _shrink_linear_square(self.arg_cont_s, keep_bus_idx)
+        self.arg_cont_e = _shrink_linear_square(self.arg_cont_e, keep_bus_idx)
+        self.arg_cont_out = _shrink_linear_in(self.arg_cont_out, keep_bus_idx)
+
+        for j in range(len(self.world_in_h)):
+            self.world_in_h[j] = _shrink_linear_square(
+                cast(nn.Linear, self.world_in_h[j]), keep_bus_idx
+            )
+            self.world_in_g[j] = _shrink_linear_square(
+                cast(nn.Linear, self.world_in_g[j]), keep_bus_idx
+            )
+            self.world_in_a[j] = _shrink_linear_square(
+                cast(nn.Linear, self.world_in_a[j]), keep_bus_idx
+            )
+            self.world_in_dt[j] = _shrink_linear_out(
+                cast(nn.Linear, self.world_in_dt[j]), keep_bus_idx
+            )
+            self.world_out_mean[j] = _shrink_linear_square(
+                cast(nn.Linear, self.world_out_mean[j]), keep_bus_idx
+            )
+            self.world_out_logvar[j] = _shrink_linear_square(
+                cast(nn.Linear, self.world_out_logvar[j]), keep_bus_idx
+            )
+            self.world_out_meta[j] = _shrink_linear_in(
+                cast(nn.Linear, self.world_out_meta[j]), keep_bus_idx
+            )
+
+        new_b_emb = nn.Embedding(self.cfg.vocab_size, d_new, dtype=dt).to(dev)
+        new_b_emb.weight.copy_(self.expr_byte_emb.weight.detach().index_select(1, bus_t))
+        self.expr_byte_emb = new_b_emb
+        self.expr_w_ih, self.expr_w_hh, self.expr_b_ih, self.expr_b_hh = _shrink_gru_gate_weights(
+            self.expr_w_ih, self.expr_w_hh, self.expr_b_ih, self.expr_b_hh, d_old, keep_bus_idx
+        )
+        for attr in ("expr_ctx_q", "expr_ctx_k_h", "expr_ctx_k_u", "expr_ctx_v_h", "expr_ctx_v_u"):
+            setattr(
+                self,
+                attr,
+                _shrink_mha_proj_qkv(getattr(self, attr), keep_ec_idx, keep_bus_idx),
+            )
+        self.expr_ctx_out = _shrink_mha_proj_out(self.expr_ctx_out, keep_bus_idx, keep_ec_idx)
+        self.expr_lm_head = _shrink_linear_in(self.expr_lm_head, keep_bus_idx)
+
+        self._sync_gate_lengths_()
+        self.bus_block_gates = [self.bus_block_gates[b] for b in keep_blocks]
+        self.device_profile = None
+
+        cfg_d = self.cfg.to_dict()
+        cfg_d["d_model"] = d_new
+        cfg_d["d_ref"] = self.d_ref
+        self.cfg = V6GraphConfig.from_dict(cfg_d)
+        self._last_enc_digest = self.encoder_param_digest()
+
+        dropped_sorted = sorted(drop_set)
+        ev = {
+            "op": "prune_bus_blocks_exact",
+            "dropped_blocks": dropped_sorted,
+            "keep_blocks": keep_blocks,
+            "keep_bus_indices": keep_bus_idx,
+            "keep_wb_indices": keep_wb_idx,
+            "keep_ec_indices": keep_ec_idx,
             "before_d": d_old,
             "after_d": d_new,
             "before_params": before_params,
@@ -3753,11 +4852,44 @@ class TaijiEventGraphV6(nn.Module):
             self.cfg.d_model, h_dim, d_ref=self.d_ref, neutral=True, dtype=self.lambdas.dtype
         ).to(self.device)
         self.serial_stages.append(blk)
+        self.serial_stage_gates.append(1.0)
         cfg_d = self.cfg.to_dict()
         cfg_d["n_serial_stages"] = len(self.serial_stages)
         self.cfg = V6GraphConfig.from_dict(cfg_d)
         ev = {
             "op": "grow_serial_stage_neutral",
+            "n_serial_stages": len(self.serial_stages),
+            "new_idx": len(self.serial_stages) - 1,
+            "before_params": before_params,
+            "after_params": self.count_parameters(),
+        }
+        self.growth_lineage.append(ev)
+        return ev
+
+    @torch.no_grad()
+    def prune_serial_stage_exact_(self, stage_idx: int, *, min_stages: int = 1) -> dict[str, Any]:
+        before_params = self.count_parameters()
+        n = len(self.serial_stages)
+        idx = int(stage_idx)
+        if n <= max(0, int(min_stages)) or not (0 <= idx < n):
+            return {
+                "op": "prune_serial_stage_exact",
+                "removed": False,
+                "n_serial_stages": n,
+                "before_params": before_params,
+                "after_params": before_params,
+            }
+        self._sync_gate_lengths_()
+        del self.serial_stages[idx]
+        del self.serial_stage_gates[idx]
+        self.device_profile = None
+        cfg_d = self.cfg.to_dict()
+        cfg_d["n_serial_stages"] = len(self.serial_stages)
+        self.cfg = V6GraphConfig.from_dict(cfg_d)
+        ev = {
+            "op": "prune_serial_stage_exact",
+            "removed": True,
+            "removed_idx": idx,
             "n_serial_stages": len(self.serial_stages),
             "before_params": before_params,
             "after_params": self.count_parameters(),
@@ -3777,11 +4909,44 @@ class TaijiEventGraphV6(nn.Module):
             self.cfg.d_model, h_dim, d_ref=self.d_ref, neutral=True, dtype=self.lambdas.dtype
         ).to(self.device)
         self.expr_layers.append(blk)
+        self.expr_layer_gates.append(1.0)
         cfg_d = self.cfg.to_dict()
         cfg_d["n_expr_layers"] = len(self.expr_layers)
         self.cfg = V6GraphConfig.from_dict(cfg_d)
         ev = {
             "op": "grow_expr_layer_neutral",
+            "n_expr_layers": len(self.expr_layers),
+            "new_idx": len(self.expr_layers) - 1,
+            "before_params": before_params,
+            "after_params": self.count_parameters(),
+        }
+        self.growth_lineage.append(ev)
+        return ev
+
+    @torch.no_grad()
+    def prune_expr_layer_exact_(self, layer_idx: int, *, min_layers: int = 1) -> dict[str, Any]:
+        before_params = self.count_parameters()
+        n = len(self.expr_layers)
+        idx = int(layer_idx)
+        if n <= max(0, int(min_layers)) or not (0 <= idx < n):
+            return {
+                "op": "prune_expr_layer_exact",
+                "removed": False,
+                "n_expr_layers": n,
+                "before_params": before_params,
+                "after_params": before_params,
+            }
+        self._sync_gate_lengths_()
+        del self.expr_layers[idx]
+        del self.expr_layer_gates[idx]
+        self.device_profile = None
+        cfg_d = self.cfg.to_dict()
+        cfg_d["n_expr_layers"] = len(self.expr_layers)
+        self.cfg = V6GraphConfig.from_dict(cfg_d)
+        ev = {
+            "op": "prune_expr_layer_exact",
+            "removed": True,
+            "removed_idx": idx,
             "n_expr_layers": len(self.expr_layers),
             "before_params": before_params,
             "after_params": self.count_parameters(),
@@ -3825,12 +4990,62 @@ class TaijiEventGraphV6(nn.Module):
         new_out.weight[:, :old_in].copy_(self.r_e_out.weight.detach())
         new_out.bias.copy_(self.r_e_out.bias.detach())
         self.r_e_out = new_out
+        self.evidence_head_gates.append(1.0)
         cfg_d = self.cfg.to_dict()
         cfg_d["n_evidence_heads"] = len(self.K_heads)
         cfg_d["deltas"] = list(self.deltas)
         self.cfg = V6GraphConfig.from_dict(cfg_d)
         ev = {
             "op": "grow_evidence_head_neutral",
+            "n_evidence_heads": len(self.K_heads),
+            "new_idx": len(self.K_heads) - 1,
+            "before_params": before_params,
+            "after_params": self.count_parameters(),
+        }
+        self.growth_lineage.append(ev)
+        return ev
+
+    @torch.no_grad()
+    def prune_evidence_head_exact_(self, head_idx: int, *, min_heads: int = 1) -> dict[str, Any]:
+        dev = self.device
+        c = self.cfg
+        before_params = self.count_parameters()
+        n = len(self.K_heads)
+        idx = int(head_idx)
+        if n <= max(1, int(min_heads)) or not (0 <= idx < n):
+            return {
+                "op": "prune_evidence_head_exact",
+                "removed": False,
+                "keep_head_indices": list(range(n)),
+                "n_evidence_heads": n,
+                "before_params": before_params,
+                "after_params": before_params,
+            }
+        self._sync_gate_lengths_()
+        keep_heads = [h for h in range(n) if h != idx]
+        del self.K_heads[idx]
+        del self.V_heads[idx]
+        del self.Q_heads[idx]
+        del self.write_heads[idx]
+        del self.evidence_head_gates[idx]
+        keep_ht = torch.tensor(keep_heads, device=dev, dtype=torch.long)
+        self.lambdas = nn.Parameter(self.lambdas.detach().index_select(0, keep_ht))
+        self.deltas = tuple(self.deltas[h] for h in keep_heads if h < len(self.deltas))
+
+        keep_cols = [h * c.mem_v + m for h in keep_heads for m in range(c.mem_v)]
+        self.r_e_out = _shrink_linear_in(self.r_e_out, keep_cols)
+        self.device_profile = None
+
+        cfg_d = self.cfg.to_dict()
+        cfg_d["n_evidence_heads"] = len(self.K_heads)
+        cfg_d["deltas"] = list(self.deltas)
+        self.cfg = V6GraphConfig.from_dict(cfg_d)
+        self._last_enc_digest = self.encoder_param_digest()
+        ev = {
+            "op": "prune_evidence_head_exact",
+            "removed": True,
+            "removed_idx": idx,
+            "keep_head_indices": keep_heads,
             "n_evidence_heads": len(self.K_heads),
             "before_params": before_params,
             "after_params": self.count_parameters(),
@@ -3863,6 +5078,8 @@ class TaijiEventGraphV6(nn.Module):
         ec_b[:, :old_cap].copy_(self.expr_ctx_rel_bias.detach())
         self.expr_ctx_rel_bias = nn.Parameter(ec_b)
 
+        self.window_tail_start = old_cap
+        self.window_tail_gate = 1.0
         cfg_d = self.cfg.to_dict()
         cfg_d["work_buffer_cap"] = new_cap
         self.cfg = V6GraphConfig.from_dict(cfg_d)
@@ -3871,6 +5088,40 @@ class TaijiEventGraphV6(nn.Module):
             "add_patches": add_patches,
             "before_cap": old_cap,
             "work_buffer_cap": new_cap,
+            "before_params": before_params,
+            "after_params": self.count_parameters(),
+        }
+        self.growth_lineage.append(ev)
+        return ev
+
+    @torch.no_grad()
+    def shrink_window_exact_(self, new_cap: int, *, min_cap: int = 16) -> dict[str, Any]:
+        """Trim redundant sliding working-buffer tail back down to `new_cap`."""
+        before_params = self.count_parameters()
+        old_cap = self.cfg.work_buffer_cap
+        tgt = max(int(min_cap), min(old_cap, int(new_cap)))
+        if tgt >= old_cap:
+            return {
+                "op": "shrink_window_exact",
+                "removed": False,
+                "before_cap": old_cap,
+                "work_buffer_cap": old_cap,
+                "before_params": before_params,
+                "after_params": before_params,
+            }
+        self.wb_rel_bias = nn.Parameter(self.wb_rel_bias.detach()[:, :tgt].clone())
+        self.expr_ctx_rel_bias = nn.Parameter(self.expr_ctx_rel_bias.detach()[:, :tgt].clone())
+        self.window_tail_start = tgt
+        self.window_tail_gate = 1.0
+        self.device_profile = None
+        cfg_d = self.cfg.to_dict()
+        cfg_d["work_buffer_cap"] = tgt
+        self.cfg = V6GraphConfig.from_dict(cfg_d)
+        ev = {
+            "op": "shrink_window_exact",
+            "removed": True,
+            "before_cap": old_cap,
+            "work_buffer_cap": tgt,
             "before_params": before_params,
             "after_params": self.count_parameters(),
         }
@@ -3942,6 +5193,69 @@ class TaijiEventGraphV6(nn.Module):
         return nxt
 
     @torch.no_grad()
+    def align_state_after_bus_pruning(
+        self, state: V6SubjectState, keep_bus_indices: Sequence[int]
+    ) -> V6SubjectState:
+        nxt = state.clone_detached()
+        dev = self.device
+        keep_t = torch.tensor(list(keep_bus_indices), device=dev, dtype=torch.long)
+        d_new = int(keep_t.numel())
+        if d_new == self.cfg.d_model and nxt.h and nxt.h[0].shape[-1] == d_new:
+            return nxt
+        old_d = int(nxt.h[0].shape[-1]) if nxt.h else -1
+        for i in range(len(nxt.h)):
+            nxt.h[i] = nxt.h[i].index_select(-1, keep_t.to(nxt.h[i].device)).clone()
+            nxt.mu_h[i] = nxt.mu_h[i].index_select(-1, keep_t.to(nxt.mu_h[i].device)).clone()
+            nxt.w_work[i] = nxt.w_work[i].index_select(-1, keep_t.to(nxt.w_work[i].device)).clone()
+            gh, _, _ = cast(V6EventGroup, self.groups[i]).rates()
+            nxt.gamma_h[i] = gh.detach().clone()
+        nxt.res_h = [rh.index_select(-1, keep_t.to(rh.device)).clone() for rh in nxt.res_h]
+        if nxt.obj_slots is not None:
+            nxt.obj_slots = nxt.obj_slots.index_select(1, keep_t.to(nxt.obj_slots.device)).clone()
+        nxt.expr_state.dec_h = nxt.expr_state.dec_h.index_select(
+            -1, keep_t.to(nxt.expr_state.dec_h.device)
+        ).clone()
+        nxt.work_buffer = [
+            wb.index_select(-1, keep_t.to(wb.device)).clone() for wb in nxt.work_buffer
+        ]
+        nxt.event_h_history = [
+            eh.index_select(-1, keep_t.to(eh.device)).clone() for eh in nxt.event_h_history
+        ]
+        nxt.event_u_history = [
+            eu.index_select(-1, keep_t.to(eu.device)).clone() for eu in nxt.event_u_history
+        ]
+        for c in nxt.contributions:
+            if c.raw_vec is not None and c.raw_vec.shape[-1] == old_d:
+                c.raw_vec = c.raw_vec.index_select(-1, keep_t.to(c.raw_vec.device)).clone()
+        return nxt
+
+    @torch.no_grad()
+    def align_state_after_evidence_head_pruning(
+        self, state: V6SubjectState, keep_head_indices: Sequence[int]
+    ) -> V6SubjectState:
+        nxt = state.clone_detached()
+        keep_list = [int(h) for h in keep_head_indices]
+        remap = {old_h: new_h for new_h, old_h in enumerate(keep_list)}
+        nxt.A = [nxt.A[h].clone() for h in keep_list if h < len(nxt.A)]
+        nxt.B = [nxt.B[h].clone() for h in keep_list if h < len(nxt.B)]
+        nxt.ridge_scales = [
+            nxt.ridge_scales[h] if h < len(nxt.ridge_scales) else 1.0 for h in keep_list
+        ]
+        for sc in list(nxt.A_by_scope.keys()):
+            nxt.A_by_scope[sc] = [
+                nxt.A_by_scope[sc][h].clone() for h in keep_list if h < len(nxt.A_by_scope[sc])
+            ]
+            nxt.B_by_scope[sc] = [
+                nxt.B_by_scope[sc][h].clone() for h in keep_list if h < len(nxt.B_by_scope[sc])
+            ]
+        for c in nxt.contributions:
+            if c.head_id in remap:
+                c.head_id = remap[c.head_id]
+            else:
+                c.active = False
+        return nxt
+
+    @torch.no_grad()
     def align_state_after_evidence_head_growth(
         self, state: V6SubjectState, *, n_added: int = 1
     ) -> V6SubjectState:
@@ -4002,6 +5316,7 @@ class TaijiEventGraphV6(nn.Module):
             ],
             "n_evidence_heads": len(self.K_heads),
             "deltas": list(self.deltas),
+            "homeostatic_gates": self.get_homeostatic_gates(),
             "growth_lineage": copy.deepcopy(self.growth_lineage),
             "dtype": str(self.lambdas.dtype),
             "state_dict": {k: v.detach().cpu() for k, v in self.state_dict().items()},
@@ -4083,6 +5398,27 @@ class TaijiEventGraphV6(nn.Module):
 
         model.load_state_dict(cap["state_dict"], strict=True)
         model.growth_lineage = copy.deepcopy(cap.get("growth_lineage", []))
+        gates = cap.get("homeostatic_gates")
+        if isinstance(gates, dict):
+            model.serial_stage_gates = [
+                model._clamp_gate(v)
+                for v in gates.get("serial_stage_gates", model.serial_stage_gates)
+            ]
+            model.expr_layer_gates = [
+                model._clamp_gate(v) for v in gates.get("expr_layer_gates", model.expr_layer_gates)
+            ]
+            model.evidence_head_gates = [
+                model._clamp_gate(v)
+                for v in gates.get("evidence_head_gates", model.evidence_head_gates)
+            ]
+            model.bus_block_gates = [
+                model._clamp_gate(v) for v in gates.get("bus_block_gates", model.bus_block_gates)
+            ]
+            if "window_tail_start" in gates:
+                model.window_tail_start = int(gates["window_tail_start"])
+            if "window_tail_gate" in gates:
+                model.window_tail_gate = model._clamp_gate(gates["window_tail_gate"])
+        model._sync_gate_lengths_()
         model._last_enc_digest = model.encoder_param_digest()
         return model
 

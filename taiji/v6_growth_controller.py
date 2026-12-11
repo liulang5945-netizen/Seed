@@ -259,6 +259,7 @@ class V6MultiAxisGrowthController:
         self.pending_growth_eval: bool = False
         self.axis_ineffective: dict[str, int] = {}
         self.axis_locked: dict[str, str] = {}
+        self.axis_stride_scales: dict[str, float] = {}
 
     def has_static_probe(self) -> bool:
         return any(st.static_obs > 0 for st in self.group_stats) or self.bus_static_obs > 0
@@ -598,6 +599,26 @@ class V6MultiAxisGrowthController:
             st.rank_locked = False
             st.rank_lock_reason = ""
             st.consecutive_ineffective_rank = 0
+
+    def record_calibration_feedback(self, axis: str, retained_ratio: float) -> float:
+        """Adapt future macro-axis stride from self-calibration retention rate in `[0, 1]`."""
+        prev = self.axis_stride_scales.get(axis, 1.0)
+        ratio = max(0.0, min(1.0, float(retained_ratio)))
+        if ratio >= 0.85:
+            scale = min(1.0, prev * 1.15)
+        elif ratio > 0.0:
+            scale = max(0.25, prev * max(0.5, ratio))
+        else:
+            scale = max(0.25, prev * 0.5)
+            cnt = self.axis_ineffective.get(axis, 0) + 1
+            self.axis_ineffective[axis] = cnt
+            if (
+                self.cfg.max_consecutive_ineffective_growths > 0
+                and cnt >= self.cfg.max_consecutive_ineffective_growths
+            ):
+                self.axis_locked[axis] = f"zero_retention_excised({cnt})"
+        self.axis_stride_scales[axis] = float(scale)
+        return float(scale)
 
     def record_prune_feedback(
         self,
@@ -1009,7 +1030,9 @@ class V6MultiAxisGrowthController:
 
         # Axis 4: Global `bus_dim` (`d_model`) when local axes & depth saturate
         req_align = math.lcm(model.wb_n_heads, model.expr_ctx_n_heads)
-        k_dim = max(req_align, (cfg.bus_dim_step // req_align) * req_align)
+        bus_scale = self.axis_stride_scales.get("bus_dim", 1.0)
+        raw_k_dim = int(round(float(cfg.bus_dim_step) * bus_scale))
+        k_dim = max(req_align, (raw_k_dim // req_align) * req_align)
         if (
             "bus_dim" not in self.axis_locked
             and model.cfg.d_model + k_dim <= cfg.max_d_model
@@ -1025,18 +1048,20 @@ class V6MultiAxisGrowthController:
             )
 
         # Axis 5: Causal window (`work_buffer_cap`) & evidence memory heads
+        win_scale = self.axis_stride_scales.get("window", 1.0)
+        w_step = max(16, (int(round(float(cfg.window_step) * win_scale)) // 16) * 16)
         if (
             "window" not in self.axis_locked
-            and model.cfg.work_buffer_cap + cfg.window_step <= cfg.max_wb_cap
+            and model.cfg.work_buffer_cap + w_step <= cfg.max_wb_cap
             and effective_bus_coh >= cfg.min_grad_coherence
         ):
-            win_cost = (model.wb_n_heads + model.expr_ctx_n_heads) * cfg.window_step
+            win_cost = (model.wb_n_heads + model.expr_ctx_n_heads) * w_step
             if win_cost <= rem_params:
                 return V6GrowthDecision(
                     should_grow=True,
                     reason="pressure_plateau_confirmed",
                     axis="window",
-                    scalar_delta=cfg.window_step,
+                    scalar_delta=w_step,
                     **base_kw,
                 )
         if (

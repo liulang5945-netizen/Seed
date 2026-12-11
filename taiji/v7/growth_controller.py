@@ -1,0 +1,891 @@
+"""Statistically calibrated multi-axis growth controller & Fisher saliency for Taiji v7.
+
+Fixes in v7:
+  - Unbiased Group-Fisher saliency `E[(sum_{i in unit} w_i * g_i)^2]` replaces biased `sum |w * g|`.
+  - Newey-West HAC variance & effective sample size `n_eff` + Bonferroni multiple-testing
+    correction eliminate autocorrelation & multi-axis optimism in plateau detection.
+  - Newly grown tensor slices and parameter groups receive local LR warmup (`V7ParamGroupWarmupManager`).
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from typing import Any, cast
+
+import torch
+
+__all__ = [
+    "compute_newey_west_slope_test",
+    "bonferroni_critical_t",
+    "V7ParamGroupWarmupManager",
+    "V7GrowthConfig",
+    "V7GroupStats",
+    "V7GrowthDecision",
+    "V7GrowthController",
+]
+
+
+def _normal_sf(z: float) -> float:
+    return 0.5 * math.erfc(max(0.0, float(z)) / math.sqrt(2.0))
+
+
+def _inv_normal_sf(p: float) -> float:
+    p_c = max(1e-12, min(0.5, float(p)))
+    lo, hi = 0.0, 12.0
+    for _ in range(48):
+        mid = 0.5 * (lo + hi)
+        if _normal_sf(mid) > p_c:
+            lo = mid
+        else:
+            hi = mid
+    return 0.5 * (lo + hi)
+
+
+def bonferroni_critical_t(base_t: float, n_axes: int) -> float:
+    """Adjust critical t-threshold for testing `n_axes` simultaneous growth hypotheses."""
+    k = max(1, int(n_axes))
+    if k == 1:
+        return float(base_t)
+    p_single = _normal_sf(abs(float(base_t)))
+    return float(_inv_normal_sf(p_single / float(k)))
+
+
+def compute_newey_west_slope_test(values: Sequence[float], *, max_lag: int = 2) -> dict[str, float]:
+    """OLS slope with lag-1 autocorrelation `n_eff` and Newey-West HAC standard error."""
+    n = len(values)
+    if n < 3:
+        return {
+            "slope": 0.0,
+            "t_ols": 0.0,
+            "t_nw": 0.0,
+            "rho1": 0.0,
+            "n_eff": float(n),
+            "se_nw": 1e-6,
+            "resid_std": 0.0,
+        }
+    t_mean = 0.5 * float(n - 1)
+    y_mean = sum(values) / float(n)
+    xs = [float(i) - t_mean for i in range(n)]
+    dys = [float(y) - y_mean for y in values]
+    sxx = sum(x * x for x in xs)
+    if sxx <= 1e-12:
+        return {
+            "slope": 0.0,
+            "t_ols": 0.0,
+            "t_nw": 0.0,
+            "rho1": 0.0,
+            "n_eff": float(n),
+            "se_nw": 1e-6,
+            "resid_std": 0.0,
+        }
+    slope = sum(x * dy for x, dy in zip(xs, dys, strict=True)) / sxx
+    resids = [dy - slope * x for x, dy in zip(xs, dys, strict=True)]
+    sse = sum(e * e for e in resids)
+    resid_var = sse / float(max(1, n - 2))
+    resid_std = math.sqrt(max(0.0, resid_var))
+
+    if sse <= 1e-18:
+        return {
+            "slope": float(slope),
+            "t_ols": 0.0,
+            "t_nw": 0.0,
+            "rho1": 0.0,
+            "n_eff": float(n),
+            "se_nw": 1e-6,
+            "resid_std": 0.0,
+        }
+
+    # Lag-1 autocorrelation & effective sample size
+    cov1 = sum(resids[i] * resids[i - 1] for i in range(1, n))
+    rho1 = max(-0.95, min(0.95, cov1 / sse))
+    n_eff = max(2.0, float(n) * (1.0 - rho1) / max(1e-6, 1.0 + rho1))
+    n_eff = min(float(n) * 2.0, n_eff)
+
+    # OLS SE
+    se_ols = math.sqrt(max(1e-18, resid_var / sxx))
+    t_ols = slope / se_ols
+
+    # Newey-West HAC variance on score s_t = x_t * e_t
+    scores = [x * e for x, e in zip(xs, resids, strict=True)]
+    gamma0 = sum(s * s for s in scores)
+    hac = gamma0
+    eff_lag = max(0, min(int(max_lag), n - 2))
+    for lag in range(1, eff_lag + 1):
+        w_l = 1.0 - float(lag) / float(eff_lag + 1)
+        cov_l = sum(scores[t] * scores[t - lag] for t in range(lag, n))
+        hac += 2.0 * w_l * cov_l
+    hac_var = max(1e-18, hac / (sxx * sxx))
+    # Floor by inflation from effective sample size n_eff so finite samples remain conservative
+    neff_var = (resid_var / sxx) * (float(n) / n_eff)
+    se_nw = math.sqrt(max(hac_var, neff_var, 1e-18))
+    t_nw = slope / se_nw
+    return {
+        "slope": float(slope),
+        "t_ols": float(t_ols),
+        "t_nw": float(t_nw),
+        "rho1": float(rho1),
+        "n_eff": float(n_eff),
+        "se_nw": float(se_nw),
+        "resid_std": float(resid_std),
+    }
+
+
+class V7ParamGroupWarmupManager:
+    """Applies local LR ramp-up via param groups & post-step coordinate update interpolation."""
+
+    def __init__(self, default_warmup_steps: int = 300) -> None:
+        self.default_warmup_steps = max(1, int(default_warmup_steps))
+        self._group_schedules: list[tuple[torch.optim.Optimizer, int, int, int]] = []
+        self._slice_schedules: list[dict[str, Any]] = []
+
+    def register_new_param_group(
+        self,
+        optimizer: torch.optim.Optimizer,
+        params: Sequence[torch.nn.Parameter],
+        *,
+        base_lr: float,
+        weight_decay: float,
+        warmup_steps: int | None = None,
+    ) -> int:
+        plist = [p for p in params if p.requires_grad]
+        if not plist:
+            return -1
+        existing = {id(p) for pg in optimizer.param_groups for p in pg.get("params", [])}
+        fresh = [p for p in plist if id(p) not in existing]
+        if not fresh:
+            return -1
+        w_steps = max(1, int(warmup_steps or self.default_warmup_steps))
+        optimizer.add_param_group(
+            {
+                "params": fresh,
+                "lr": float(base_lr) * (1.0 / float(w_steps)),
+                "weight_decay": float(weight_decay),
+                "_v7_warmup": True,
+            }
+        )
+        grp_idx = len(optimizer.param_groups) - 1
+        self._group_schedules.append((optimizer, grp_idx, 0, w_steps))
+        return grp_idx
+
+    def register_slice_mask(
+        self,
+        param: torch.nn.Parameter,
+        new_slice_mask: torch.Tensor,
+        *,
+        warmup_steps: int | None = None,
+    ) -> None:
+        """Warm up newly appended tensor coordinates via post-step interpolation (AdamW-invariant)."""
+        if not param.requires_grad or float(new_slice_mask.abs().max().item()) == 0.0:
+            return
+        w_steps = max(1, int(warmup_steps or self.default_warmup_steps))
+        mask = new_slice_mask.detach().to(device=param.device, dtype=param.dtype)
+        self._slice_schedules.append(
+            {
+                "param": param,
+                "prev": param.data.detach().clone(),
+                "mask": mask,
+                "inv_mask": 1.0 - mask,
+                "step": 0,
+                "warmup_steps": w_steps,
+            }
+        )
+
+    @torch.no_grad()
+    def snapshot_pre_step(self) -> None:
+        """Refresh pre-step coordinate snapshots before `optimizer.step()`."""
+        for entry in self._slice_schedules:
+            p = cast(torch.nn.Parameter, entry["param"])
+            prev = cast(torch.Tensor, entry["prev"])
+            if p.shape == prev.shape:
+                prev.copy_(p.data)
+
+    @torch.no_grad()
+    def step(self, base_lr: float) -> int:
+        """Advance local warmup counters after `optimizer.step()`; returns remaining schedules."""
+        alive_groups: list[tuple[torch.optim.Optimizer, int, int, int]] = []
+        for opt, g_idx, done, w_steps in self._group_schedules:
+            nxt_done = done + 1
+            if g_idx < len(opt.param_groups):
+                frac = min(1.0, float(nxt_done) / float(w_steps))
+                opt.param_groups[g_idx]["lr"] = float(base_lr) * frac
+                if nxt_done < w_steps:
+                    alive_groups.append((opt, g_idx, nxt_done, w_steps))
+        self._group_schedules = alive_groups
+
+        alive_slices: list[dict[str, Any]] = []
+        for entry in self._slice_schedules:
+            p = cast(torch.nn.Parameter, entry["param"])
+            prev = cast(torch.Tensor, entry["prev"])
+            mask = cast(torch.Tensor, entry["mask"])
+            inv_mask = cast(torch.Tensor, entry["inv_mask"])
+            step_idx = int(entry["step"])
+            w_steps = int(entry["warmup_steps"])
+            if p.shape != prev.shape or p.shape != mask.shape:
+                continue
+            frac = min(1.0, float(step_idx + 1) / float(w_steps))
+            delta = p.data - prev
+            p.data.copy_(prev + delta * (inv_mask + frac * mask))
+            prev.copy_(p.data)
+            entry["step"] = step_idx + 1
+            if entry["step"] < w_steps:
+                alive_slices.append(entry)
+        self._slice_schedules = alive_slices
+        return len(self._group_schedules) + len(self._slice_schedules)
+
+    def active_count(self) -> int:
+        return len(self._group_schedules) + len(self._slice_schedules)
+
+    def clear(self) -> None:
+        self._slice_schedules.clear()
+        self._group_schedules.clear()
+
+
+@dataclass(frozen=True)
+class V7GrowthConfig:
+    window_size: int = 8
+    cooldown_evals: int = 6
+    min_val_slope: float = 3e-4
+    min_train_slope: float = 2e-4
+    plateau_lcb_margin: float = 2e-3
+    descend_t_thresh: float = 2.0
+    max_val_residual_std: float = 0.08
+    min_lr_frac: float = 0.08
+    pressure_threshold: float = 0.45
+    min_unit_util: float = 0.85
+    min_grad_coherence: float = 0.15
+    min_post_growth_gain: float = 5e-4
+    max_consecutive_ineffective_growths: int = 2
+    unlock_val_shift: float = 0.05
+    ema_beta: float = 0.85
+    static_coh_ema_beta: float = 0.65
+    demand_gain: float = 0.25
+    unit_align: int = 8
+    min_units_per_group: int = 8
+    max_units_per_group_delta: int = 16
+    max_units_cap: int = 512
+    rec_rank_step: int = 16
+    max_rec_rank: int = 96
+    max_rec_rank_ratio: float = 0.5
+    max_serial_stages: int = 8
+    max_expr_layers: int = 6
+    bus_dim_step: int = 32
+    max_d_model: int = 768
+    cog_dim_step: int = 32
+    max_cog_dim: int = 384
+    window_step: int = 32
+    max_wb_cap: int = 512
+    max_evidence_heads: int = 6
+    max_params: int = 48_000_000
+    n_test_axes: int = 5
+    nw_max_lag: int = 2
+
+
+@dataclass
+class V7GroupStats:
+    ema_grad_mean: float = 0.0
+    ema_grad_max: float = 0.0
+    ema_saturation: float = 0.0
+    ema_unit_util: float = 0.0
+    observations: int = 0
+    ema_unit_fisher: torch.Tensor | None = None
+    ema_rank_fisher: torch.Tensor | None = None
+    ema_dir_even: torch.Tensor | None = None
+    ema_dir_odd: torch.Tensor | None = None
+    dir_obs: int = 0
+    dir_source: str = ""
+    static_coh: float | None = None
+    static_obs: int = 0
+    static_credit_mat: torch.Tensor | None = None
+    last_grown_count: int = 0
+    effective_demand_scale: float = 1.0
+    consecutive_ineffective_units: int = 0
+    units_locked: bool = False
+    units_lock_reason: str = ""
+    consecutive_ineffective_rank: int = 0
+    rank_locked: bool = False
+    rank_lock_reason: str = ""
+
+    def reset_for_unit_growth(self, k_new: int) -> None:
+        self.ema_dir_even = None
+        self.ema_dir_odd = None
+        self.dir_obs = 0
+        self.static_coh = None
+        self.static_obs = 0
+        self.static_credit_mat = None
+        self.ema_saturation = 0.0
+        self.observations = 0
+        self.last_grown_count = int(k_new)
+
+    def reset_for_rank_growth(self, k_rank: int) -> None:
+        del k_rank
+        self.ema_rank_fisher = None
+        self.ema_dir_even = None
+        self.ema_dir_odd = None
+        self.dir_obs = 0
+        self.static_coh = None
+        self.static_obs = 0
+
+
+@dataclass
+class V7GrowthDecision:
+    should_grow: bool
+    reason: str
+    axis: str = "none"
+    deltas: dict[int, int] = field(default_factory=dict)
+    scalar_delta: int = 0
+    group_pressures: dict[int, float] = field(default_factory=dict)
+    group_utils: dict[int, float] = field(default_factory=dict)
+    group_coherences: dict[int, float] = field(default_factory=dict)
+    bus_coherence: float = 0.0
+    locked_axes: dict[str, str] = field(default_factory=dict)
+    val_slope: float = 0.0
+    val_t_ols: float = 0.0
+    val_t_nw: float = 0.0
+    val_n_eff: float = 0.0
+    crit_t_bonf: float = 2.0
+    val_lcb: float = 0.0
+    val_residual_std: float = 0.0
+    train_slope: float = 0.0
+    train_t_nw: float = 0.0
+
+
+def _cosine_even_odd(even: torch.Tensor | None, odd: torch.Tensor | None, obs: int) -> float:
+    if even is None or odd is None or obs < 2 or even.shape != odd.shape:
+        return 0.0
+    e_n = float(even.norm().item())
+    o_n = float(odd.norm().item())
+    denom = e_n * o_n
+    if denom <= 1e-18:
+        return 0.0
+    return max(-1.0, min(1.0, float((even * odd).sum().item()) / denom))
+
+
+def _quantize_units(raw: float, *, align: int, lo: int, hi: int) -> int:
+    step = max(1, int(align))
+    val = int(round(raw / float(step))) * step
+    val = max(int(lo), min(int(hi), val))
+    return (val // step) * step if val >= step else int(lo)
+
+
+class V7GrowthController:
+    """Statistically calibrated multi-axis growth & Group-Fisher pruning controller."""
+
+    def __init__(self, n_groups: int, cfg: V7GrowthConfig | None = None) -> None:
+        self.cfg = cfg or V7GrowthConfig()
+        self.n_groups = int(n_groups)
+        self.group_stats: list[V7GroupStats] = [V7GroupStats() for _ in range(self.n_groups)]
+        self.val_window: list[float] = []
+        self.train_window: list[float] = []
+        self._interval_train_sum: float = 0.0
+        self._interval_train_count: int = 0
+        self.cooldown_rem: int = 0
+        self.total_growth_events: int = 0
+        self.bus_dir_even: torch.Tensor | None = None
+        self.bus_dir_odd: torch.Tensor | None = None
+        self.bus_dir_obs: int = 0
+        self.bus_static_coh: float | None = None
+        self.bus_static_obs: int = 0
+        self.last_grown_axis: str = "none"
+        self.last_grown_groups: list[int] = []
+        self.last_growth_val_loss: float | None = None
+        self.pending_growth_eval: bool = False
+        self.axis_ineffective: dict[str, int] = {}
+        self.axis_locked: dict[str, str] = {}
+        self.axis_stride_scales: dict[str, float] = {}
+
+    @torch.no_grad()
+    def observe_step(self, model: Any, train_ce: float) -> None:
+        """Record step CE, unbiased Group-Fisher saliency `E[(sum w*g)^2]`, and gradient EMAs."""
+        if math.isfinite(train_ce):
+            self._interval_train_sum += float(train_ce)
+            self._interval_train_count += 1
+
+        core = model.event_core
+        beta = self.cfg.ema_beta
+        for g_idx in range(min(self.n_groups, core.n_groups)):
+            u_g = int(core.u_counts[g_idx])
+            r_g = int(core.r_counts[g_idx])
+            r_grad = core.R.grad[g_idx, :, :u_g] if core.R.grad is not None else None
+            p_grad = core.P.grad[g_idx, :u_g, :] if core.P.grad is not None else None
+            if r_grad is None and p_grad is None:
+                continue
+
+            dev = core.R.device
+            unit_grad = torch.zeros(u_g, device=dev, dtype=torch.float32)
+            if r_grad is not None:
+                unit_grad = unit_grad + r_grad.detach().float().norm(dim=0)
+            if p_grad is not None:
+                unit_grad = unit_grad + p_grad.detach().float().norm(dim=1)
+
+            # Fix #6 (corrected): Unbiased Molchanov Group Fisher = (sum_{i in out(u)} w_i * g_i)^2
+            dot_u = torch.zeros(u_g, device=dev, dtype=torch.float32)
+            if core.P.grad is not None:
+                dot_u = dot_u + (
+                    core.P.data[g_idx, :u_g, :].float() * core.P.grad[g_idx, :u_g, :].float()
+                ).sum(dim=1)
+            if core.W_out.grad is not None:
+                dot_u = dot_u + (
+                    core.W_out.data[g_idx, :u_g, :r_g].float()
+                    * core.W_out.grad[g_idx, :u_g, :r_g].float()
+                ).sum(dim=1)
+            fisher_u = dot_u.pow(2)
+
+            dot_r = torch.zeros(r_g, device=dev, dtype=torch.float32)
+            if core.W_in.grad is not None:
+                dot_r = dot_r + (
+                    core.W_in.data[g_idx, :r_g, :u_g].float()
+                    * core.W_in.grad[g_idx, :r_g, :u_g].float()
+                ).sum(dim=1)
+            fisher_r = dot_r.pow(2)
+
+            st = self.group_stats[g_idx]
+            g_mean = float(unit_grad.mean().item())
+            g_max = float(unit_grad.max().item())
+            thresh = max(0.05 * g_mean, 1e-9)
+            sat = float((unit_grad > thresh).float().mean().item())
+            u_norm = (core.R.data[g_idx, :, :u_g].float().norm(dim=0) + 1e-12) * (
+                core.P.data[g_idx, :u_g, :].float().norm(dim=1) + 1e-12
+            )
+            u_med = float(u_norm.median().item())
+            util = float((u_norm > max(0.05 * u_med, 1e-8)).float().mean().item())
+
+            if st.observations == 0:
+                st.ema_grad_mean = g_mean
+                st.ema_grad_max = g_max
+                st.ema_saturation = sat
+                st.ema_unit_util = util
+                st.ema_unit_fisher = fisher_u.clone()
+                st.ema_rank_fisher = fisher_r.clone()
+            else:
+                st.ema_grad_mean = beta * st.ema_grad_mean + (1.0 - beta) * g_mean
+                st.ema_grad_max = beta * st.ema_grad_max + (1.0 - beta) * g_max
+                st.ema_saturation = beta * st.ema_saturation + (1.0 - beta) * sat
+                st.ema_unit_util = beta * st.ema_unit_util + (1.0 - beta) * util
+                if st.ema_unit_fisher is None or st.ema_unit_fisher.shape[0] != u_g:
+                    st.ema_unit_fisher = fisher_u.clone()
+                else:
+                    st.ema_unit_fisher.mul_(beta).add_(fisher_u, alpha=1.0 - beta)
+                if st.ema_rank_fisher is None or st.ema_rank_fisher.shape[0] != r_g:
+                    st.ema_rank_fisher = fisher_r.clone()
+                else:
+                    st.ema_rank_fisher.mul_(beta).add_(fisher_r, alpha=1.0 - beta)
+            st.observations += 1
+
+            dir_t: torch.Tensor | None = None
+            if core.W_w.grad is not None:
+                dir_t = (
+                    core.W_w.grad[g_idx, : model.cfg.d_model, : model.cfg.d_model].detach().float()
+                )
+            elif p_grad is not None:
+                dir_t = p_grad.T.detach().float()
+            if dir_t is not None:
+                if st.ema_dir_even is None or st.ema_dir_even.shape != dir_t.shape:
+                    st.ema_dir_even = dir_t.clone()
+                    st.ema_dir_odd = None
+                    st.dir_obs = 1
+                else:
+                    if st.dir_obs % 2 == 0:
+                        st.ema_dir_even.mul_(beta).add_(dir_t, alpha=1.0 - beta)
+                    elif st.ema_dir_odd is None:
+                        st.ema_dir_odd = dir_t.clone()
+                    else:
+                        st.ema_dir_odd.mul_(beta).add_(dir_t, alpha=1.0 - beta)
+                    st.dir_obs += 1
+
+        if model.expr_plane.expr_lm_head.weight.grad is not None:
+            bg = model.expr_plane.expr_lm_head.weight.grad.detach().float()
+            if self.bus_dir_even is None or self.bus_dir_even.shape != bg.shape:
+                self.bus_dir_even = bg.clone()
+                self.bus_dir_odd = None
+                self.bus_dir_obs = 1
+            else:
+                if self.bus_dir_obs % 2 == 0:
+                    self.bus_dir_even.mul_(beta).add_(bg, alpha=1.0 - beta)
+                elif self.bus_dir_odd is None:
+                    self.bus_dir_odd = bg.clone()
+                else:
+                    self.bus_dir_odd.mul_(beta).add_(bg, alpha=1.0 - beta)
+                self.bus_dir_obs += 1
+
+    @torch.no_grad()
+    def get_unit_fisher_scores(self, model: Any, g_idx: int) -> tuple[torch.Tensor, str]:
+        core = model.event_core
+        u_g = int(core.u_counts[g_idx])
+        if 0 <= g_idx < len(self.group_stats):
+            st = self.group_stats[g_idx]
+            if (
+                st.ema_unit_fisher is not None
+                and st.ema_unit_fisher.shape[0] == u_g
+                and float(st.ema_unit_fisher.max().item()) > 1e-18
+            ):
+                return st.ema_unit_fisher.detach().clone(), "group_fisher_ema"
+        w_in = core.R.data[g_idx, :, :u_g].float().norm(dim=0) + core.W_in.data[
+            g_idx, : core.r_counts[g_idx], :u_g
+        ].float().norm(dim=0)
+        w_out = core.P.data[g_idx, :u_g, :].float().norm(dim=1) + core.W_out.data[
+            g_idx, :u_g, : core.r_counts[g_idx]
+        ].float().norm(dim=1)
+        return (w_in * w_out).pow(2), "weight_norm_sq_fallback"
+
+    @torch.no_grad()
+    def get_rank_fisher_scores(self, model: Any, g_idx: int) -> tuple[torch.Tensor, str]:
+        core = model.event_core
+        u_g = int(core.u_counts[g_idx])
+        r_g = int(core.r_counts[g_idx])
+        if 0 <= g_idx < len(self.group_stats):
+            st = self.group_stats[g_idx]
+            if (
+                st.ema_rank_fisher is not None
+                and st.ema_rank_fisher.shape[0] == r_g
+                and float(st.ema_rank_fisher.max().item()) > 1e-18
+            ):
+                return st.ema_rank_fisher.detach().clone(), "group_fisher_ema"
+        w_in = core.W_in.data[g_idx, :r_g, :u_g].float().norm(dim=1)
+        w_out = core.W_out.data[g_idx, :u_g, :r_g].float().norm(dim=0)
+        return (w_in * w_out).pow(2), "weight_norm_sq_fallback"
+
+    @torch.no_grad()
+    def observe_static_probe(
+        self,
+        group_half_a: dict[int, torch.Tensor],
+        group_half_b: dict[int, torch.Tensor],
+        bus_half_a: torch.Tensor | None = None,
+        bus_half_b: torch.Tensor | None = None,
+    ) -> dict[str, Any]:
+        beta_s = float(self.cfg.static_coh_ema_beta)
+        cohs: dict[int, float] = {}
+        for g_idx in sorted(set(group_half_a) & set(group_half_b)):
+            if 0 <= g_idx < len(self.group_stats):
+                ga, gb = group_half_a[g_idx], group_half_b[g_idx]
+                raw = _cosine_even_odd(ga, gb, 2)
+                st = self.group_stats[g_idx]
+                st.static_coh = (
+                    raw
+                    if st.static_obs == 0 or st.static_coh is None
+                    else (beta_s * st.static_coh + (1.0 - beta_s) * raw)
+                )
+                st.static_obs += 1
+                st.static_credit_mat = (0.5 * (ga.detach().float() + gb.detach().float())).clone()
+                cohs[g_idx] = float(st.static_coh)
+        if (
+            bus_half_a is not None
+            and bus_half_b is not None
+            and bus_half_a.shape == bus_half_b.shape
+        ):
+            rb = _cosine_even_odd(bus_half_a, bus_half_b, 2)
+            self.bus_static_coh = (
+                rb
+                if self.bus_static_obs == 0 or self.bus_static_coh is None
+                else (beta_s * self.bus_static_coh + (1.0 - beta_s) * rb)
+            )
+            self.bus_static_obs += 1
+        return {"group_coherences": cohs, "bus_coherence": float(self.bus_static_coh or 0.0)}
+
+    def record_calibration_feedback(self, axis: str, retained_ratio: float) -> float:
+        prev = self.axis_stride_scales.get(axis, 1.0)
+        r = max(0.0, min(1.0, float(retained_ratio)))
+        if r >= 0.85:
+            scale = min(1.0, prev * 1.15)
+        elif r > 0.0:
+            scale = max(0.25, prev * max(0.5, r))
+        else:
+            scale = max(0.25, prev * 0.5)
+            cnt = self.axis_ineffective.get(axis, 0) + 1
+            self.axis_ineffective[axis] = cnt
+            if (
+                self.cfg.max_consecutive_ineffective_growths > 0
+                and cnt >= self.cfg.max_consecutive_ineffective_growths
+            ):
+                self.axis_locked[axis] = f"zero_retention_excised({cnt})"
+        self.axis_stride_scales[axis] = float(scale)
+        return float(scale)
+
+    def _compute_metrics(
+        self,
+    ) -> tuple[dict[int, float], dict[int, float], dict[int, float], float]:
+        pressures: dict[int, float] = {}
+        utils: dict[int, float] = {}
+        cohs: dict[int, float] = {}
+        means = [st.ema_grad_mean for st in self.group_stats if st.observations > 0]
+        g_mean = (sum(means) / float(len(means))) if means else 0.0
+        for g_idx, st in enumerate(self.group_stats):
+            utils[g_idx] = st.ema_unit_util
+            if st.observations < 3 and st.static_obs < 1:
+                pressures[g_idx] = 0.0
+                cohs[g_idx] = 0.0
+                continue
+            coh = (
+                float(st.static_coh)
+                if (st.static_obs > 0 and st.static_coh is not None)
+                else _cosine_even_odd(st.ema_dir_even, st.ema_dir_odd, st.dir_obs)
+            )
+            cohs[g_idx] = coh
+            if (
+                st.units_locked
+                or st.ema_unit_util < self.cfg.min_unit_util
+                or coh < self.cfg.min_grad_coherence
+            ):
+                pressures[g_idx] = 0.0
+                continue
+            rel = st.ema_grad_mean / max(g_mean, 1e-12) if g_mean > 1e-12 else 1.0
+            pressures[g_idx] = float(
+                st.ema_saturation * (0.5 + 0.5 * max(0.0, coh)) * min(1.5, max(0.5, rel))
+            )
+        bus_coh = (
+            float(self.bus_static_coh)
+            if (self.bus_static_obs > 0 and self.bus_static_coh is not None)
+            else _cosine_even_odd(self.bus_dir_even, self.bus_dir_odd, self.bus_dir_obs)
+        )
+        return pressures, utils, cohs, bus_coh
+
+    def evaluate_and_plan(
+        self,
+        model: Any,
+        *,
+        val_loss: float,
+        cur_lr: float,
+        peak_lr: float,
+        fallback_train_ce: float | None = None,
+    ) -> V7GrowthDecision:
+        cfg = self.cfg
+        interval_tr = (
+            self._interval_train_sum / float(self._interval_train_count)
+            if self._interval_train_count > 0
+            else (float(fallback_train_ce) if fallback_train_ce is not None else float(val_loss))
+        )
+        self._interval_train_sum = 0.0
+        self._interval_train_count = 0
+
+        pressures, utils, cohs, bus_coh = self._compute_metrics()
+        if self.cooldown_rem > 0:
+            self.cooldown_rem -= 1
+            return V7GrowthDecision(
+                should_grow=False,
+                reason=f"cooldown({self.cooldown_rem}_rem)",
+                group_pressures=pressures,
+                group_utils=utils,
+                group_coherences=cohs,
+                bus_coherence=bus_coh,
+            )
+
+        self.val_window.append(float(val_loss))
+        self.train_window.append(float(interval_tr))
+        if len(self.val_window) > cfg.window_size:
+            self.val_window = self.val_window[-cfg.window_size :]
+            self.train_window = self.train_window[-cfg.window_size :]
+
+        if len(self.val_window) < cfg.window_size:
+            return V7GrowthDecision(
+                should_grow=False,
+                reason=f"warmup_window({len(self.val_window)}/{cfg.window_size})",
+                group_pressures=pressures,
+                group_utils=utils,
+                group_coherences=cohs,
+                bus_coherence=bus_coh,
+            )
+
+        if cur_lr < cfg.min_lr_frac * max(peak_lr, 1e-12):
+            return V7GrowthDecision(
+                should_grow=False,
+                reason="lr_below_floor",
+                group_pressures=pressures,
+                group_utils=utils,
+                group_coherences=cohs,
+                bus_coherence=bus_coh,
+            )
+
+        vw = compute_newey_west_slope_test(self.val_window, max_lag=cfg.nw_max_lag)
+        tw = compute_newey_west_slope_test(self.train_window, max_lag=cfg.nw_max_lag)
+        crit_t = bonferroni_critical_t(cfg.descend_t_thresh, cfg.n_test_axes)
+        val_lcb = vw["slope"] - crit_t * vw["se_nw"]
+        train_lcb = tw["slope"] - crit_t * tw["se_nw"]
+        half = cfg.window_size // 2
+        prev_h = sum(self.val_window[:half]) / float(half)
+        rec_h = sum(self.val_window[half:]) / float(cfg.window_size - half)
+
+        base_kw: dict[str, Any] = {
+            "group_pressures": pressures,
+            "group_utils": utils,
+            "group_coherences": cohs,
+            "bus_coherence": bus_coh,
+            "val_slope": vw["slope"],
+            "val_t_ols": vw["t_ols"],
+            "val_t_nw": vw["t_nw"],
+            "val_n_eff": vw["n_eff"],
+            "crit_t_bonf": crit_t,
+            "val_lcb": val_lcb,
+            "val_residual_std": vw["resid_std"],
+            "train_slope": tw["slope"],
+            "train_t_nw": tw["t_nw"],
+        }
+
+        if vw["resid_std"] > cfg.max_val_residual_std:
+            return V7GrowthDecision(should_grow=False, reason="val_noise_too_high", **base_kw)
+        if vw["slope"] < -cfg.min_val_slope or (prev_h - rec_h) > cfg.min_val_slope * half:
+            return V7GrowthDecision(should_grow=False, reason="val_still_descending", **base_kw)
+        if val_lcb < -cfg.plateau_lcb_margin:
+            return V7GrowthDecision(
+                should_grow=False, reason="val_plateau_unconfirmed_nw", **base_kw
+            )
+        if tw["slope"] < -cfg.min_train_slope or train_lcb < -cfg.plateau_lcb_margin:
+            return V7GrowthDecision(should_grow=False, reason="train_still_descending", **base_kw)
+
+        rem_params = cfg.max_params - model.count_parameters()
+        if rem_params <= 0:
+            return V7GrowthDecision(should_grow=False, reason="param_budget_reached", **base_kw)
+
+        core = model.event_core
+        ranked = sorted(range(core.n_groups), key=lambda g: pressures.get(g, 0.0), reverse=True)
+        unit_deltas: dict[int, int] = {}
+        for gi in ranked:
+            pg = pressures.get(gi, 0.0)
+            if pg <= cfg.pressure_threshold or core.u_counts[gi] >= cfg.max_units_cap:
+                continue
+            excess = (pg - cfg.pressure_threshold) / max(cfg.pressure_threshold, 1e-6)
+            raw_d = (
+                float(core.u_counts[gi])
+                * cfg.demand_gain
+                * excess
+                * self.group_stats[gi].effective_demand_scale
+            )
+            max_add = min(cfg.max_units_per_group_delta, cfg.max_units_cap - core.u_counts[gi])
+            unit_deltas[gi] = _quantize_units(
+                raw_d,
+                align=cfg.unit_align,
+                lo=min(cfg.min_units_per_group, max_add),
+                hi=max_add,
+            )
+        if unit_deltas:
+            return V7GrowthDecision(
+                should_grow=True,
+                reason="pressure_plateau_confirmed",
+                axis="units",
+                deltas=unit_deltas,
+                **base_kw,
+            )
+
+        # Rank -> Serial/Expr Depth -> Bus Dim -> Window / EvidenceHead
+        rank_deltas: dict[int, int] = {}
+        for gi in ranked:
+            st = self.group_stats[gi]
+            u_blocked = st.units_locked or core.u_counts[gi] >= cfg.max_units_cap
+            r_cap = min(cfg.max_rec_rank, int(core.u_counts[gi] * cfg.max_rec_rank_ratio))
+            if (
+                u_blocked
+                and not st.rank_locked
+                and core.r_counts[gi] < r_cap
+                and cohs.get(gi, 0.0) >= cfg.min_grad_coherence
+            ):
+                kr = min(cfg.rec_rank_step, r_cap - core.r_counts[gi])
+                if kr > 0:
+                    rank_deltas[gi] = kr
+        if rank_deltas:
+            return V7GrowthDecision(
+                should_grow=True,
+                reason="pressure_plateau_confirmed",
+                axis="rec_rank",
+                deltas=rank_deltas,
+                **base_kw,
+            )
+
+        eff_bus_coh = (
+            bus_coh
+            if (self.bus_static_obs > 0 or self.bus_dir_obs >= 2)
+            else max(cohs.values(), default=0.0)
+        )
+        if eff_bus_coh < cfg.min_grad_coherence:
+            return V7GrowthDecision(should_grow=False, reason="incoherent_grad_noise", **base_kw)
+
+        if (
+            "serial_stage" not in self.axis_locked
+            and len(model.serial_stages) < cfg.max_serial_stages
+        ):
+            return V7GrowthDecision(
+                should_grow=True,
+                reason="pressure_plateau_confirmed",
+                axis="serial_stage",
+                scalar_delta=1,
+                **base_kw,
+            )
+        if (
+            "expr_layer" not in self.axis_locked
+            and len(model.expr_plane.expr_layers) < cfg.max_expr_layers
+        ):
+            return V7GrowthDecision(
+                should_grow=True,
+                reason="pressure_plateau_confirmed",
+                axis="expr_layer",
+                scalar_delta=1,
+                **base_kw,
+            )
+        hd = int(model.cfg.head_dim)
+        b_step = max(
+            hd,
+            (int(round(cfg.bus_dim_step * self.axis_stride_scales.get("bus_dim", 1.0))) // hd) * hd,
+        )
+        if "bus_dim" not in self.axis_locked and model.cfg.d_model + b_step <= cfg.max_d_model:
+            return V7GrowthDecision(
+                should_grow=True,
+                reason="pressure_plateau_confirmed",
+                axis="bus_dim",
+                scalar_delta=b_step,
+                **base_kw,
+            )
+        if (
+            "window" not in self.axis_locked
+            and model.cfg.work_buffer_cap + cfg.window_step <= cfg.max_wb_cap
+        ):
+            return V7GrowthDecision(
+                should_grow=True,
+                reason="pressure_plateau_confirmed",
+                axis="window",
+                scalar_delta=cfg.window_step,
+                **base_kw,
+            )
+        if (
+            "evidence_head" not in self.axis_locked
+            and len(model.cognitive.K_heads) < cfg.max_evidence_heads
+        ):
+            return V7GrowthDecision(
+                should_grow=True,
+                reason="pressure_plateau_confirmed",
+                axis="evidence_head",
+                scalar_delta=1,
+                **base_kw,
+            )
+        return V7GrowthDecision(should_grow=False, reason="no_bottleneck_group", **base_kw)
+
+    def apply_growth_plan(
+        self, model: Any, decision: V7GrowthDecision, *, seed: int = 41
+    ) -> dict[str, Any]:
+        before_params = model.count_parameters()
+        events: list[dict[str, Any]] = []
+        if decision.axis == "units":
+            for gi, k_new in sorted(decision.deltas.items()):
+                if k_new > 0:
+                    events.append(model.grow_units_neutral_(gi, k_new, seed=seed + gi))
+        elif decision.axis == "rec_rank":
+            for gi, kr in sorted(decision.deltas.items()):
+                if kr > 0:
+                    events.append(model.grow_rec_rank_neutral_(gi, kr, seed=seed + gi))
+        elif decision.axis == "bus_dim":
+            events.append(model.grow_bus_dim_neutral_(decision.scalar_delta, seed=seed))
+        elif decision.axis == "cog_dim":
+            events.append(model.grow_cog_dim_neutral_(decision.scalar_delta, seed=seed))
+        elif decision.axis == "serial_stage":
+            events.append(model.grow_serial_stage_neutral_(seed=seed))
+        elif decision.axis == "expr_layer":
+            events.append(model.grow_expr_layer_neutral_(seed=seed))
+        elif decision.axis == "window":
+            events.append(model.expand_window_neutral_(decision.scalar_delta))
+        elif decision.axis == "evidence_head":
+            events.append(model.grow_evidence_head_neutral_())
+        return {
+            "axis": decision.axis,
+            "before_params": before_params,
+            "after_params": model.count_parameters(),
+            "events": events,
+            "topology": model.topology_summary(),
+        }
