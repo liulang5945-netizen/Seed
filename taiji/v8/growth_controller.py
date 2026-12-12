@@ -1320,7 +1320,11 @@ class V7GrowthController:
 
         The trainer invokes this right after its optimizer rebuild: padded
         tensors are new Parameter objects, so the rebuild must first map the old
-        moments onto them.
+        moments onto them.  Params that never received gradients (e.g. `M_z`,
+        `gamma_z_raw`, `gamma_a_raw` are inert in the stage-1 byte-LM forward)
+        have NO parent moments to inherit on either slot - Adam later creates
+        their state lazily for BOTH twins symmetrically, so the return count is
+        (params with parent moments) x pairs, not 11 x pairs.
         """
         touched = 0
         for name, p in core.named_parameters():

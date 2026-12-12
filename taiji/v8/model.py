@@ -1751,6 +1751,7 @@ class TaijiEventGraphV8(nn.Module):
         kept_out = {int(i) for i in protected}
         selected = [i for i in selected if i not in kept_out]
         ids = self.event_core.unit_ids[group_idx]
+        pre_ids = list(ids)
         selected_ids = {ids[i] for i in selected}
         merge_pairs: list[dict[str, Any]] = []
         rerouted: set[str] = set()
@@ -1784,7 +1785,14 @@ class TaijiEventGraphV8(nn.Module):
             "op": "prune_units_equal_standing",
             "group_idx": int(group_idx),
             "removed_unit_ids": list(res["removed"]),
-            "keep_indices": list(res["keep_indices"]),
+            # true survivor mapping over ALL compactions (the retire's own list
+            # goes stale when a merge runs a second one) - the trainer maps
+            # optimizer moments through this list positionally
+            "keep_indices": [
+                i
+                for i, uid in enumerate(pre_ids)
+                if uid in set(self.event_core.unit_ids[group_idx])
+            ],
             "before_u_g": before_u,
             "after_u_g": self.event_core.u_counts[group_idx],
             "before_params": before_params,
