@@ -547,6 +547,40 @@ def _slice_event_core_moment_v7(
     return None
 
 
+def _zero_event_core_new_slices_v7(
+    name: str,
+    tensor: torch.Tensor,
+    *,
+    reset_unit_ranges: dict[int, tuple[int, int]] | None = None,
+    reset_rank_ranges: dict[int, tuple[int, int]] | None = None,
+) -> None:
+    """Zero stale AdamW moments in newly activated unit/rank slots even when u_max/r_max is unchanged."""
+    if not name.startswith("event_core."):
+        return
+    suffix = name.split(".", 1)[1]
+    if reset_unit_ranges:
+        for gi, (u0, u1) in reset_unit_ranges.items():
+            if gi < 0 or gi >= tensor.shape[0] or u1 <= u0:
+                continue
+            if suffix in ("P", "W_out") and tensor.ndim == 3:
+                tensor[gi, u0:u1, :].zero_()
+            elif suffix in ("R", "C_proj", "M_z", "W_in") and tensor.ndim == 3:
+                tensor[gi, :, u0:u1].zero_()
+            elif (
+                suffix in ("c_bias", "b_raw", "eta_raw", "gamma_z_raw", "gamma_a_raw")
+                and tensor.ndim == 2
+            ):
+                tensor[gi, u0:u1].zero_()
+    if reset_rank_ranges:
+        for gi, (r0, r1) in reset_rank_ranges.items():
+            if gi < 0 or gi >= tensor.shape[0] or r1 <= r0:
+                continue
+            if suffix == "W_in" and tensor.ndim == 3:
+                tensor[gi, r0:r1, :].zero_()
+            elif suffix == "W_out" and tensor.ndim == 3:
+                tensor[gi, :, r0:r1].zero_()
+
+
 def _rebuild_adamw_preserving_state_v7(
     old_optimizer: torch.optim.Optimizer,
     old_named_params: list[tuple[str, torch.nn.Parameter]],
@@ -558,15 +592,39 @@ def _rebuild_adamw_preserving_state_v7(
     keep_ranks_by_group: dict[int, list[int]] | None = None,
     keep_bus_indices: list[int] | None = None,
     keep_head_indices: list[int] | None = None,
+    reset_unit_ranges: dict[int, tuple[int, int]] | None = None,
+    reset_rank_ranges: dict[int, tuple[int, int]] | None = None,
 ) -> torch.optim.AdamW:
     """Rebuild AdamW preserving moments across 6-axis growth, pruning & homeostasis excision."""
+    old_param_names = {name for name, _ in old_named_params}
     old_state_by_name: dict[str, dict[str, Any]] = {}
     for name, old_p in old_named_params:
         st = old_optimizer.state.get(old_p)
         if st:
             old_state_by_name[name] = st
 
-    new_optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
+    existing_params: list[torch.nn.Parameter] = []
+    fresh_params: list[torch.nn.Parameter] = []
+    for name, p in model.named_parameters():
+        if name in old_param_names:
+            existing_params.append(p)
+        else:
+            fresh_params.append(p)
+
+    param_groups: list[dict[str, Any]] = [
+        {"params": existing_params, "lr": lr, "weight_decay": weight_decay}
+    ]
+    if fresh_params:
+        param_groups.append(
+            {
+                "params": fresh_params,
+                "lr": lr,
+                "weight_decay": weight_decay,
+                "_v7_new_group": True,
+                "_v7_warmup": False,
+            }
+        )
+    new_optimizer = torch.optim.AdamW(param_groups, lr=lr, weight_decay=weight_decay)
     bus_dim_target = len(keep_bus_indices) if keep_bus_indices is not None else None
     n_heads_target = len(keep_head_indices) if keep_head_indices is not None else None
 
@@ -582,7 +640,19 @@ def _rebuild_adamw_preserving_state_v7(
                 new_st[k] = v
                 continue
             if v.ndim == 0 or v.shape == new_p.shape:
-                new_st[k] = v.clone()
+                cloned = v.clone()
+                if (
+                    v.ndim > 0
+                    and k in ("exp_avg", "exp_avg_sq", "max_exp_avg_sq")
+                    and (reset_unit_ranges or reset_rank_ranges)
+                ):
+                    _zero_event_core_new_slices_v7(
+                        name,
+                        cloned,
+                        reset_unit_ranges=reset_unit_ranges,
+                        reset_rank_ranges=reset_rank_ranges,
+                    )
+                new_st[k] = cloned
                 continue
 
             # 1. Event-core 3D unit / rank compaction
@@ -645,6 +715,15 @@ def _rebuild_adamw_preserving_state_v7(
                 buf = torch.zeros_like(new_p, dtype=v.dtype)
                 slices = tuple(slice(0, o) for o in v.shape)
                 buf[slices] = v
+                if k in ("exp_avg", "exp_avg_sq", "max_exp_avg_sq") and (
+                    reset_unit_ranges or reset_rank_ranges
+                ):
+                    _zero_event_core_new_slices_v7(
+                        name,
+                        buf,
+                        reset_unit_ranges=reset_unit_ranges,
+                        reset_rank_ranges=reset_rank_ranges,
+                    )
                 new_st[k] = buf
                 continue
 
@@ -665,26 +744,78 @@ def _register_growth_warmup_v7(
     applied: dict[str, Any],
     *,
     warmup_steps: int,
+    optimizer: torch.optim.Optimizer | None = None,
+    cur_lr: float | None = None,
+    peak_lr: float | None = None,
+    catchup_steps: int | None = None,
+    catchup_target_frac: float = 0.5,
+    catchup_max_boost: float = 4.0,
 ) -> int:
-    """Register newly grown tensors/slices for post-step AdamW-invariant LR warmup."""
-    warmup_mgr.clear()
+    """Register newly grown tensors/slices for local warmup & late-birth catch-up LR."""
+    warmup_mgr.prune_invalid({id(p) for p in model.parameters()}, optimizer=optimizer)
+    boost_mult = (
+        V7ParamGroupWarmupManager.compute_catchup_boost(
+            cur_lr,
+            peak_lr,
+            target_frac=catchup_target_frac,
+            max_boost=catchup_max_boost,
+        )
+        if cur_lr is not None and peak_lr is not None
+        else 1.0
+    )
+    if boost_mult > 1.0 + 1e-6:
+        eff_steps = max(int(warmup_steps), int(catchup_steps or (int(warmup_steps) * 2)))
+        ramp_steps: int | None = max(1, min(50, int(warmup_steps) // 6))
+    else:
+        eff_steps = max(1, int(warmup_steps))
+        ramp_steps = None
+
     registered = 0
+    group_managed_ids: set[int] = set()
+    if optimizer is not None and cur_lr is not None:
+        for g_idx, pg in enumerate(optimizer.param_groups):
+            if pg.get("_v7_new_group", False):
+                attached = warmup_mgr.attach_param_group(
+                    optimizer,
+                    g_idx,
+                    base_lr=float(cur_lr),
+                    warmup_steps=eff_steps,
+                    boost_mult=boost_mult,
+                    ramp_steps=ramp_steps,
+                )
+                if attached >= 0:
+                    for p in pg.get("params", []):
+                        group_managed_ids.add(id(p))
+                    registered += 1
+
     for name, param in model.named_parameters():
-        if not param.requires_grad:
+        if not param.requires_grad or id(param) in group_managed_ids:
             continue
         old_shape = old_shapes.get(name)
         if old_shape is None:
-            warmup_mgr.register_slice_mask(param, torch.ones_like(param), warmup_steps=warmup_steps)
+            warmup_mgr.register_slice_mask(
+                param,
+                torch.ones_like(param),
+                warmup_steps=eff_steps,
+                boost_mult=boost_mult,
+                ramp_steps=ramp_steps,
+            )
             registered += 1
         elif old_shape != tuple(param.shape):
             mask = torch.ones_like(param)
             slices = tuple(slice(0, min(o, n)) for o, n in zip(old_shape, param.shape, strict=True))
             mask[slices] = 0.0
             if float(mask.abs().max().item()) > 0.0:
-                warmup_mgr.register_slice_mask(param, mask, warmup_steps=warmup_steps)
+                warmup_mgr.register_slice_mask(
+                    param,
+                    mask,
+                    warmup_steps=eff_steps,
+                    boost_mult=boost_mult,
+                    ramp_steps=ramp_steps,
+                )
                 registered += 1
 
-    # Also warm newly activated zero-padded slices for units/rec_rank growth
+    # Also warm/catch-up newly activated zero-padded slices for units/rec_rank growth
     if decision.axis == "units":
         u_ranges = {
             int(ev["group_idx"]): (
@@ -702,17 +833,30 @@ def _register_growth_warmup_v7(
                 ("W_in", model.event_core.W_in),
                 ("W_out", model.event_core.W_out),
                 ("M_z", model.event_core.M_z),
+                ("c_bias", model.event_core.c_bias),
+                ("b_raw", model.event_core.b_raw),
+                ("eta_raw", model.event_core.eta_raw),
+                ("gamma_z_raw", model.event_core.gamma_z_raw),
+                ("gamma_a_raw", model.event_core.gamma_a_raw),
             ):
                 if old_shapes.get(f"event_core.{p_name}") != tuple(p.shape):
                     continue
                 m = torch.zeros_like(p)
                 for gi, (u0, u1) in u_ranges.items():
-                    if p_name in ("P", "W_out"):
+                    if p.ndim == 2:
+                        m[gi, u0:u1] = 1.0
+                    elif p_name in ("P", "W_out"):
                         m[gi, u0:u1, :] = 1.0
                     else:
                         m[gi, :, u0:u1] = 1.0
                 if float(m.abs().max().item()) > 0.0:
-                    warmup_mgr.register_slice_mask(p, m, warmup_steps=warmup_steps)
+                    warmup_mgr.register_slice_mask(
+                        p,
+                        m,
+                        warmup_steps=eff_steps,
+                        boost_mult=boost_mult,
+                        ramp_steps=ramp_steps,
+                    )
                     registered += 1
     elif decision.axis == "rec_rank":
         r_ranges = {
@@ -734,7 +878,13 @@ def _register_growth_warmup_v7(
                     else:
                         m[gi, :, r0:r1] = 1.0
                 if float(m.abs().max().item()) > 0.0:
-                    warmup_mgr.register_slice_mask(p, m, warmup_steps=warmup_steps)
+                    warmup_mgr.register_slice_mask(
+                        p,
+                        m,
+                        warmup_steps=eff_steps,
+                        boost_mult=boost_mult,
+                        ramp_steps=ramp_steps,
+                    )
                     registered += 1
     return registered
 
@@ -1393,7 +1543,9 @@ def main() -> None:
                 sched_step, sched_total, eff_warmup, eff_peak_lr, eff_min_lr
             )
             for pg in optimizer.param_groups:
-                pg["lr"] = cur_lr
+                if not pg.get("_v7_warmup", False):
+                    pg["lr"] = cur_lr
+            warmup_mgr.apply_group_lrs(cur_lr)
 
             alpha = annealed_distill_alpha(
                 sched_step - 1,
@@ -1730,12 +1882,36 @@ def main() -> None:
                             applied = growth_ctrl.apply_growth_plan(
                                 model, decision, seed=args.seed + step
                             )
+                            reset_u_ranges: dict[int, tuple[int, int]] | None = None
+                            reset_r_ranges: dict[int, tuple[int, int]] | None = None
+                            if decision.axis == "units":
+                                reset_u_ranges = {
+                                    int(ev["group_idx"]): (
+                                        model.event_core.u_counts[int(ev["group_idx"])]
+                                        - int(ev["k_new"]),
+                                        model.event_core.u_counts[int(ev["group_idx"])],
+                                    )
+                                    for ev in applied.get("events", [])
+                                    if int(ev.get("k_new", 0)) > 0
+                                } or None
+                            elif decision.axis == "rec_rank":
+                                reset_r_ranges = {
+                                    int(ev["group_idx"]): (
+                                        int(ev["before_rec_rank"]),
+                                        int(ev["after_rec_rank"]),
+                                    )
+                                    for ev in applied.get("events", [])
+                                    if int(ev.get("after_rec_rank", 0))
+                                    > int(ev.get("before_rec_rank", 0))
+                                } or None
                             optimizer = _rebuild_adamw_preserving_state_v7(
                                 optimizer,
                                 old_named_params,
                                 model,
                                 lr=cur_lr,
                                 weight_decay=args.weight_decay,
+                                reset_unit_ranges=reset_u_ranges,
+                                reset_rank_ranges=reset_r_ranges,
                             )
                             _register_growth_warmup_v7(
                                 warmup_mgr,
@@ -1744,6 +1920,9 @@ def main() -> None:
                                 decision,
                                 applied,
                                 warmup_steps=int(args.growth_warmup_steps),
+                                optimizer=optimizer,
+                                cur_lr=cur_lr,
+                                peak_lr=eff_peak_lr,
                             )
                             _record_growth_applied_v7(
                                 growth_ctrl,

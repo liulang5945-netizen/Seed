@@ -133,12 +133,83 @@ def compute_newey_west_slope_test(values: Sequence[float], *, max_lag: int = 2) 
 
 
 class V7ParamGroupWarmupManager:
-    """Applies local LR ramp-up via param groups & post-step coordinate update interpolation."""
+    """Applies local LR ramp-up & late-birth catch-up boost via param groups and slice scaling."""
 
     def __init__(self, default_warmup_steps: int = 300) -> None:
         self.default_warmup_steps = max(1, int(default_warmup_steps))
-        self._group_schedules: list[tuple[torch.optim.Optimizer, int, int, int]] = []
+        self._group_schedules: list[dict[str, Any]] = []
         self._slice_schedules: list[dict[str, Any]] = []
+
+    @staticmethod
+    def compute_catchup_boost(
+        cur_lr: float,
+        peak_lr: float,
+        *,
+        target_frac: float = 0.5,
+        max_boost: float = 4.0,
+    ) -> float:
+        """Compute catch-up LR multiplier so late-born units/layers aren't starved by cosine decay."""
+        if peak_lr <= 0.0 or cur_lr <= 0.0 or max_boost <= 1.0:
+            return 1.0
+        target_lr = float(peak_lr) * max(0.0, float(target_frac))
+        if cur_lr >= target_lr:
+            return 1.0
+        return float(min(float(max_boost), max(1.0, target_lr / float(cur_lr))))
+
+    @staticmethod
+    def _schedule_mult(
+        step_idx: int,
+        total_steps: int,
+        ramp_steps: int,
+        boost_mult: float,
+    ) -> float:
+        """1-based step multiplier: classic 0->1 ramp when boost<=1, else ramp->boost->cosine 1."""
+        t = max(1, int(step_idx))
+        total = max(1, int(total_steps))
+        if boost_mult <= 1.0 + 1e-6:
+            return min(1.0, float(t) / float(total))
+        ramp = max(1, min(int(ramp_steps), total))
+        if t <= ramp:
+            frac = float(t) / float(ramp)
+            return float(boost_mult) * (0.1 + 0.9 * frac)
+        if t >= total:
+            return 1.0
+        decay_steps = max(1, total - ramp)
+        progress = min(1.0, float(t - ramp) / float(decay_steps))
+        return 1.0 + 0.5 * (float(boost_mult) - 1.0) * (1.0 + math.cos(math.pi * progress))
+
+    def attach_param_group(
+        self,
+        optimizer: torch.optim.Optimizer,
+        grp_idx: int,
+        *,
+        base_lr: float,
+        warmup_steps: int | None = None,
+        boost_mult: float = 1.0,
+        ramp_steps: int | None = None,
+    ) -> int:
+        """Attach an existing optimizer param group to local warmup / catch-up LR scheduling."""
+        if grp_idx < 0 or grp_idx >= len(optimizer.param_groups):
+            return -1
+        w_steps = max(1, int(warmup_steps or self.default_warmup_steps))
+        b_mult = max(1.0, float(boost_mult))
+        r_steps = (
+            max(1, int(ramp_steps)) if ramp_steps is not None else max(1, min(50, w_steps // 6))
+        )
+        pg = optimizer.param_groups[grp_idx]
+        pg["_v7_warmup"] = True
+        pg["lr"] = float(base_lr) * self._schedule_mult(1, w_steps, r_steps, b_mult)
+        self._group_schedules.append(
+            {
+                "opt": optimizer,
+                "grp_idx": int(grp_idx),
+                "step": 0,
+                "warmup_steps": w_steps,
+                "ramp_steps": r_steps,
+                "boost_mult": b_mult,
+            }
+        )
+        return int(grp_idx)
 
     def register_new_param_group(
         self,
@@ -148,6 +219,8 @@ class V7ParamGroupWarmupManager:
         base_lr: float,
         weight_decay: float,
         warmup_steps: int | None = None,
+        boost_mult: float = 1.0,
+        ramp_steps: int | None = None,
     ) -> int:
         plist = [p for p in params if p.requires_grad]
         if not plist:
@@ -156,18 +229,23 @@ class V7ParamGroupWarmupManager:
         fresh = [p for p in plist if id(p) not in existing]
         if not fresh:
             return -1
-        w_steps = max(1, int(warmup_steps or self.default_warmup_steps))
         optimizer.add_param_group(
             {
                 "params": fresh,
-                "lr": float(base_lr) * (1.0 / float(w_steps)),
+                "lr": float(base_lr),
                 "weight_decay": float(weight_decay),
                 "_v7_warmup": True,
             }
         )
         grp_idx = len(optimizer.param_groups) - 1
-        self._group_schedules.append((optimizer, grp_idx, 0, w_steps))
-        return grp_idx
+        return self.attach_param_group(
+            optimizer,
+            grp_idx,
+            base_lr=base_lr,
+            warmup_steps=warmup_steps,
+            boost_mult=boost_mult,
+            ramp_steps=ramp_steps,
+        )
 
     def register_slice_mask(
         self,
@@ -175,11 +253,17 @@ class V7ParamGroupWarmupManager:
         new_slice_mask: torch.Tensor,
         *,
         warmup_steps: int | None = None,
+        boost_mult: float = 1.0,
+        ramp_steps: int | None = None,
     ) -> None:
-        """Warm up newly appended tensor coordinates via post-step interpolation (AdamW-invariant)."""
+        """Warm up / catch up newly appended tensor coordinates via post-step delta scaling."""
         if not param.requires_grad or float(new_slice_mask.abs().max().item()) == 0.0:
             return
         w_steps = max(1, int(warmup_steps or self.default_warmup_steps))
+        b_mult = max(1.0, float(boost_mult))
+        r_steps = (
+            max(1, int(ramp_steps)) if ramp_steps is not None else max(1, min(50, w_steps // 6))
+        )
         mask = new_slice_mask.detach().to(device=param.device, dtype=param.dtype)
         self._slice_schedules.append(
             {
@@ -189,8 +273,43 @@ class V7ParamGroupWarmupManager:
                 "inv_mask": 1.0 - mask,
                 "step": 0,
                 "warmup_steps": w_steps,
+                "ramp_steps": r_steps,
+                "boost_mult": b_mult,
             }
         )
+
+    def prune_invalid(
+        self,
+        valid_params: set[int],
+        *,
+        optimizer: torch.optim.Optimizer | None = None,
+    ) -> None:
+        """Drop schedules targeting replaced/resized tensors while keeping active ones intact."""
+        alive_slices: list[dict[str, Any]] = []
+        for entry in self._slice_schedules:
+            p = cast(torch.nn.Parameter, entry["param"])
+            mask = cast(torch.Tensor, entry["mask"])
+            if id(p) in valid_params and p.shape == mask.shape:
+                alive_slices.append(entry)
+        self._slice_schedules = alive_slices
+        if optimizer is not None:
+            self._group_schedules = [g for g in self._group_schedules if g["opt"] is optimizer]
+
+    @torch.no_grad()
+    def apply_group_lrs(self, base_lr: float) -> None:
+        """Set scheduled LRs on managed newborn param groups right before `optimizer.step()`."""
+        for entry in self._group_schedules:
+            opt = cast(torch.optim.Optimizer, entry["opt"])
+            g_idx = int(entry["grp_idx"])
+            if g_idx < len(opt.param_groups):
+                nxt_step = int(entry["step"]) + 1
+                mult = self._schedule_mult(
+                    nxt_step,
+                    int(entry["warmup_steps"]),
+                    int(entry["ramp_steps"]),
+                    float(entry["boost_mult"]),
+                )
+                opt.param_groups[g_idx]["lr"] = float(base_lr) * mult
 
     @torch.no_grad()
     def snapshot_pre_step(self) -> None:
@@ -203,15 +322,27 @@ class V7ParamGroupWarmupManager:
 
     @torch.no_grad()
     def step(self, base_lr: float) -> int:
-        """Advance local warmup counters after `optimizer.step()`; returns remaining schedules."""
-        alive_groups: list[tuple[torch.optim.Optimizer, int, int, int]] = []
-        for opt, g_idx, done, w_steps in self._group_schedules:
-            nxt_done = done + 1
+        """Advance local warmup/catch-up counters after `optimizer.step()`; returns active count."""
+        alive_groups: list[dict[str, Any]] = []
+        for entry in self._group_schedules:
+            opt = cast(torch.optim.Optimizer, entry["opt"])
+            g_idx = int(entry["grp_idx"])
+            nxt_done = int(entry["step"]) + 1
+            w_steps = int(entry["warmup_steps"])
+            entry["step"] = nxt_done
             if g_idx < len(opt.param_groups):
-                frac = min(1.0, float(nxt_done) / float(w_steps))
-                opt.param_groups[g_idx]["lr"] = float(base_lr) * frac
                 if nxt_done < w_steps:
-                    alive_groups.append((opt, g_idx, nxt_done, w_steps))
+                    next_mult = self._schedule_mult(
+                        nxt_done + 1,
+                        w_steps,
+                        int(entry["ramp_steps"]),
+                        float(entry["boost_mult"]),
+                    )
+                    opt.param_groups[g_idx]["lr"] = float(base_lr) * next_mult
+                    alive_groups.append(entry)
+                else:
+                    opt.param_groups[g_idx]["lr"] = float(base_lr)
+                    opt.param_groups[g_idx]["_v7_warmup"] = False
         self._group_schedules = alive_groups
 
         alive_slices: list[dict[str, Any]] = []
@@ -224,9 +355,14 @@ class V7ParamGroupWarmupManager:
             w_steps = int(entry["warmup_steps"])
             if p.shape != prev.shape or p.shape != mask.shape:
                 continue
-            frac = min(1.0, float(step_idx + 1) / float(w_steps))
+            mult = self._schedule_mult(
+                step_idx + 1,
+                w_steps,
+                int(entry["ramp_steps"]),
+                float(entry["boost_mult"]),
+            )
             delta = p.data - prev
-            p.data.copy_(prev + delta * (inv_mask + frac * mask))
+            p.data.copy_(prev + delta * (inv_mask + mult * mask))
             prev.copy_(p.data)
             entry["step"] = step_idx + 1
             if entry["step"] < w_steps:
@@ -471,7 +607,8 @@ class V7GrowthController:
             if p_grad is not None:
                 unit_grad = unit_grad + p_grad.detach().float().norm(dim=1)
 
-            # Fix #6 (corrected): Unbiased Molchanov Group Fisher = (sum_{i in out(u)} w_i * g_i)^2
+            # Full In+Out Molchanov Group Fisher = (sum_{i in in(u) U out(u)} w_i * g_i)^2.
+            # Including R and W_in removes first-order blindness for newborn units while Z is small.
             dot_u = torch.zeros(u_g, device=dev, dtype=torch.float32)
             if core.P.grad is not None:
                 dot_u = dot_u + (
@@ -482,6 +619,15 @@ class V7GrowthController:
                     core.W_out.data[g_idx, :u_g, :r_g].float()
                     * core.W_out.grad[g_idx, :u_g, :r_g].float()
                 ).sum(dim=1)
+            if core.R.grad is not None:
+                dot_u = dot_u + (
+                    core.R.data[g_idx, :, :u_g].float() * core.R.grad[g_idx, :, :u_g].float()
+                ).sum(dim=0)
+            if core.W_in.grad is not None:
+                dot_u = dot_u + (
+                    core.W_in.data[g_idx, :r_g, :u_g].float()
+                    * core.W_in.grad[g_idx, :r_g, :u_g].float()
+                ).sum(dim=0)
             fisher_u = dot_u.pow(2)
 
             dot_r = torch.zeros(r_g, device=dev, dtype=torch.float32)
@@ -490,6 +636,11 @@ class V7GrowthController:
                     core.W_in.data[g_idx, :r_g, :u_g].float()
                     * core.W_in.grad[g_idx, :r_g, :u_g].float()
                 ).sum(dim=1)
+            if core.W_out.grad is not None:
+                dot_r = dot_r + (
+                    core.W_out.data[g_idx, :u_g, :r_g].float()
+                    * core.W_out.grad[g_idx, :u_g, :r_g].float()
+                ).sum(dim=0)
             fisher_r = dot_r.pow(2)
 
             st = self.group_stats[g_idx]

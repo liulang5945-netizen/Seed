@@ -614,12 +614,16 @@ def test_v7_group_fisher_saliency_newey_west_bonferroni_and_param_warmup() -> No
         and m.event_core.W_out.grad is not None
         and m.event_core.W_in.grad is not None
     )
+    assert m.event_core.R.grad is not None
     expected_u = (
         (m.event_core.P.data[0, :16, :] * m.event_core.P.grad[0, :16, :]).sum(dim=1)
         + (m.event_core.W_out.data[0, :16, :8] * m.event_core.W_out.grad[0, :16, :8]).sum(dim=1)
+        + (m.event_core.R.data[0, :, :16] * m.event_core.R.grad[0, :, :16]).sum(dim=0)
+        + (m.event_core.W_in.data[0, :8, :16] * m.event_core.W_in.grad[0, :8, :16]).sum(dim=0)
     ).pow(2)
     expected_r = (
         (m.event_core.W_in.data[0, :8, :16] * m.event_core.W_in.grad[0, :8, :16]).sum(dim=1)
+        + (m.event_core.W_out.data[0, :16, :8] * m.event_core.W_out.grad[0, :16, :8]).sum(dim=0)
     ).pow(2)
     if m.event_core.C_proj.grad is not None:
         m.event_core.C_proj.grad.add_(50.0)
@@ -1719,3 +1723,141 @@ def test_v7_bench_short_horizon_resumes_and_reads_the_cohort_inside_its_trajecto
     assert credit["val"][-1] != credit["val"][0] and all(
         v is not None for v in credit["remove_dval"]
     )
+
+
+def test_v7_newborn_catchup_lr_boost_and_decay() -> None:
+    """Late-born param groups and slices get catch-up LR boost when cur_lr << peak_lr."""
+    boost = V7ParamGroupWarmupManager.compute_catchup_boost(
+        cur_lr=2.0e-5, peak_lr=1.5e-4, target_frac=0.5, max_boost=4.0
+    )
+    assert boost == pytest.approx(3.75, rel=1e-5)
+    assert (
+        V7ParamGroupWarmupManager.compute_catchup_boost(
+            cur_lr=1.0e-4, peak_lr=1.5e-4, target_frac=0.5, max_boost=4.0
+        )
+        == 1.0
+    )
+
+    p_old = torch.nn.Parameter(torch.zeros(4))
+    p_new = torch.nn.Parameter(torch.zeros(4))
+    opt = torch.optim.AdamW(
+        [
+            {"params": [p_old], "lr": 2.0e-5},
+            {"params": [p_new], "lr": 2.0e-5, "_v7_new_group": True},
+        ],
+        lr=2.0e-5,
+    )
+    mgr = V7ParamGroupWarmupManager(default_warmup_steps=12)
+    mgr.attach_param_group(opt, 1, base_lr=2.0e-5, warmup_steps=12, boost_mult=3.75, ramp_steps=3)
+
+    lrs: list[float] = []
+    for _ in range(12):
+        for pg in opt.param_groups:
+            if not pg.get("_v7_warmup", False):
+                pg["lr"] = 2.0e-5
+        mgr.apply_group_lrs(2.0e-5)
+        lrs.append(float(opt.param_groups[1]["lr"]))
+        mgr.step(2.0e-5)
+
+    assert lrs[0] < lrs[2]
+    assert lrs[2] == pytest.approx(2.0e-5 * 3.75, rel=1e-5)
+    assert lrs[-1] == pytest.approx(2.0e-5, rel=1e-5)
+    assert opt.param_groups[1]["_v7_warmup"] is False
+    assert mgr.active_count() == 0
+
+
+def test_v7_adamw_rebuild_zeros_activated_unit_slices_and_isolates_new_macro_group() -> None:
+    """AdamW rebuild zeroes stale moments in newly activated unit slices & isolates new layers."""
+    from scripts.training.distill_v6_to_v7_stage1 import (
+        _rebuild_adamw_preserving_state_v7,
+        _register_growth_warmup_v7,
+    )
+
+    torch.manual_seed(17)
+    m = TaijiEventGraphV7(_tiny_v7_cfg())
+    m.grow_units_neutral_(1, 4, seed=1)  # u_counts=[16, 20, 16], u_max=20
+    opt = torch.optim.AdamW(m.parameters(), lr=2.0e-5, weight_decay=0.0)
+
+    xb = torch.randint(0, 256, (2, 24), dtype=torch.long)
+    logits = m.forward_stage1_byte_lm(xb[:, :-1])
+    F.cross_entropy(logits.reshape(-1, logits.shape[-1]), xb[:, 1:].reshape(-1)).backward()
+    opt.step()
+
+    # Inject stale non-zero moments in padded slots [16:20] of group 0 (u_max=20 won't change)
+    opt.state[m.event_core.P]["exp_avg"][0, 16:20, :] = 7.5
+    opt.state[m.event_core.P]["exp_avg_sq"][0, 16:20, :] = 9.0
+    opt.state[m.event_core.c_bias]["exp_avg"][0, 16:20] = 3.25
+    old_p_live = opt.state[m.event_core.P]["exp_avg"][0, :16, :].clone()
+
+    old_named = list(m.named_parameters())
+    old_shapes = {n: tuple(p.shape) for n, p in old_named}
+    ctrl = V7GrowthController(m.event_core.n_groups, V7GrowthConfig())
+    dec = V7GrowthDecision(should_grow=True, reason="test", axis="units", deltas={0: 4})
+    ctrl.apply_growth_plan(m, dec, seed=3)
+    assert tuple(m.event_core.P.shape) == old_shapes["event_core.P"]  # u_max stayed 20
+
+    opt2 = _rebuild_adamw_preserving_state_v7(
+        opt,
+        old_named,
+        m,
+        lr=2.0e-5,
+        weight_decay=0.0,
+        reset_unit_ranges={0: (16, 20)},
+    )
+    assert torch.allclose(opt2.state[m.event_core.P]["exp_avg"][0, :16, :], old_p_live)
+    assert float(opt2.state[m.event_core.P]["exp_avg"][0, 16:20, :].abs().max()) == 0.0
+    assert float(opt2.state[m.event_core.P]["exp_avg_sq"][0, 16:20, :].abs().max()) == 0.0
+    assert float(opt2.state[m.event_core.c_bias]["exp_avg"][0, 16:20].abs().max()) == 0.0
+
+    # Now grow expr_layer: brand-new params get isolated into param_groups[1] with catch-up boost
+    old_named2 = list(m.named_parameters())
+    old_shapes2 = {n: tuple(p.shape) for n, p in old_named2}
+    dec_e = V7GrowthDecision(should_grow=True, reason="test", axis="expr_layer", scalar_delta=1)
+    applied_e = ctrl.apply_growth_plan(m, dec_e, seed=4)
+    opt3 = _rebuild_adamw_preserving_state_v7(opt2, old_named2, m, lr=2.0e-5, weight_decay=0.0)
+    assert len(opt3.param_groups) == 2
+    assert opt3.param_groups[1].get("_v7_new_group") is True
+    for p in opt3.param_groups[1]["params"]:
+        assert p not in opt3.state  # clean step=0 AdamW bias correction
+
+    mgr = V7ParamGroupWarmupManager(default_warmup_steps=10)
+    reg = _register_growth_warmup_v7(
+        mgr,
+        old_shapes2,
+        m,
+        dec_e,
+        applied_e,
+        warmup_steps=10,
+        optimizer=opt3,
+        cur_lr=2.0e-5,
+        peak_lr=1.5e-4,
+    )
+    assert reg >= 1
+    assert opt3.param_groups[1]["_v7_warmup"] is True
+    mgr.apply_group_lrs(2.0e-5)
+    assert opt3.param_groups[1]["lr"] > 0.0
+
+
+def test_v7_inout_group_fisher_nonzero_for_newborn_unit() -> None:
+    """In+Out Group-Fisher gives nonzero saliency to a newborn unit via R*R.grad even if P.grad=0."""
+    torch.manual_seed(23)
+    m = TaijiEventGraphV7(_tiny_v7_cfg())
+    ctrl = V7GrowthController(m.event_core.n_groups, V7GrowthConfig())
+    dec = V7GrowthDecision(should_grow=True, reason="test", axis="units", deltas={0: 2})
+    ctrl.apply_growth_plan(m, dec, seed=7)
+
+    # Simulate step-1 after birth: R has moved slightly and has nonzero gradient, while P.grad=0
+    u_g = int(m.event_core.u_counts[0])
+    with torch.no_grad():
+        m.event_core.R.data[0, :, u_g - 2 : u_g].fill_(0.05)
+    m.event_core.R.grad = torch.zeros_like(m.event_core.R)
+    m.event_core.R.grad[0, :, u_g - 2 : u_g].fill_(0.1)
+    m.event_core.P.grad = torch.zeros_like(m.event_core.P)
+    m.event_core.W_in.grad = torch.zeros_like(m.event_core.W_in)
+    m.event_core.W_out.grad = torch.zeros_like(m.event_core.W_out)
+
+    ctrl.observe_step(m, train_ce=2.0)
+    fisher = ctrl.group_stats[0].ema_unit_fisher
+    assert fisher is not None
+    assert float(fisher[u_g - 2].item()) > 0.0
+    assert float(fisher[u_g - 1].item()) > 0.0
