@@ -1103,6 +1103,62 @@ class V7EventGraphCore(nn.Module):
         return {"pair": rec, "compaction": out}
 
     @torch.no_grad()
+    def grow_unit_slots_(self, group_idx: int, k_new: int, *, birth_tag: str = "slot") -> list[str]:
+        """Topology-only slot creation for the capsule rebuild (INV-2 plumbing).
+
+        Zero-filled fresh slots with NO function claim and NO registry entry -
+        the capsule's `state_dict` overwrites every value right after, so this
+        op only has to produce the right shapes.  It is NEVER a birth: the only
+        V8 birth is `grow_units_split_p_` (Theorem 1).
+        """
+        if k_new <= 0:
+            return []
+        g = int(group_idx)
+        old_u = int(self.u_counts[g])
+        new_u = old_u + int(k_new)
+        old_max = int(self.u_max)
+        new_max = max(old_max, new_u)
+        dev, dt = self.R.device, self.R.dtype
+        if new_max > old_max:
+
+            def _pad_last(p: nn.Parameter, fill: float = 0.0) -> nn.Parameter:
+                out = torch.full((*p.shape[:-1], new_max), fill, device=dev, dtype=dt)
+                out[..., :old_max].copy_(p.detach())
+                return nn.Parameter(out)
+
+            def _pad_dim1(p: nn.Parameter, fill: float = 0.0) -> nn.Parameter:
+                out = torch.full((p.shape[0], new_max, *p.shape[2:]), fill, device=dev, dtype=dt)
+                out[:, :old_max, ...].copy_(p.detach())
+                return nn.Parameter(out)
+
+            self.R = _pad_last(self.R, 0.0)
+            self.C_proj = _pad_last(self.C_proj, 0.0)
+            self.M_z = _pad_last(self.M_z, 0.0)
+            self.W_in = _pad_last(self.W_in, 0.0)
+            self.W_out = _pad_dim1(self.W_out, 0.0)
+            self.P = _pad_dim1(self.P, 0.0)
+            self.c_bias = _pad_last(self.c_bias, 0.0)
+            self.b_raw = _pad_last(self.b_raw, 0.0)
+            self.eta_raw = _pad_last(self.eta_raw, -1.0)
+            self.gamma_z_raw = _pad_last(self.gamma_z_raw, self._init_gamma_logits[g])
+            self.gamma_a_raw = _pad_last(self.gamma_a_raw, self._init_gamma_logits[g])
+            self.u_max = new_max
+        else:
+            self.R[g, :, old_u:new_u].zero_()
+            self.C_proj[g, :, old_u:new_u].zero_()
+            self.M_z[g, :, old_u:new_u].zero_()
+            self.W_in[g, :, old_u:new_u].zero_()
+            self.W_out[g, old_u:new_u, :].zero_()
+            self.c_bias[g, old_u:new_u].zero_()
+            self.b_raw[g, old_u:new_u].zero_()
+            self.eta_raw[g, old_u:new_u].fill_(-1.0)
+        new_ids = [f"{birth_tag}/{self._birth_seq + i}" for i in range(int(k_new))]
+        self._birth_seq += int(k_new)
+        self.unit_ids[g].extend(new_ids)
+        self.u_counts[g] = new_u
+        return new_ids
+
+    @torch.no_grad()
     def _compact_u_dim_(self) -> None:
         new_max = max(self.u_counts)
         if new_max >= self.u_max:

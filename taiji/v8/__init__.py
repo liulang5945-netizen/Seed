@@ -26,7 +26,9 @@ Built new for V8 (landing in this package, not inherited):
   coherence (V5 semantics), zero-perturbation macro axes (V6/V7 mechanics),
   cross-axis unlock, PERSISTED soft-backoff cooldown, the wide-in full-pool
   competition with the three-state merge_dval settlement and its guards.
-- ``model``: the capsule wrapper with full state persistence (INV-2).
+- ``model``: the capsule wrapper with full state persistence (INV-2) - the
+  twin registry rides the capsule's unit-ids channel, and the equal-standing
+  prune routes undifferentiated twins through merge-into-sibling.
 """
 
 from taiji.v8.config import (
@@ -50,10 +52,12 @@ from taiji.v8.growth_controller import (
     V7GrowthDecision,
     V7ParamGroupWarmupManager,
 )
+from taiji.v8.model import TaijiEventGraphV8
 
 __all__ = [
     "MatryoshkaLinear",
     "PrefixEnergyTracker",
+    "TaijiEventGraphV8",
     "V7ExprBlock",
     "V7ExprPlane",
     "V7GraphConfig",
