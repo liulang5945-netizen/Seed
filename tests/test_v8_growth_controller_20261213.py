@@ -327,6 +327,11 @@ def test_v8_settlement_parity_differentiated_defers() -> None:
     out = ctrl.settle_pair(model, probe, [1e-8, -1e-8, 1e-8, -1e-8], step=2100)
     assert out["verdict"] == "defer" and not out["structural"]
     assert core.twin_pairs[0]["settle_defers"] == 1
+    # a DEFER re-arms a full window (design R19): not due again until step + t*
+    assert core.twin_pairs[0]["settle_next_step"] == 2100 + ctrl.cfg.twin_merge_window
+    assert ctrl.twin_pairs_due(model, step=4099) == []
+    due_again = ctrl.twin_pairs_due(model, step=4100)
+    assert len(due_again) == 1 and due_again[0]["age_steps"] == 4100
     # the pair is restored and keeps training
     restored = _snap_pair(core, g, ctx["s"], ctx["d"])
     assert torch.equal(restored["R/s"], ctx["snap"]["R/s"])

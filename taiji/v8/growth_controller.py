@@ -1613,6 +1613,13 @@ class V7GrowthController:
             born = int(rec.get("born_step", -1))
             if born < 0 or int(step) - born < horizon:
                 continue
+            # a DEFER re-arms a full window (design R19: observation windows >=
+            # t*, not every-eval re-measurement - the readings are honest but
+            # correlated across evals and the eval block pays 2x batches per
+            # due pair each time)
+            next_due = rec.get("settle_next_step")
+            if next_due is not None and int(step) < int(next_due):
+                continue
             slots = _pair_slots(core, g, rec)
             if slots is None:
                 continue  # the retire-prune will drop the stale record on its own
@@ -1749,6 +1756,9 @@ class V7GrowthController:
                     and str(rec["dst_id"]) == dst_id
                 ):
                     rec["settle_defers"] = int(rec.get("settle_defers", 0)) + 1
+                    rec["settle_next_step"] = (0 if step is None else int(step)) + int(
+                        self.cfg.twin_merge_window
+                    )
                     break
         out = {
             "step": None if step is None else int(step),
