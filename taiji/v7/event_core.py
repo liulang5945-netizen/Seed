@@ -1044,6 +1044,105 @@ class V7EventGraphCore(nn.Module):
         return new_ids
 
     @torch.no_grad()
+    def grow_units_split_(
+        self,
+        group_idx: int,
+        k_new: int,
+        *,
+        source_indices: Sequence[int] | None = None,
+        sym_eps: float = 0.03,
+        birth_tag: str = "s",
+        seed: int = 41,
+    ) -> list[str]:
+        """Split loaded units into function-preserving twins: clone the whole unit, halve output.
+
+        A zero-born unit is a gated rank-1 linear map competing with the full-rank bypass and
+        it never reaches the live nonlinear/recurrent scale (Adam integrates it to ~2% of a
+        live row in 2,000 steps). A split twin is the opposite: with `R, C_proj, c_bias, W_in,
+        M_z, b_raw, eta_raw, gamma_*` copied and `P, W_out` halved on both sides, `Z_new ==
+        Z_parent` exactly and the pair reproduces the parent's output, so the birth adds no
+        gain and costs no function. The twins then start at full live scale with the parent's
+        whole nonlinear and recurrent machinery, and a pair of opposite perturbations along a
+        direction orthogonal to the parent's input edge breaks the symmetry.
+        """
+        g = int(group_idx)
+        k = int(k_new)
+        if k <= 0:
+            return []
+        dev, dt = self.R.device, self.R.dtype
+        old_u = int(self.u_counts[g])
+        new_u = old_u + k
+        old_max = int(self.u_max)
+        new_max = max(old_max, new_u)
+        d = int(self.d_model)
+        if old_u <= 0:
+            raise ValueError("grow_units_split_ needs at least one live unit to split")
+        src = [int(i) % old_u for i in (list(source_indices) if source_indices else range(k))]
+        if len(src) < k:
+            src = (src * k)[:k]
+
+        if new_max > old_max:
+
+            def _pad_last(p: nn.Parameter, fill: float = 0.0) -> nn.Parameter:
+                out = torch.full((*p.shape[:-1], new_max), fill, device=dev, dtype=dt)
+                out[..., :old_max].copy_(p.detach())
+                return nn.Parameter(out)
+
+            def _pad_dim1(p: nn.Parameter, fill: float = 0.0) -> nn.Parameter:
+                out = torch.full((p.shape[0], new_max, *p.shape[2:]), fill, device=dev, dtype=dt)
+                out[:, :old_max, ...].copy_(p.detach())
+                return nn.Parameter(out)
+
+            self.R = _pad_last(self.R, 0.0)
+            self.C_proj = _pad_last(self.C_proj, 0.0)
+            self.M_z = _pad_last(self.M_z, 0.0)
+            self.W_in = _pad_last(self.W_in, 0.0)
+            self.W_out = _pad_dim1(self.W_out, 0.0)
+            self.P = _pad_dim1(self.P, 0.0)
+            self.c_bias = _pad_last(self.c_bias, 0.0)
+            self.b_raw = _pad_last(self.b_raw, 0.0)
+            self.eta_raw = _pad_last(self.eta_raw, -1.0)
+            self.gamma_z_raw = _pad_last(self.gamma_z_raw, self._init_gamma_logits[g])
+            self.gamma_a_raw = _pad_last(self.gamma_a_raw, self._init_gamma_logits[g])
+            self.u_max = new_max
+
+        for j, s in enumerate(src):
+            dst = old_u + j
+            for p, idx_src, idx_dst in (
+                (self.R, (g, slice(None), s), (g, slice(None), dst)),
+                (self.C_proj, (g, slice(None), s), (g, slice(None), dst)),
+                (self.M_z, (g, slice(None), s), (g, slice(None), dst)),
+                (self.W_in, (g, slice(None), s), (g, slice(None), dst)),
+                (self.c_bias, (g, s), (g, dst)),
+                (self.b_raw, (g, s), (g, dst)),
+                (self.eta_raw, (g, s), (g, dst)),
+                (self.gamma_z_raw, (g, s), (g, dst)),
+                (self.gamma_a_raw, (g, s), (g, dst)),
+            ):
+                p[idx_dst].copy_(p[idx_src])
+            # the pair reproduces the parent exactly when both output edges carry half
+            self.P[g, dst].copy_(self.P[g, s] * 0.5)
+            self.P[g, s].mul_(0.5)
+            self.W_out[g, dst].copy_(self.W_out[g, s] * 0.5)
+            self.W_out[g, s].mul_(0.5)
+            # opposite perturbations orthogonal to the parent's input edge: the pair's output
+            # stays the parent's to first order (equal halves, sum of states), while backprop
+            # already sees two different operating points
+            gen = torch.Generator(device=dev).manual_seed(int(seed) + 7 * j)
+            dvec = torch.randn(d, generator=gen, device=dev, dtype=dt)
+            r_src = cast(torch.Tensor, self.R[g, :, s].detach())
+            proj = float(r_src @ dvec) / max(float(r_src @ r_src), 1e-12)
+            dvec = dvec - proj * r_src
+            dvec = dvec / max(float(dvec.norm()), 1e-12)
+            self.R[g, :, s].add_(float(sym_eps) * dvec)
+            self.R[g, :, dst].add_(-float(sym_eps) * dvec)
+
+        new_ids = [f"{birth_tag}/{i}" for i in range(k)]
+        self.unit_ids[g].extend(new_ids)
+        self.u_counts[g] = new_u
+        return new_ids
+
+    @torch.no_grad()
     def _compact_u_dim_(self) -> None:
         new_max = max(self.u_counts)
         if new_max >= self.u_max:

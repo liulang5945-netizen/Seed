@@ -1727,6 +1727,45 @@ class TaijiEventGraphV7(nn.Module):
         return ev
 
     @torch.no_grad()
+    def grow_units_split_(
+        self,
+        group_idx: int,
+        k_new: int,
+        *,
+        source_indices: Sequence[int] | None = None,
+        sym_eps: float = 0.03,
+        seed: int = 41,
+    ) -> dict[str, Any]:
+        """Split loaded units into function-preserving twins (see core.grow_units_split_)."""
+        before_params = self.count_parameters()
+        tag = f"g{group_idx}_s{len(self.growth_lineage)}"
+        src = [
+            int(i) % max(1, int(self.event_core.u_counts[group_idx]))
+            for i in (source_indices or [])
+        ]
+        source_ids = [self.event_core.unit_ids[group_idx][i] for i in src]
+        new_ids = self.event_core.grow_units_split_(
+            group_idx,
+            k_new,
+            source_indices=source_indices,
+            sym_eps=sym_eps,
+            birth_tag=tag,
+            seed=seed,
+        )
+        ev = {
+            "op": "grow_units_split",
+            "group_idx": int(group_idx),
+            "k_new": int(k_new),
+            "new_unit_ids": new_ids,
+            "source_unit_ids": source_ids,
+            "sym_eps": float(sym_eps),
+            "before_params": before_params,
+            "after_params": self.count_parameters(),
+        }
+        self.growth_lineage.append(ev)
+        return ev
+
+    @torch.no_grad()
     def prune_units_equal_standing_(
         self,
         group_idx: int,

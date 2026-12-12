@@ -1953,3 +1953,42 @@ def test_v7_cohort_remove_dval_annotates_unit_cohorts_only() -> None:
     assert len(out) == 2 and "remove_dval" in out[0] and "remove_dval" not in out[1]
     assert abs(out[0]["remove_dval"]) < 1e-4  # a neutral cohort costs nothing at birth
     assert out[0]["lo"] == u - 2 and out[0]["hi"] == u  # the input verdicts are untouched
+
+
+def test_v7_unit_split_is_function_preserving_and_starts_at_live_scale() -> None:
+    """A split clones the unit's whole dynamics, halves both output edges, and breaks symmetry."""
+    torch.manual_seed(37)
+    m = TaijiEventGraphV7(_tiny_v7_cfg())
+    m.eval()
+    xb = torch.randint(0, 200, (2, 33))
+    core = m.event_core
+    with torch.no_grad():
+        pre = m.forward_stage1_byte_lm(xb[:, :-1])
+    p_pre = core.P.data[0, 0].detach().clone()
+    w_pre = core.W_out.data[0, 0].detach().clone()
+    r_pre = core.R.data[0, :, 0].detach().clone()
+    ev = m.grow_units_split_(0, 2, source_indices=[0, 1], sym_eps=0.0, seed=3)
+    with torch.no_grad():
+        post = m.forward_stage1_byte_lm(xb[:, :-1])
+    assert float((pre - post).abs().max()) < 1e-5  # function preserving to float precision
+    assert torch.allclose(core.P.data[0, 0], p_pre / 2)
+    assert torch.allclose(core.P.data[0, 16], p_pre / 2)  # both twins carry half the output
+    assert torch.allclose(core.W_out.data[0, 0], w_pre / 2)
+    assert torch.allclose(core.W_out.data[0, 16], w_pre / 2)
+    assert torch.allclose(core.R.data[0, :, 16], r_pre)  # full live-scale input at birth
+    assert ev["source_unit_ids"] == ["g0_u0", "g0_u1"]
+
+    # a nonzero symmetry break perturbs the pair only to second order and mirrors around the parent
+    m2 = TaijiEventGraphV7(_tiny_v7_cfg())
+    m2.eval()
+    core2 = m2.event_core
+    with torch.no_grad():
+        pre2 = m2.forward_stage1_byte_lm(xb[:, :-1])
+    r2_pre = core2.R.data[0, :, 0].detach().clone()
+    m2.grow_units_split_(0, 1, source_indices=[0], sym_eps=0.03, seed=3)
+    with torch.no_grad():
+        post2 = m2.forward_stage1_byte_lm(xb[:, :-1])
+    assert float((pre2 - post2).abs().max()) < 1e-4
+    pair = (core2.R.data[0, :, 0] + core2.R.data[0, :, 16]) / 2
+    assert torch.allclose(pair, r2_pre, atol=1e-6)
+    assert 0.05 < float((core2.R.data[0, :, 0] - core2.R.data[0, :, 16]).norm()) < 0.07
