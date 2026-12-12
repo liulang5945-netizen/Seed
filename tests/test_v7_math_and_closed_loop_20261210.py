@@ -1723,6 +1723,23 @@ def test_v7_bench_short_horizon_resumes_and_reads_the_cohort_inside_its_trajecto
     assert credit["val"][-1] != credit["val"][0] and all(
         v is not None for v in credit["remove_dval"]
     )
+    assert credit["boost_mult"] == 1.0  # no peak LR given: the classic ramp, no catch-up
+
+    # With a peak 4x the live LR the arm must run the catch-up boost, and the birth stays neutral.
+    boosted = _short_horizon(
+        base,
+        base_optimizer,
+        axis="units",
+        mode="credit_scaled",
+        cfg={"unit_credit_init": True, "unit_p_scale_align": True},
+        seed=0,
+        m0=torch.randn(64, 64),
+        peak_lr=4e-3,
+        **common,
+    )
+    assert boosted["catchup"] is True and boosted["boost_mult"] == pytest.approx(2.0, abs=1e-6)
+    assert boosted["warmup_registered"] > 0
+    assert boosted["val"][0] == pytest.approx(control["val"][0], abs=1e-6)
 
 
 def test_v7_newborn_catchup_lr_boost_and_decay() -> None:

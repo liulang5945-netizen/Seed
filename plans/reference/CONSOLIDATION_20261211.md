@@ -244,6 +244,25 @@
 - **短程解饱和**（`soften_short_horizon.jsonl`，5 臂）：÷2 对照起点 +1.02e-3，前 100 步降 −2.06e-3（未解饱和对照同期 −1.16e-3）→ 收回偏移、200 步差 +9e-5；÷4 对照起点 +8.0e-3，前 50 步 −9.6e-3、200 步差 +2.8e-4。解饱和后的信用出生仍 ±2e-6（新生儿惰性与解饱和无关）。→ 解饱和是「瞬态扰动＋更陡下降」，尾段 LR 下 100–200 步收回，热重启下更快。
 - **R3 开跑**（10:53，`data/v7_stage1_r3_local_16k/`）：从 R2 终点接训，**起点一次性解饱和（g2/3 的 `W_w`/`W_bias`/`P` ÷4）**，新 cosine 16k `1.5e-4→2e-5`（与 R2 同调度＝孪生），新出生算子（信用对齐＋谱自适应规模＋修剪年龄豁免）首次生效。预检：κ 0.096/0.111 → **0.505/0.599**，Δval +7.4e-3（瞬态）；checkpoint 载入与首存验证通过（42,181 写入并载入、`W_w[2]` 范数 9.27→2.34、优化器矩与采样器状态完整）。**首个 eval（42,181）：group 2/3 压力从 ≈0 变为 0.34/0.33，相干性 0.367/0.306（group 2 为四组最高）**——解饱和立刻让这两组重新发声。
 - **R3 的读法**：(a) g2/3 是否保持可塑（κ、动态能量占比 vs R2 的冻结态）；(b) 单元出生的 cohort 留存（对照 R2 的 0.0）；(c) serial 1→2 的 settle 判决（R2 带入）；(d) 16k 步终点 val 与 R2 的趋势（−4.8e-2/轮）比较。注：模型每 4 字节一步（`patch_size=4`），基准里的「位置」＝核步。
+
+### 9.7 出生后训练对等性修复、仪器补齐与 R3 重启（2026-12-12 12:10，`3f78270a4`）
+
+- **owner 提交 `3f78270a4`（三项修复，29/29 测试）**：
+  1. **追赶 LR**：`V7ParamGroupWarmupManager.compute_catchup_boost`（目标 `0.5·peak_lr`，上限 4×）＋两段式调度（短爬坡→boost→余弦回落 1×）；主循环不再用全局 `cur_lr` 覆盖 `_v7_warmup` 组，改由 `apply_group_lrs` 在 `optimizer.step()` 前写入；`_register_growth_warmup_v7` 由 `clear()` 改为 `prune_invalid(...)`，不抹掉未跑完的追赶；单元 2D 参数（`c_bias/b_raw/eta_raw/gamma_z_raw/gamma_a_raw`）纳入切片覆盖。
+  2. **AdamW 切片清洗 + 新宏观层独立组**：`reset_unit_ranges`/`reset_rank_ranges` 显式清零新激活槽位的 `exp_avg/exp_avg_sq`（无论形状是否变化）；品牌新张量进 `param_groups[1]`（`_v7_new_group`），原生 `step=0` 偏置校正＋独立追赶。
+  3. **全量入+出 Group-Fisher**：单元 Fisher 从 `P, W_out` 扩到 `P, W_out, R, W_in`（秩同补 `W_in, W_out`），消除新生单元在 `Z_new` 尚小时的评估盲区。
+- **复核**：black/ruff/mypy 干净、v7 套件 29/29。**仪器缺口已补**：基准 `_train_steps` 原来不调 `apply_group_lrs`、注册时不传 `optimizer/cur_lr/peak_lr`——读数 D 会低估修复；已补（`--no-catchup` 可回退旧行为）并加测试（boost 计算与出生保函数断言）。
+- **A/B（`catchup_ab.jsonl`，快照 37,781，group 1，k=7，120 步，b32×L512；boost=1.76）**：
+
+  | 步 | catch-up | 无 catch-up |
+  |---|---|---|
+  | 40 | −1.03e-5 | −7.4e-7 |
+  | 80 | −3.37e-5 | −5.18e-6 |
+  | 120 | −1.34e-5 | −1.65e-5 |
+
+  追赶让 cohort 更快走过同一条（略有害的）轨迹——前 80 步代价大 1–14 倍、120 步后两臂收敛；**加速不创造在场价值**，与 §9.5 的窄窗口读数一致（κ≈0.05 最佳、再大有害）。无 catch-up 臂复现了记录值（无漂移）。**注意**：追赶只在 `cur_lr < 0.5·peak_lr` 时启用，余弦前 2/3 的出生 `boost=1.0`（按设计），真正吃到追赶的是尾段出生（如 R2 的 39,181，boost 2.42×）。
+- **旧代码 R3 归档**（`data/v7_stage1_r3_oldcode_42081_43581/`）：跑到 43,681，其中 **43,381 的第一例信用出生接线正确**——group 0 +2、group 1 +3，`credit_source=w_w_grad`、`credit_rank` 2/3、`credit_energy_explained` 0.90/0.93、`p_scale` 1.39/1.42、`birth_cap` 2/3（解饱和后谱更集中，出生规模自动缩小），事件带 `step` 戳。这批新生儿跑在旧代码上，其 2,000 步 cohort 判定不构成对新路径的检验。
+- **R3（parity）重启**（12:05，`data/v7_stage1_r3_local_16k/`）：从同一 `resume_desat.pt` 接训，孪生余弦 16k（终点 58,081），新代码全量生效。启动核对：`resume_baseline` 1.3970、拓扑 `[56,56,48,48]/serial2/expr2`、warmup 5e-7 起。**读法**：首个生长（预计仍在 ~43k，高 LR → boost 1.0）只看 Adam 清洗＋全量 Fisher；尾段出生才考追赶；cohort 判定在出生后 2,000 步。
 - **静态占比普查**（同快照，6 个 val 批；`‖位置均值‖² / 平均‖x‖²`，1＝处处同一个向量）：
 
   | 组 | 隐状态 H_n | 预激活 cand | 单元态 Z | 输入 xb | 符号固定的坐标占比（\|mean sign\|>0.95） |

@@ -377,12 +377,20 @@ def _train_steps(
     warmup: V7ParamGroupWarmupManager,
     batches: list[torch.Tensor],
     lr: float,
+    *,
+    apply_group_lrs: bool = False,
 ) -> None:
-    """The stage-1 optimizer step, as the training script applies it: clip, AdamW, warmup."""
+    """The stage-1 optimizer step, as the training script applies it: clip, AdamW, warmup.
+
+    `apply_group_lrs` mirrors the script's per-step write of the managed newborn groups'
+    (catch-up) LRs right before the step; without it those groups keep whatever LR they had.
+    """
     model.train()
     for xb in batches:
         _backward_once(model, xb)
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        if apply_group_lrs:
+            warmup.apply_group_lrs(lr)
         warmup.snapshot_pre_step()
         optimizer.step()
         warmup.step(lr)
@@ -427,16 +435,21 @@ def _short_horizon(
     warmup_steps: int,
     read_every: int,
     m0: torch.Tensor | None,
+    peak_lr: float | None = None,
+    catchup: bool = True,
 ) -> dict[str, Any]:
     """Reading D for one arm (`axis=None` is the no-birth control): val read every `read_every` steps.
 
     Every arm is a copy of the resumed model with its Adam moments carried over by the
     training script's own rebuild, so arms differ by the birth alone. Each reading also
     records `remove_dval`, what losing the newborn cohort would cost at that moment.
+    `catchup` mirrors the script's late-birth catch-up LR (needs `peak_lr`).
     """
     model = copy.deepcopy(base)
     warmup = V7ParamGroupWarmupManager(default_warmup_steps=warmup_steps)
     registered = 0
+    decision: V7GrowthDecision | None = None
+    applied: dict[str, Any] = {}
     if axis is not None:
         ctrl = V7GrowthController(model.event_core.n_groups, V7GrowthConfig(**cfg))
         if axis == "units":
@@ -447,11 +460,7 @@ def _short_horizon(
             )
         else:
             decision = V7GrowthDecision(should_grow=True, reason="bench", axis=axis)
-        old_shapes = {name: tuple(p.shape) for name, p in model.named_parameters()}
         applied = ctrl.apply_growth_plan(model, decision, seed=seed)
-        registered = _register_growth_warmup_v7(
-            warmup, old_shapes, model, decision, applied, warmup_steps=warmup_steps
-        )
     optimizer = _rebuild_adamw_preserving_state_v7(
         base_optimizer,
         list(base.named_parameters()),
@@ -459,6 +468,20 @@ def _short_horizon(
         lr=lr,
         weight_decay=weight_decay,
     )
+    if decision is not None:
+        old_shapes = {name: tuple(p.shape) for name, p in base.named_parameters()}
+        registered = _register_growth_warmup_v7(
+            warmup,
+            old_shapes,
+            model,
+            decision,
+            applied,
+            warmup_steps=warmup_steps,
+            optimizer=optimizer if catchup else None,
+            cur_lr=lr if catchup else None,
+            peak_lr=peak_lr if catchup else None,
+        )
+    boost = V7ParamGroupWarmupManager.compute_catchup_boost(lr, peak_lr or 0.0) if catchup else 1.0
 
     def read() -> tuple[float, float | None]:
         intact = round(_mean_loss(model, val_batches), 6)
@@ -468,7 +491,7 @@ def _short_horizon(
     val0, rm0 = read()
     vals, removed, steps = [val0], [rm0], [0]
     for i, xb in enumerate(batches, start=1):
-        _train_steps(model, optimizer, warmup, [xb], lr)
+        _train_steps(model, optimizer, warmup, [xb], lr, apply_group_lrs=catchup)
         if i % read_every == 0 or i == len(batches):
             val_i, rm_i = read()
             vals.append(val_i)
@@ -478,6 +501,8 @@ def _short_horizon(
         "axis": axis,
         "mode": mode,
         "seed": seed,
+        "catchup": catchup,
+        "boost_mult": round(boost, 4),
         "warmup_registered": registered,
         "params_with_moments": sum(1 for p in optimizer.state.values() if p),
         "steps": steps,
@@ -533,6 +558,17 @@ def _parse_args() -> argparse.Namespace:
     p.add_argument(
         "--warmup-steps", type=int, default=300, help="newborn slice warmup of reading D"
     )
+    p.add_argument(
+        "--no-catchup",
+        action="store_true",
+        help="reading D without the script's late-birth catch-up LR (the pre-parity behaviour)",
+    )
+    p.add_argument(
+        "--peak-lr",
+        type=float,
+        default=None,
+        help="peak LR the catch-up targets (default: the checkpoint's schedule state)",
+    )
     p.add_argument("--horizon-only", action="store_true", help="skip readings A-C")
     return p.parse_args()
 
@@ -550,6 +586,7 @@ def _print_summary(rows: list[dict[str, Any]]) -> None:
                 )
                 print(
                     f"[steps/{arm['axis']}/{arm['mode']}/seed{arm['seed']}] "
+                    f"catchup={arm.get('catchup')} boost={arm.get('boost_mult')} "
                     f"val0={arm['val'][0]:.6f} warmup={arm['warmup_registered']} "
                     f"dval {path}\n    remove_dval {lost} ({arm.get('seconds')}s)",
                     flush=True,
@@ -702,6 +739,12 @@ def main() -> None:
             "warmup_steps": int(args.warmup_steps),
             "read_every": int(args.train_read_every),
             "m0": m0,
+            "peak_lr": (
+                float(args.peak_lr)
+                if args.peak_lr is not None
+                else float((ck.get("lr_schedule_state") or {}).get("peak_lr", 0.0))
+            ),
+            "catchup": not bool(args.no_catchup),
         }
         arms: list[dict[str, Any]] = []
 
@@ -723,6 +766,8 @@ def main() -> None:
             {
                 "horizon": {
                     "optimizer": "checkpoint" if isinstance(saved, dict) else "fresh",
+                    "catchup": bool(arm_kw["catchup"]),
+                    "peak_lr": arm_kw["peak_lr"],
                     "steps": int(args.train_steps),
                     "read_every": int(args.train_read_every),
                     "seeds": [int(s) for s in args.train_seeds],
