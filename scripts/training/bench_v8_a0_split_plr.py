@@ -633,10 +633,10 @@ def _parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--ckpt", type=Path, default=Path("data/v7_stage1_r3_local_16k/best_v7.pt"))
     p.add_argument(
-        "--train-bin", type=Path, default=Path("data/colab_l4_bundle_v9/train_v9_curated.bin")
+        "--train-bin", type=Path, default=Path("data/colab_l4_bundle_v9/train_v9_curriculum_zh.bin")
     )
     p.add_argument(
-        "--val-bin", type=Path, default=Path("data/colab_l4_bundle_v9/val_v9_curated.bin")
+        "--val-bin", type=Path, default=Path("data/colab_l4_bundle_v9/val_v9_curriculum_zh.bin")
     )
     p.add_argument("--out", type=Path, default=Path("data/v8_a0_20261213/v8_a0_arms.jsonl"))
     p.add_argument("--arms", nargs="+", default=None, choices=ARMS)
