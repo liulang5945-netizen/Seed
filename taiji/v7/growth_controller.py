@@ -407,6 +407,9 @@ class V7GrowthConfig:
     cohort_min_retention: float = 0.5
     unit_credit_init: bool = True
     unit_p_scale_align: bool = True
+    # Newborn input edge along the credit's paired left singular vectors. 0 keeps the neutral
+    # birth; about 0.05 (of a live row norm) is where the loss's own rank-1 gain peaks.
+    unit_r_scale: float = 0.0
     credit_energy_floor: float = 0.03
     rec_rank_step: int = 16
     max_rec_rank: int = 96
@@ -1116,39 +1119,59 @@ class V7GrowthController:
         loop response (see `birth_loop_kernel`). The `M_0` energy is maximised by its right
         singular vectors.
         """
+        right, _, meta = self.get_credit_pair(model, g_idx, max_rank)
+        return right, meta
+
+    def get_credit_pair(
+        self, model: Any, g_idx: int, max_rank: int
+    ) -> tuple[torch.Tensor | None, torch.Tensor | None, dict[str, Any]]:
+        """Both sides of the credit birth: right singular vectors for `P`, left ones for `R`.
+
+        A newborn born at zero input stays inert: Adam integrates the coherent direction only
+        to ~2% of a live unit's norm in 2,000 steps (the step vector is ~lr times the
+        per-coordinate SNR). Installing `R` along the paired left singular vectors at the small
+        scale the loss wants (about 5% of a live row, measured) makes the newborn the improving
+        rank-1 map from step one.
+        """
         meta: dict[str, Any] = {
             "credit_source": "none",
             "credit_rank": 0,
             "credit_energy_explained": 0.0,
         }
         if not (0 <= g_idx < len(self.group_stats)) or int(max_rank) <= 0:
-            return None, dict(meta)
+            return None, None, dict(meta)
         c_mat = self.group_stats[g_idx].static_credit_mat
         d = int(model.cfg.d_model)
         if c_mat is None or c_mat.ndim != 2:
-            return None, dict(meta)
+            return None, None, dict(meta)
         c_mat = c_mat.detach().float()
         d_a = int(c_mat.shape[0])
         if d_a <= 0 or d_a > d or int(c_mat.shape[1]) != d_a:
-            return None, dict(meta)
-        _, s, vh = torch.linalg.svd(c_mat, full_matrices=False)
+            return None, None, dict(meta)
+        u, s, vh = torch.linalg.svd(c_mat, full_matrices=False)
         energy = s.pow(2)
         total = float(energy.sum().item())
         if total <= 1e-12 or s.numel() == 0:
-            return None, dict(meta)
+            return None, None, dict(meta)
         coherent = int((s >= 0.1 * float(s[0].item())).sum().item())
         rank = min(int(max_rank), coherent)
         if rank <= 0:
-            return None, dict(meta)
+            return None, None, dict(meta)
         dirs = vh.T[:, :rank]
+        left = u[:, :rank]
         if d_a < d:
             # a device profile may run a narrower active band: a birth direction must sit in it
             dirs = torch.nn.functional.pad(dirs, (0, 0, 0, d - d_a))
-        return dirs.detach().clone(), {
-            "credit_source": "w_w_grad",
-            "credit_rank": rank,
-            "credit_energy_explained": round(float(energy[:rank].sum().item()) / total, 4),
-        }
+            left = torch.nn.functional.pad(left, (0, 0, 0, d - d_a))
+        return (
+            dirs.detach().clone(),
+            left.detach().clone(),
+            {
+                "credit_source": "w_w_grad",
+                "credit_rank": rank,
+                "credit_energy_explained": round(float(energy[:rank].sum().item()) / total, 4),
+            },
+        )
 
     @staticmethod
     @torch.no_grad()
@@ -1422,8 +1445,12 @@ class V7GrowthController:
             for gi, k_new in sorted(decision.deltas.items()):
                 if k_new <= 0:
                     continue
+                left = None
                 if self.cfg.unit_credit_init:
-                    dirs, credit_meta = self.get_credit_directions(model, gi, max_rank=k_new)
+                    if float(self.cfg.unit_r_scale) > 0.0:
+                        dirs, left, credit_meta = self.get_credit_pair(model, gi, max_rank=k_new)
+                    else:
+                        dirs, credit_meta = self.get_credit_directions(model, gi, max_rank=k_new)
                 else:
                     dirs = None
                     credit_meta = {
@@ -1434,13 +1461,20 @@ class V7GrowthController:
                 p_scale = self.live_unit_p_scale(model, gi) if self.cfg.unit_p_scale_align else None
                 events.append(
                     model.grow_units_neutral_(
-                        gi, k_new, seed=seed + gi, credit_directions=dirs, p_scale=p_scale
+                        gi,
+                        k_new,
+                        seed=seed + gi,
+                        credit_directions=dirs,
+                        p_scale=p_scale,
+                        credit_left_directions=left,
+                        r_scale=float(self.cfg.unit_r_scale),
                     )
                 )
                 unit_birth[str(gi)] = {
                     **credit_meta,
                     "p_scale": None if p_scale is None else round(float(p_scale), 4),
                     "birth_cap": self.credit_birth_cap(gi),
+                    "r_scale": round(float(self.cfg.unit_r_scale), 5),
                 }
         elif decision.axis == "rec_rank":
             for gi, kr in sorted(decision.deltas.items()):

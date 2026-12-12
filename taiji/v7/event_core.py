@@ -920,6 +920,8 @@ class V7EventGraphCore(nn.Module):
         seed: int = 41,
         credit_directions: torch.Tensor | None = None,
         p_scale: float | None = None,
+        credit_left_directions: torch.Tensor | None = None,
+        r_scale: float = 0.0,
     ) -> list[str]:
         if k_new <= 0:
             return []
@@ -947,13 +949,29 @@ class V7EventGraphCore(nn.Module):
                     cd = torch.cat([cd, extra], dim=1)
                 raw = cd[:, :k_new]
             else:
+                cols = 0
                 gen = torch.Generator(device=dev).manual_seed(seed)
                 raw = torch.randn(d, k_new, generator=gen, device=dev, dtype=torch.float64)
         else:
+            cols = 0
             gen = torch.Generator(device=dev).manual_seed(seed)
             raw = torch.randn(d, k_new, generator=gen, device=dev, dtype=torch.float64)
-        p_new_cols, _ = torch.linalg.qr(raw)
+        p_new_cols, t_qr = torch.linalg.qr(raw)
         p_new_rows = p_new_cols[:, :k_new].T.to(device=dev, dtype=dt)  # (k_new, d)
+        # A credit birth at zero input is inert for thousands of steps (Adam integrates the
+        # coherent direction only to ~2% of a live unit's norm). With the paired left singular
+        # vectors the newborn starts as the improving rank-1 map -kappa * sum_i u_i v_i^T (a
+        # step opposite the bypass gradient): `P` rows are QR(p) = Q, so `R` columns must be
+        # -kappa * U_c @ T_c^T to keep that pairing through the P-side QR signs.
+        r_new_cols: torch.Tensor | None = None
+        if credit_left_directions is not None and float(r_scale) > 0.0 and cols > 0:
+            lc = credit_left_directions.detach().to(device=dev, dtype=torch.float64)
+            if lc.ndim == 1:
+                lc = lc.unsqueeze(-1)
+            if lc.shape[0] != d and lc.shape[1] == d:
+                lc = lc.T
+            if lc.shape[0] == d and lc.shape[1] >= cols:
+                r_new_cols = -float(r_scale) * (lc[:, :cols] @ t_qr[:, :cols].T)
         if p_scale is not None and float(p_scale) != 1.0:
             # match the live output scale of the group's units (init norm is ~sqrt(d/u), not 1)
             p_new_rows = p_new_rows * float(p_scale)
@@ -1005,6 +1023,8 @@ class V7EventGraphCore(nn.Module):
             self.eta_raw[g, old_u:new_u].fill_(-1.0)
 
         self.P[g, old_u:new_u, :].copy_(p_new_rows)
+        if r_new_cols is not None:
+            self.R[g, :, old_u:new_u].copy_(r_new_cols.to(device=dev, dtype=dt))
         gz_val = (
             float(self.gamma_z_raw[g, :old_u].detach().median().item())
             if old_u > 0

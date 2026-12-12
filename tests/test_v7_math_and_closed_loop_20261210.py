@@ -1878,3 +1878,42 @@ def test_v7_inout_group_fisher_nonzero_for_newborn_unit() -> None:
     assert fisher is not None
     assert float(fisher[u_g - 2].item()) > 0.0
     assert float(fisher[u_g - 1].item()) > 0.0
+
+
+def test_v7_credit_birth_can_carry_the_residual_into_the_input_edge() -> None:
+    """`unit_r_scale` installs R = kappa * u_i paired with P = v_i: an improving rank-1 map."""
+    torch.manual_seed(33)
+    g, d = 0, 64
+    q_u, _ = torch.linalg.qr(torch.randn(d, d))
+    q_v, _ = torch.linalg.qr(torch.randn(d, d))
+    spec = torch.full((d,), 0.01)
+    spec[:3] = torch.tensor([1.0, 0.5, 0.2])
+    credit = (q_u * spec) @ q_v.T
+    u, _, vh = torch.linalg.svd(credit)
+    dec = V7GrowthDecision(should_grow=True, reason="test", axis="units", deltas={g: 3})
+
+    plain = TaijiEventGraphV7(_tiny_v7_cfg())
+    ctrl = V7GrowthController(plain.event_core.n_groups, V7GrowthConfig())
+    ctrl.group_stats[g].static_credit_mat = credit
+    ctrl.apply_growth_plan(plain, dec, seed=5)
+    assert torch.allclose(
+        plain.event_core.R.data[g, :, 16:19], torch.zeros(d, 3), atol=1e-9
+    )  # the neutral birth leaves R at zero
+
+    m = TaijiEventGraphV7(_tiny_v7_cfg())
+    ctrl = V7GrowthController(m.event_core.n_groups, V7GrowthConfig(unit_r_scale=0.05))
+    ctrl.group_stats[g].static_credit_mat = credit
+    applied = ctrl.apply_growth_plan(m, dec, seed=5)
+    core = m.event_core
+    r_new = core.R.data[g, :, 16:19].double()
+    p_new = core.P.data[g, 16:19, :].double()
+    assert torch.allclose(r_new.norm(dim=0), torch.full((3,), 0.05, dtype=torch.float64), atol=1e-6)
+    for i in range(3):
+        # the improving map runs opposite the bypass gradient, so the paired sides must have
+        # opposite signs on their singular vectors (r_i * p_i contributes -kappa u_i v_i^T)
+        assert float((r_new[:, i] @ u[:, i].double()) * (p_new[i] @ vh[i].double())) < 0.0
+    p_scale = float(applied["unit_birth"][str(g)]["p_scale"])
+    m_map = sum(r_new[:, i : i + 1] * p_new[i : i + 1, :] for i in range(3))
+    target = -0.05 * sum(u[:, i : i + 1].double() * vh[i : i + 1, :].double() for i in range(3))
+    assert torch.allclose(m_map, p_scale * target, atol=1e-6)
+    assert applied["unit_birth"][str(g)]["r_scale"] == 0.05

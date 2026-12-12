@@ -1698,6 +1698,8 @@ class TaijiEventGraphV7(nn.Module):
         seed: int = 41,
         credit_directions: torch.Tensor | None = None,
         p_scale: float | None = None,
+        credit_left_directions: torch.Tensor | None = None,
+        r_scale: float = 0.0,
     ) -> dict[str, Any]:
         before_params = self.count_parameters()
         tag = f"g{group_idx}_b{len(self.growth_lineage)}"
@@ -1708,6 +1710,8 @@ class TaijiEventGraphV7(nn.Module):
             seed=seed,
             credit_directions=credit_directions,
             p_scale=p_scale,
+            credit_left_directions=credit_left_directions,
+            r_scale=r_scale,
         )
         ev = {
             "op": "grow_units_neutral",
@@ -1715,6 +1719,7 @@ class TaijiEventGraphV7(nn.Module):
             "k_new": int(k_new),
             "new_unit_ids": new_ids,
             "p_scale": None if p_scale is None else float(p_scale),
+            "r_scale": float(r_scale),
             "before_params": before_params,
             "after_params": self.count_parameters(),
         }

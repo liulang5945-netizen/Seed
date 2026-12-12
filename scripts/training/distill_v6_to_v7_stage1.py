@@ -1188,6 +1188,7 @@ def main() -> None:
     parser.add_argument("--grow-credit-energy-floor", type=float, default=0.03)
     parser.add_argument("--no-unit-credit-init", action="store_true")
     parser.add_argument("--no-unit-p-scale-align", action="store_true")
+    parser.add_argument("--grow-unit-r-scale", type=float, default=0.0)
     parser.add_argument("--grow-unlock-val-shift", type=float, default=0.05)
     parser.add_argument("--grow-max-params", type=int, default=20_000_000)
     parser.add_argument("--grow-max-units-delta", type=int, default=16)
@@ -1363,6 +1364,7 @@ def main() -> None:
         cohort_verify_steps=int(args.grow_cohort_verify_steps),
         unit_credit_init=not bool(args.no_unit_credit_init),
         unit_p_scale_align=not bool(args.no_unit_p_scale_align),
+        unit_r_scale=float(args.grow_unit_r_scale),
         credit_energy_floor=float(args.grow_credit_energy_floor),
         unlock_val_shift=float(args.grow_unlock_val_shift),
         max_params=int(args.grow_max_params),
