@@ -431,13 +431,31 @@ def _antisym_snr_a(
     return round(float(_cos(even, odd)), 6)
 
 
+def _boost_time_integral(boost_mult: float, boost_steps: int, total_steps: int) -> float:
+    """Effective boost-time of the frozen `_schedule_mult` over the window: the exact
+    `sum_t mult(t)`.  The rate law integrates `lr * SNR_a` over THIS, not over
+    `boost * total_steps`: A0's preregistered prediction used the naive product
+    (6000 boost-steps) while the T=1000 cosine schedule actually delivers 3000 - an
+    a-priori computable instrument-spec error, corrected here (A0 measured cos
+    0.9914 against the corrected prediction 0.9917)."""
+    return float(
+        sum(
+            V7ParamGroupWarmupManager._schedule_mult(
+                t, max(1, int(boost_steps)), 1, max(1.0, float(boost_mult))
+            )
+            for t in range(1, int(total_steps) + 1)
+        )
+    )
+
+
 def _rate_law_prediction(
-    *, lr: float, boost: float, snr_a: float, steps: int, r_norm: float
+    *, lr: float, boost: float, snr_a: float, steps: float, r_norm: float
 ) -> dict[str, float]:
     """The section-4.1 closed form as a prediction, not a constant (v1.5):
 
-    `|Delta r|(t) ~ lr * boost * SNR_a * t` and
-    `cos(t) = (|r|^2 - |Dr|^2/4) / (|r|^2 + |Dr|^2/4)`.
+    `|Delta r| ~ lr * boost * SNR_a * steps` with `steps` carrying the schedule's
+    effective boost-time (see `_boost_time_integral`), and
+    `cos = (|r|^2 - |Dr|^2/4) / (|r|^2 + |Dr|^2/4)`.
     """
     dr = float(lr) * float(boost) * max(0.0, float(snr_a)) * float(steps)
     r2 = max(float(r_norm), 1e-12) ** 2
@@ -565,12 +583,15 @@ def _run_arm(
         row["inv1_rel"] = round(_inv1_relative(base, model, val_batches[0]), 8)
         row["snr_a"] = _antisym_snr_a(model, group, recs, batches[:8])
         r_norm = float(np.mean([p["r_plus_norm"] for p in _pair_state(core, group, recs)]))
+        row["boost_time_integral"] = _boost_time_integral(
+            row["boost_mult"], int(boost_steps), len(batches)
+        )
         row.update(
             _rate_law_prediction(
                 lr=lr,
-                boost=row["boost_mult"],
+                boost=1.0,
                 snr_a=row["snr_a"],
-                steps=len(batches),
+                steps=row["boost_time_integral"],
                 r_norm=r_norm,
             )
         )
