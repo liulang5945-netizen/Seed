@@ -44,6 +44,12 @@ from taiji.v8.elastic import (
 )
 from taiji.v8.expr_plane import V7ExprBlock
 from taiji.v8.expr_plane import V7ExpressionPlane as V7ExprPlane
+from taiji.v8.growth_controller import (
+    V7GrowthConfig,
+    V7GrowthController,
+    V7GrowthDecision,
+    V7ParamGroupWarmupManager,
+)
 
 __all__ = [
     "MatryoshkaLinear",
@@ -51,7 +57,11 @@ __all__ = [
     "V7ExprBlock",
     "V7ExprPlane",
     "V7GraphConfig",
+    "V7GrowthConfig",
+    "V7GrowthController",
+    "V7GrowthDecision",
     "V7SerialResidualBlock",
+    "V7ParamGroupWarmupManager",
     "V7_OPTION_KINDS",
     "V7EvidenceContribution",
     "V7SubjectState",
