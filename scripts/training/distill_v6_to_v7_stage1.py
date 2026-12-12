@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import math
 import os
@@ -96,6 +97,52 @@ def _eval_val_v7(
     model.train(was_tr)
     mean_loss = total_loss / max(1, count)
     return mean_loss, mean_loss / math.log(2.0)
+
+
+def _cohort_remove_dval_v7(
+    model: TaijiEventGraphV7,
+    verdicts: list[dict[str, Any]],
+    val_data: np.ndarray,
+    *,
+    n_batches: int,
+    batch_size: int,
+    seq_len: int,
+    device: torch.device,
+    use_bf16: bool,
+    intact_loss: float,
+) -> list[dict[str, Any]]:
+    """Annotate matured cohorts with what losing them would cost right now.
+
+    `remove_dval` = val(without the cohort) - val(intact), measured on a copy through the
+    training prune op: positive means the cohort still carries function at its verdict,
+    negative means it is dead weight. Units only.
+    """
+    annotated: list[dict[str, Any]] = []
+    for verdict in verdicts:
+        rec = dict(verdict)
+        lo, hi = rec.get("lo"), rec.get("hi")
+        group = int(rec.get("group", -1))
+        if rec.get("kind") == "unit" and lo is not None and hi is not None:
+            hi = int(hi)
+            lo = int(lo)
+            in_group = 0 <= group < model.event_core.n_groups
+            if in_group and hi > lo and hi <= int(model.event_core.u_counts[group]):
+                pruned = copy.deepcopy(model)
+                scores = torch.zeros(int(pruned.event_core.u_counts[group]))
+                scores[lo:hi] = -1.0
+                pruned.prune_units_equal_standing_(group, scores, prune_k=hi - lo, min_units=1)
+                pruned_loss, _ = _eval_val_v7(
+                    pruned,
+                    val_data,
+                    n_batches=n_batches,
+                    batch_size=batch_size,
+                    seq_len=seq_len,
+                    device=device,
+                    use_bf16=use_bf16,
+                )
+                rec["remove_dval"] = round(float(pruned_loss) - float(intact_loss), 8)
+        annotated.append(rec)
+    return annotated
 
 
 _REF_STEP_BYTES = 32 * 512
@@ -1847,7 +1894,21 @@ def main() -> None:
                         "val_lcb": round(decision.val_lcb, 6),
                         "val_n_eff": round(decision.val_n_eff, 2),
                         "micro_yield": bool(growth_ctrl.micro_verification_failed),
-                        "cohort_verdicts": growth_ctrl.last_cohort_verdicts,
+                        "cohort_verdicts": (
+                            _cohort_remove_dval_v7(
+                                model,
+                                growth_ctrl.last_cohort_verdicts,
+                                val_ctrl,
+                                n_batches=val_ctrl_batches,
+                                batch_size=args.batch_size,
+                                seq_len=args.seq_len,
+                                device=device,
+                                use_bf16=use_bf16,
+                                intact_loss=ctrl_val_loss,
+                            )
+                            if growth_ctrl.last_cohort_verdicts
+                            else []
+                        ),
                     }
                     print(
                         f"[v7_stage1] grow_diag step={step} axis={decision.axis} reason={decision.reason} "

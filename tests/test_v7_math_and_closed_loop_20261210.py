@@ -1360,17 +1360,18 @@ def test_v7_young_cohorts_survive_prunes_and_resumes() -> None:
     assert ctrl.protected_units(g, 10_600) == young
     assert ctrl.protected_ranks(g, 10_600) == [r0, r0 + 1]  # the other axis is untouched
     ctrl.group_stats[g].ema_unit_fisher = torch.ones(u_now)
-    assert ctrl._verify_cohorts(m, 12_000) == [
-        {
-            "step": 12_000,
-            "group": g,
-            "kind": "unit",
-            "age_steps": 2000,
-            "retention": 1.0,
-            "ineffective": False,
-            "streak": 0,
-        }
-    ]
+    verdicts = ctrl._verify_cohorts(m, 12_000)
+    assert len(verdicts) == 1
+    assert {k: verdicts[0][k] for k in ("step", "group", "kind", "age_steps")} == {
+        "step": 12_000,
+        "group": g,
+        "kind": "unit",
+        "age_steps": 2000,
+    }
+    assert verdicts[0]["retention"] == 1.0 and verdicts[0]["ineffective"] is False
+    assert (verdicts[0]["lo"], verdicts[0]["hi"]) == (u_now - 6, u_now)
+    assert verdicts[0]["median_r_norm"] == 0.0  # neutral births leave the input edges at zero
+    assert verdicts[0]["live_r_norm"] > 0.0
     # Without the keep list the range is no longer addressable: the verdict is dropped.
     ctrl.register_cohorts(m, dec, {"events": [{"group_idx": g, "k_new": 1}]}, step=12_100)
     assert ctrl.record_prune_feedback({g: ["g0_u1"]}) == {g: {"grown_removed": 0}}
@@ -1917,3 +1918,38 @@ def test_v7_credit_birth_can_carry_the_residual_into_the_input_edge() -> None:
     target = -0.05 * sum(u[:, i : i + 1].double() * vh[i : i + 1, :].double() for i in range(3))
     assert torch.allclose(m_map, p_scale * target, atol=1e-6)
     assert applied["unit_birth"][str(g)]["r_scale"] == 0.05
+
+
+def test_v7_cohort_remove_dval_annotates_unit_cohorts_only() -> None:
+    """The verdict carries what losing the cohort costs right now, measured on a copy."""
+    from scripts.training.distill_v6_to_v7_stage1 import (
+        _cohort_remove_dval_v7,
+        _eval_val_v7,
+    )
+
+    torch.manual_seed(35)
+    m = TaijiEventGraphV7(_tiny_v7_cfg())
+    g = 0
+    ctrl = V7GrowthController(m.event_core.n_groups, V7GrowthConfig())
+    dec = V7GrowthDecision(should_grow=True, reason="t", axis="units", deltas={g: 2})
+    ctrl.apply_growth_plan(m, dec, seed=2)
+    u = int(m.event_core.u_counts[g])
+    val = np.random.default_rng(0).integers(0, 200, size=2048).astype(np.uint16)
+    kwargs = dict(n_batches=2, batch_size=4, seq_len=32)
+    intact, _ = _eval_val_v7(m, val, device=torch.device("cpu"), use_bf16=False, **kwargs)
+    verdicts = [
+        {"step": 100, "group": g, "kind": "unit", "lo": u - 2, "hi": u},
+        {"step": 100, "group": g, "kind": "rank", "lo": 0, "hi": 1},
+    ]
+    out = _cohort_remove_dval_v7(
+        m,
+        verdicts,
+        val,
+        device=torch.device("cpu"),
+        use_bf16=False,
+        intact_loss=intact,
+        **kwargs,
+    )
+    assert len(out) == 2 and "remove_dval" in out[0] and "remove_dval" not in out[1]
+    assert abs(out[0]["remove_dval"]) < 1e-4  # a neutral cohort costs nothing at birth
+    assert out[0]["lo"] == u - 2 and out[0]["hi"] == u  # the input verdicts are untouched

@@ -1322,6 +1322,15 @@ class V7GrowthController:
                     st.effective_demand_scale = min(1.0, st.effective_demand_scale * 1.15)
                 else:
                     st.consecutive_ineffective_rank = 0
+                r_med = p_med = live_r = None
+                if is_unit:
+                    r_norms = core.R.detach()[gi, :, lo:hi].norm(dim=0)
+                    p_norms = core.P.detach()[gi, lo:hi, :].norm(dim=1)
+                    r_med = round(float(torch.median(r_norms).item()), 5)
+                    p_med = round(float(torch.median(p_norms).item()), 5)
+                    if lo > 0:
+                        older = core.R.detach()[gi, :, :lo].norm(dim=0)
+                        live_r = round(float(torch.median(older).item()), 5)
                 verdicts.append(
                     {
                         "step": int(step),
@@ -1331,6 +1340,11 @@ class V7GrowthController:
                         "retention": round(retention, 4),
                         "ineffective": ineffective,
                         "streak": streak,
+                        "lo": lo,
+                        "hi": hi,
+                        "median_r_norm": r_med,
+                        "median_p_norm": p_med,
+                        "live_r_norm": live_r,
                     }
                 )
             st.cohorts = pending
