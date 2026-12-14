@@ -122,3 +122,9 @@
 [多模态与物理世界的共同图设计](DESIGN-MULTIMODAL_PHYSICAL_WORLD_20261105.md)说明专用感知、共同对象/时空证据、动作后果和真实反馈的责任；接口前置，媒体训练条件准入，当前CF1不因此获得物理理解能力声明。
 
 [MGW1完整算法候选](SPEC-TAIJI-MGW1_MULTIMODAL_WORLD_20261105.md)与[参考核验/覆盖矩阵](VALIDATION-MGW1_REFERENCE_20261106.md)给出从多模态codec到持续信念、F/H学习、动作规划、表达与生长的确定首profile。定义已补齐，生产工程和任务能力不由数学检查代签。
+
+## 5. `V0–V8` 全代际设计总档案与近期收束（仅作参考索引）
+
+- **[态极全代际架构设计总档案（`V0–V8`）与同步维护硬规约](designs/README.md)**：统一归档 [V0 (`TSK-v8`)](designs/DESIGN-TAIJI-V0_TSK_SUBSTRATE_ARCHIVE.md)、[V1](designs/DESIGN-TAIJI-V1_ARCHIVE.md)、[V2](designs/DESIGN-TAIJI-V2_ARCHIVE.md)、[V3/U2 (`N31–N37`)](designs/DESIGN-TAIJI-V3_U2_ARCHIVE.md)、[V4 (`N38–N44`)](designs/DESIGN-TAIJI-V4_ARCHIVE.md)、[V5 (`N45`)](designs/DESIGN-TAIJI-V5_ARCHIVE.md)、[V6](designs/DESIGN-TAIJI-V6_ARCHIVE.md)、[V7（冻结对照 `v7-frozen`）](designs/DESIGN-TAIJI-V7_ARCHIVE.md) 与 [V8（活跃主线索引）](designs/DESIGN-TAIJI-V8_CURRENT.md)，并强制规定每次架构/算子/协议改动必须同步更新对应设计文档与总索引。
+- [态极 V8 架构与内生动态生长设计稿（`DESIGN-TAIJI-V8_20261212` v1.9）](DESIGN-TAIJI-V8_20261212.md)：Theorem-1 P 侧信用反对称分裂、M34 孪生专用无损合并、Stage-A 语料直构闭式种子、$\Lambda=\sum\eta_{\text{eff}}$ 开放 R2 协议与宏轴让位、无损吞吐加速（CPU `1.41×–1.43×`）、连续 `0~1` `homing` 软校准与比例软回弹、`P` 边界合页去相关与广义 Rayleigh 抗拥挤 `d_p`（8 套 V8 测试共 `72` 项全绿）。
+- [2026-12-11 收束总账（`CONSOLIDATION_20261211`）](CONSOLIDATION_20261211.md)：`v6` 收官、`v7` 冻结（`58,081`）与 `v8` 建包、A0/R1/R2 完整实测记录（见 §9）。

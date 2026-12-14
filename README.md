@@ -30,12 +30,12 @@ Observations → Perception → State, memory and reasoning → Action
      └──────────── Environment feedback and learning ──────┘
 ```
 
-The active research path is the **`taiji-native-event-graph-v6` (`TaijiEventGraphV6`) native event-graph architecture**, implemented in [event_graph_v6.py](taiji/event_graph_v6.py), [event_v6_runtime.py](taiji/event_v6_runtime.py) and [v6_growth_controller.py](taiji/v6_growth_controller.py):
+The active research path is the **`taiji-native-event-graph-v8` (`TaijiEventGraphV8`, [DESIGN-TAIJI-V8](plans/reference/DESIGN-TAIJI-V8_20261212.md)) self-contained native event-graph architecture** (cleanly decoupled from frozen `v7` and trained from zero), implemented under [`taiji/v8/`](taiji/v8/) ([model.py](taiji/v8/model.py), [event_core.py](taiji/v8/event_core.py), [growth_controller.py](taiji/v8/growth_controller.py), [homeostasis.py](taiji/v8/homeostasis.py), [analytic_seed.py](taiji/v8/analytic_seed.py)):
 
-- **Shared additive event bus and byte organ:** raw UTF-8 input (259 base symbols), causal convolutions and four-byte patches feeding a shared `d_model` additive bus with `d_ref`-anchored `scale_floor_norm_v6` (removing the `v5` `8d+5` concatenation bottleneck).
-- **Multi-timescale recurrent event graph and sliding context:** four timescale-banded event groups (`taus = [0.1, 1.0, 10.0, 100.0]`), low-rank recurrence, serial SwiGLU residual transforms (`serial_stages` / `expr_layers`) and an expandable sliding working-buffer attention horizon (`work_buffer_cap`), paired with scoped ridge-regression evidence memory supporting exact revocation and object binding.
-- **Noise-immune 5-axis zero-perturbation natural growth and equal-standing pruning:** fixed-weight split-half gradient coherence probes (`_probe_fixed_weight_coherence_v6`) trigger demand-driven online expansion along `units → rec_rank → serial_stage / expr_layer → bus_dim → window / evidence_head` with strict local-axis gating, AdamW moment preservation and ineffective-growth circuit breakers, while Taylor-EMA equal-standing pruning trims redundant units with automatic rollback.
-- **22-rule live runtime parity:** [V6SubjectSession](taiji/event_v6_runtime.py) hosts `TaijiEventGraphV6` with full §41.16 persistent subject-state serialization, evidence lineage, dependency propagation and cross-event microstep semantics; earlier `taiji-native-event-graph-v5` ([event_graph_v5.py](taiji/event_graph_v5.py)), `taiji-native-byte-group-v4` ([native_cognitive_backbone.py](taiji/native_cognitive_backbone.py)) and `TSK-v8` remain predecessor and compatibility paths (see [code wiki](TAIJI_CODE_WIKI.md)).
+- **Self-contained multi-timescale event graph & DeltaNet expression plane:** retains the V5 five-operator continuous-time kernel (22-rule runtime parity), 3D vectorized event groups (`taus = [0.1, 1.0, 10.0, 100.0]`) with bypass `W_w`, `CausalDepthwiseConv1d + Chunkwise-WY GatedDeltaNet`, `d_ref`-anchored normalization, Matryoshka prefix energy conservation, and zero-overhead `dL/dg_k` homeostatic gates.
+- **Theorem-1 P-side credit antisymmetric split, anti-crowding `d_p`, & three-state `merge_dval` lifecycle:** `grow_units_split_p_` splits top-Fisher units along the `float64` SVD orthogonal residual credit direction `M_eff` (`P`/`W_out` halved for exact zero-perturbation birth, `(½m, ¼v)` input moment inheritance, local `3×` twin boost), with generalized Rayleigh anti-crowding whitening (`twin_dp_crowding_beta=2.0`) against crowded group `P` directions, active-slice margin-hinge `P` decorrelation (`compute_event_core_p_decorr_loss`, default `weight=1e-3` / `margin=0.25` under R2), and batch-paired `merge_dval` / `M34` twin-scoped lossless merge (`keep`, `defer` pruning shield, `graduate_neutral`, and macro-axis yield on `merge`/`merge_undiff`).
+- **Corpus-direct Stage-A analytic seed & R2 Optimization Action protocol (`--r2-protocol`):** [analytic_seed.py](taiji/v8/analytic_seed.py) (`build_v8_corpus_seed_model`) derives a compact, zero-preset topology directly from null-denoised multi-lag Hellinger and multi-horizon patch Hankel CCA spectra and constructs unsaturated, orthogonal initial weights without backward passes; R2 auto-enables `--corpus-seed`, unifies cadence under Optimization Action $\Lambda = \sum \eta_{\text{eff}}$ (open NW slopes `0.030 / 0.025 / 0.10`), continuous `0~1` `homing` secant/bisect + proportional soft-rebound homeostasis (`min_gate_tol=0.03`), adaptive-floor 1st-order dead-unit backoff pruning (`select_dead_indices`, `prune_min_batch=4`), `capacity_ceiling_gate`, and lossless CPU/GPU throughput optimizations.
+- **Frozen control arm, generation archive, & predecessor paths:** `taiji/v7` (`step=58,081`, `best_v7.pt val=1.3299 / 1.9187 bpb`) is frozen as the parallel control arm; earlier [event_graph_v6.py](taiji/event_graph_v6.py), [event_graph_v5.py](taiji/event_graph_v5.py), `v4`, and `TSK-v8` remain predecessor/compatibility paths (see [per-generation design archive V0–V8](plans/reference/designs/README.md) and [code wiki](TAIJI_CODE_WIKI.md)).
 
 ## What is in this repository
 
@@ -59,29 +59,29 @@ python -m pip install -e ".[dev]"
 python -m pytest tests/seed/test_project_identity.py -q
 ```
 
-### Train, evaluate, or load the current v6 event graph
+### Train or load the current v8 event graph (and legacy v6 compatibility)
 
 Prepared local/cloud checkpoints and binary datasets are stored outside Git under `data/`. Using Python 3.12+ and PyTorch:
 
-```powershell
-# Local Windows CPU Stage-1 annealed V5->V6 distillation / seamless resume / 4-pillar capability eval
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/training/run_local_v6_stage1.ps1 -Mode continue -ContinueLrSchedule -Steps 14800 -MaxHours 3 -GrowMaxParams 20000000
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/training/run_local_v6_stage1.ps1 -Mode eval -UseBest
+```bash
+# V8 Stage-1 R2 unified protocol from zero (corpus-direct compact seed + Lambda action clock + 1st-order dead-unit backoff prune + capacity ceiling gate)
+python -m scripts.training.train_v8_stage1 --r2-protocol --enable-equal-prune --train-bin data/colab_l4_bundle_v9/train_v9_curriculum_zh.bin --val-bin data/colab_l4_bundle_v9/val_v9_curriculum_zh.bin --out-dir data/v8_stage1_r2
 ```
 
 ```python
 import torch
-from taiji.event_graph_v6 import TaijiEventGraphV6
-from taiji.event_v6_runtime import V6SubjectSession
+from taiji.v8 import TaijiEventGraphV8
 
-ck = torch.load("data/v6_stage1_local/best_v6.pt", map_location="cpu", weights_only=False)
-model = TaijiEventGraphV6.from_capsule(ck["capsule"], device="cpu")
-session = V6SubjectSession(model)
-reply = session.feed_text_stream("清晨的阳光洒在湖面上，", max_new_bytes=64)
-print(reply["generated_text"])
+ck = torch.load("data/v8_stage1_r1/best_v8.pt", map_location="cpu", weights_only=False)
+model = TaijiEventGraphV8.from_capsule(ck["capsule"], device="cpu")
 ```
 
-This is a stateful byte-level event-graph research interface, not a qualified general-purpose chat model.
+```powershell
+# Compatibility path: predecessor v6 Stage-1 local continuation and capability eval
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/training/run_local_v6_stage1.ps1 -Mode continue -ContinueLrSchedule -Steps 14800 -MaxHours 3 -GrowMaxParams 20000000
+```
+
+These are stateful byte-level event-graph research interfaces, not qualified general-purpose chat models.
 
 ### Compatibility: load the earlier v4 backbone
 
@@ -137,16 +137,14 @@ Client setup and build instructions are in [Taiji Harness contributing](taiji-ha
 
 ## Recent research
 
-As of **2026-12-11**, development has progressed from the `v4` / `N38–N39` exploration into **`v5` validation, `v6` live multi-axis growth, and the in-progress `TaijiEventGraphV7` modular rewrite** ([distill_v5_to_v6_stage1.py](scripts/training/distill_v5_to_v6_stage1.py), [eval_v6_capability_suite.py](scripts/training/eval_v6_capability_suite.py); v7 lives in the `taiji/v7` package with `distill_v6_to_v7_stage1.py`, both not yet committed):
+As of **2026-12-14**, research has finalized the `v5 → v6 → v7` Stage-1 comparison baseline, closed V8 R1, established the [V0–V8 per-generation design archive](plans/reference/designs/README.md), and advanced V8 R2 to `v1.9` ([DESIGN-TAIJI-V8](plans/reference/DESIGN-TAIJI-V8_20261212.md), [CONSOLIDATION_20261211](plans/reference/CONSOLIDATION_20261211.md) §9):
 
-- **`v5` baseline and live equal-standing pruning (`2026-12-04 – 2026-12-08`):** `v5_r11` on Colab L4 (`20,836,059` total / `10,343,165` Stage-1 active parameters at `step=220,301`) verified live equal-standing unit pruning (`20,853,192 → 20,836,059` at `step=215,801`) and reached `val_select=1.4307` (`2.0640 bpb`) on the 1.0B-byte `v9` curriculum corpus ([build_v9_curriculum_zh_bin.py](scripts/training/build_v9_curriculum_zh_bin.py)).
-- **`v6` architecture, 22-rule parity and annealed `v5 → v6` distillation (`2026-12-08 – 2026-12-10`):** removing `v5`'s `8d+5` bus bottleneck yielded an `8,078,173`-parameter `v6_seed_small` model (`2,892,227` Stage-1 active parameters, `3.58×` fewer active parameters than `v5_r11`). Trained locally on CPU (`B=32, L=512`, 3k annealed distillation steps followed by pure `v6`), it surpassed `v5_r11` by `step=50,200` (`val_select=1.4028 / 2.0238 bpb`, `val_v9_16x8x512=1.9325 bpb`, all six domain probes improved). Full V6+V5 suite stands at `87` passing unit tests.
-- **First live zero-perturbation natural growth milestone (`2026-12-10`):** fixed-weight split-half coherence probes replaced AdamW step-to-step zigzag measurements, enabling the `8.08M` `v6` seed to detect a confirmed training plateau at `step=64,000` (`val_slope=-6.2e-5, t=-0.453, bus_coh=0.254`), execute online zero-perturbation `bus_dim` expansion (`d_model: 192 → 224`, `8,078,173 → 10,785,277` params) with preserved optimizer moments and zero loss disruption (`val: 1.3757 → 1.3758`), and break through the old ceiling within 1,200 steps to `val_select=1.3723` (`1.9798 bpb`, `ctrl=1.3860`) at `step=65,200`. The controller was then refined for strict light-to-heavy escalation (`units → rec_rank → serial_stage / expr_layer → bus_dim(step=16) → window / evidence_head`, `pressure_threshold=0.45`) and training resumed seamlessly from `step=65,200`.
-- **`v6` closeout after its first natural growth (`2026-12-10 – 2026-12-11`):** the resumed run stopped cleanly at its wall-clock limit (`step=75,310`, `10,800 s`) with the single zero-perturbation `bus_dim` expansion kept and no unit pruning. The closing scorecard of the `10,785,277`-parameter model reports `val_v9_16x8x512=1.8633 bpb`, context `128/256/512 = 2.0573/2.0175/1.9599 bpb`, in-context copy `gap75 +0.6273 bpb`, world-prediction `cos_next=0.9342`, and six-domain `bpb` `modern_zh 1.3837 / qa 1.9537 / math 1.6017 / python 2.2881 / english 1.7363 / classical 2.7335`. Decoupled continuous homeostatic self-calibration (continuous `g in [0,1]` gating, resting-equilibrium retention, zero-perturbation excision of redundant blocks) and device-activation profiles were then implemented for `v6` but are not committed yet.
-- **`v7` modular rewrite and stage-1 distillation (`2026-12-10 – 2026-12-11`, in progress, not yet committed):** cognition was split into the `taiji/v7` package: an expression plane with causal depthwise convolution plus gated-DeltaNet recurrence, Matryoshka elastic projections with prefix-energy conservation, homeostatic gate banks, a Newey–West growth controller, twelve runtime ports, and ephemeral device-activation profiles over one weight set. An expression-backend benchmark selected `gated_deltanet` (`v7_seed_224`, `6.08M` parameters, `val_v9=3.2646 bpb` on the 600-step upper-bound corpus, `305 ms/step` with no NaNs). Stage-1 annealed `v6 → v7` distillation ran to `step=15,200` with two equal-standing prunes (`6,076,199 → 5,938,035` parameters), and a pure-`v7` continuation reached `step=12,800` before the process exited without a persisted log (resume point `latest_v7.pt`). `val_v9=2.1066 bpb` at `opt_step=11,800` is an intermediate reading, not a capability verdict.
+- **`v5 → v6 → v7` control baseline frozen (`2026-12-04 – 2026-12-13`):** `v6_seed_small` demonstrated zero-perturbation `bus_dim 192→224` expansion (`val_v9_16x8x512=1.8633 bpb`); `taiji/v7` completed R1–R3 through `step=58,081` (`best_v7.pt` at `step=57,881`, `val=1.3299 / 1.9187 bpb`, `9.20M` params, 4 surviving macro growths, `0/201=0.0%` zero-init micro retention) and is frozen as the Stage-B control arm.
+- **`v8` self-contained R1 closure & lossless throughput pass (`2026-12-13 – 2026-12-14`):** four-arm A0 benchmarking directly separated `v7_split_R` (`SNR_a=-0.095, cos=0.9978`) from `v8_split_P_lr` (`SNR_a=+0.452, cos=0.9914`); the from-zero V8 R1 curve (`data/v8_stage1_r1/`) closed cleanly at `step=58,081` (`val=1.3377 / 1.9298 bpb`, `best=1.3374 @57.2k`, `6.72M` params = `−27%` vs V7 R3, 6 growths + 7 prunes, full 5-channel twin lifecycle). A lossless throughput optimization pass measured **`+41.0% (1.41×)`** on `R2_1.2M` (`10,664.8→15,040.8 bps`) and **`+43.0% (1.43×)`** on `R1_6.4M` (`3,044.0→4,351.6 bps`) on local 4-thread CPU (`test_v8_throughput_parity_20261213.py`; CUDA fused/TF32/`compile` paths code-verified and unit-tested).
+- **Compact Stage-A corpus seed, open R2 4-axis growth, & `0~1` soft-calibration / `P`-decorr upgrades (`2026-12-13 – 2026-12-14`):** [analytic_seed.py](taiji/v8/analytic_seed.py) derives a `1,210,426` (`1.21M`) compact topology (`v9` Chinese bytes, step-0 `val=2.9820 / 4.3022 bpb` vs random `5.5940 / 8.0704`). Opening R2 Optimization Action plateau thresholds (`0.030/0.025/0.10`) and yielding to macro axes on `merge`/`merge_undiff` drove **11 natural growths across all 4 axes** (`step=58,081` static `1.5745/2.2715` → `step=94,175` `1.4133/2.0390 bpb`, `1.21M→2.30M`), with causal ablations confirming real load-bearing depth (`expr_layer[1] +0.13692`, `bus_head[3] +0.09637`, `serial_stage[1]` 13× + natural `0.50→0.75→1.00` rebound); continuous `0~1` `homing` calibration, margin-hinge `P` decorrelation, and generalized Rayleigh anti-crowding `d_p` are active in hot-restarted R2 (`step=94,525 val=1.4109 / 2.0355 bpb`, local in-progress CPU reading). All `72` tests across the `8` V8 suites plus `black / ruff / mypy` pass.
 - **Bounded historical baselines (`N31–N37`) and `v4 / N38–N39` runtime lineage:** earlier bounded scopes (`N31–N37`), the [N36 takeover package](plans/reference/CLOSEOUT-N36_20261126.md) (`5/5`), [N37 operational state machine](plans/reference/CLOSEOUT-N37_20261126.md) (`6/6`), `N38` v4 L4 snapshot (`22,693,675` params, `opt_step=3750`) and `N39` runtime bridge remain preserved for regression traceability ([N39–N42 roadmap](plans/reference/PLAN-N39-N42_NATIVE_CLOSED_LOOP_LIVING_REFLEX_20261202.md)).
 
-Open-vocabulary general Chinese dialogue, reliable multi-step arithmetic/logical reasoning, long-context generalization beyond the local training sequence length, real multimodal/physical control and complete autonomous development remain **unconfirmed**; small-capacity checkpoints still exhibit greedy repetition on reasoning/memory prompts and require scaled cloud training, multi-round growth and Stage-2/3 closed-loop training. Historical scope boundaries are recorded in [CONSOLIDATION_20261126](plans/reference/CONSOLIDATION_20261126.md); the `v6 → v7` checkpoint state, the quality baseline of 2026-12-10, and the open risks are consolidated in [CONSOLIDATION_20261211](plans/reference/CONSOLIDATION_20261211.md).
+Open-vocabulary general Chinese dialogue, reliable multi-step arithmetic/logical reasoning, long-context generalization beyond the local training sequence length, real multimodal/physical control, completed `v8` Stage-B 3-arm comparison (including an equal-parameter preallocated control), and complete autonomous development remain **unconfirmed**; scaled Stage-B runs and Stage-2/3 closed-loop training are still required. Historical scope boundaries and full consolidation ledgers are recorded in [DESIGN-TAIJI-V8](plans/reference/DESIGN-TAIJI-V8_20261212.md), [per-generation archive V0–V8](plans/reference/designs/README.md), [CONSOLIDATION_20261126](plans/reference/CONSOLIDATION_20261126.md) and [CONSOLIDATION_20261211](plans/reference/CONSOLIDATION_20261211.md).
 
 ## Read more
 
@@ -154,8 +152,10 @@ Open-vocabulary general Chinese dialogue, reliable multi-step arithmetic/logical
 - [Project map](docs/README.md): find documentation by purpose.
 - [Core requirements](plans/active/TAIJI_CORE_REQUIREMENTS.md): the long-term goals and design principles.
 - [Architecture design](plans/active/TAIJI_NATIVE_ARCHITECTURE_V1.md): cognitive components and their contracts.
+- [Per-generation design archive (V0–V8)](plans/reference/designs/README.md): version-by-version architecture specs and sync maintenance rules.
+- [V8 architecture & R2 design (v1.9)](plans/reference/DESIGN-TAIJI-V8_20261212.md): `taiji/v8/` specifications, red-team proofs and R2 protocol.
 - [Active plans](plans/active/PLAN_INDEX.md) and [research reports](reports/README.md): ongoing work and supporting evidence.
-- [Consolidation 2026-12-11](plans/reference/CONSOLIDATION_20261211.md): `v6` closeout, `v7` opening and the 2026-12-10 quality baseline.
+- [Consolidation 2026-12-11](plans/reference/CONSOLIDATION_20261211.md): `v6 → v7 → v8` ledger, quality baselines and open risks.
 - [Folder structure](docs/FOLDER_STRUCTURE_RULES.md) and [repository hygiene](docs/REPO_HYGIENE_RULES.md): where contributions and artifacts belong.
 
 ## License

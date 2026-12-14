@@ -8,8 +8,8 @@
 | --- | --- |
 | 了解整个项目及成熟度 | [全项目评估](../plans/reference/PROJECT_WIDE_ASSESSMENT_20261014.md)（2026-10-14 快照） |
 | 理解长期目标 | [核心需求](../plans/active/TAIJI_CORE_REQUIREMENTS.md) |
-| 理解认知架构 | [原生架构](../plans/active/TAIJI_NATIVE_ARCHITECTURE_V1.md)、[代码 Wiki](../TAIJI_CODE_WIKI.md) |
-| 查看当前主线与下一步 | [主线总纲](../plans/MAINLINE.md)、[2026-11-26 全局收束](../plans/reference/CONSOLIDATION_20261126.md)、[当前执行](../plans/active/roadmap/03_CURRENT_EXECUTION.md) |
+| 理解认知架构 | [原生架构](../plans/active/TAIJI_NATIVE_ARCHITECTURE_V1.md)、[V8 设计定稿（v1.9）](../plans/reference/DESIGN-TAIJI-V8_20261212.md)、[全代际设计档案（V0–V8）](../plans/reference/designs/README.md)、[代码 Wiki](../TAIJI_CODE_WIKI.md) |
+| 查看当前主线与下一步 | [主线总纲](../plans/MAINLINE.md)、[2026-12-11 算法演进总账](../plans/reference/CONSOLIDATION_20261211.md)、[2026-11-26 全局收束](../plans/reference/CONSOLIDATION_20261126.md)、[当前执行](../plans/active/roadmap/03_CURRENT_EXECUTION.md) |
 | 查看详细计划与旧计划去向 | [10详细计划](../plans/active/roadmap/10_CONTINUOUS_CAPABILITY_EXECUTION_PLAN.md)、[17衔接矩阵](../plans/reference/delivery-runs/20261021-n-mainline/artifacts/17-plan-transition-and-reconciliation.md) |
 | 查实验规格、裁决和评估 | [参考件索引](../plans/reference/README.md)、[研究完成度](../plans/reference/N_MAINLINE_COMPLETION_AUDIT_20261011.md)（含后继追加） |
 | 查产品收官范围及遗留 | [阶段收束](../plans/reference/M0_M7_PROJECT_CONSOLIDATION_20261006.md)、[M6 批准书](../plans/reference/M6_SCOPE_EXCLUSION_APPROVAL_20261006.md) |

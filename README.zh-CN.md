@@ -30,12 +30,12 @@ Taiji 的设计围绕五个相互关联的方向展开：
    └──────── 环境反馈与学习 ──────────┘
 ```
 
-当前活跃研究主线是 **`taiji-native-event-graph-v6`（`TaijiEventGraphV6`）原生事件图架构**，核心实现见 [event_graph_v6.py](taiji/event_graph_v6.py)、[event_v6_runtime.py](taiji/event_v6_runtime.py) 与 [v6_growth_controller.py](taiji/v6_growth_controller.py)：
+当前活跃研究主线是 **`taiji-native-event-graph-v8`（`TaijiEventGraphV8`，[DESIGN-TAIJI-V8](plans/reference/DESIGN-TAIJI-V8_20261212.md)）自含原生事件图架构**（以冻结的 `v7` 为对照组，零补丁自含抽取并从零训练），核心实现位于 [`taiji/v8/`](taiji/v8/)（[model.py](taiji/v8/model.py)、[event_core.py](taiji/v8/event_core.py)、[growth_controller.py](taiji/v8/growth_controller.py)、[homeostasis.py](taiji/v8/homeostasis.py)、[analytic_seed.py](taiji/v8/analytic_seed.py)）：
 
-- **共享加法事件总线与字节器官**：原始 UTF-8 字节输入（259 个基础符号）、因果卷积与 4 字节 patch，接入共享 `d_model` 加法总线，并用锚定 `d_ref` 的 `scale_floor_norm_v6` 消除 `v5` 中 `8d+5` 宽拼接瓶颈。
-- **多尺度递归事件图与可扩展滑窗上下文**：四个时间常数分层事件群（`taus = [0.1, 1.0, 10.0, 100.0]`）、低秩递归、串联 SwiGLU 残差阶段（`serial_stages` / `expr_layers`）及可扩展工作记忆滑窗注意力（`work_buffer_cap`），配合支持作用域隔离、精确撤销与对象绑定的岭回归证据记忆。
-- **抗噪五轴零扰动自然生长与等权修剪**：通过固定权重分半梯度相干探针（`_probe_fixed_weight_coherence_v6`）过滤步间噪声，按由轻到重顺序（`units → rec_rank → serial_stage / expr_layer → bus_dim → window / evidence_head`）在线零扰动按需生长，并配套局部轴防跨级门控、无效生长熔断器与基于 Taylor EMA 的等权修剪（验证回退自动回滚）。
-- **22 条运行时合同全对齐**：[V6SubjectSession](taiji/event_v6_runtime.py) 完整对齐 §41.16 持久化状态、证据溯源、依赖传播与跨事件微步语义；早期 `taiji-native-event-graph-v5`（[event_graph_v5.py](taiji/event_graph_v5.py)）、`taiji-native-byte-group-v4`（[native_cognitive_backbone.py](taiji/native_cognitive_backbone.py)）与 `TSK-v8` 保留为前代与兼容路径（历史文档见 [代码 Wiki](TAIJI_CODE_WIKI.md)）。
+- **自含多尺度事件图与 DeltaNet 混合表达面**：继承 V5 五算子连续时间内核（22 条运行时规则全对齐）、3D 向量化事件群（`taus = [0.1, 1.0, 10.0, 100.0]`）＋独立旁路 `W_w`、`CausalDepthwiseConv1d + Chunkwise-WY GatedDeltaNet` 混合表达层，以及 `d_ref` 锚定缩放、Matryoshka 前缀能量对齐与零开销 autograd `dL/dg_k` 连续稳态门。
+- **Theorem-1 P 侧信用反对称分裂、抗拥挤 `d_p` 与三态 `merge_dval` 生命周期**：唯一微单元生长算子 `grow_units_split_p_` 在奇偶滞后信用方向 `M_eff` 上结合广义 Rayleigh 商抗拥挤白化（`twin_dp_crowding_beta=2.0`）分裂出对称孪生对（`W_out`/`P` 对半、精确零前向扰动、R 侧继承 `(½m, ¼v)`、局部 `3×` 助推），配合活跃切片边界合页 `P` 余弦去相关正则（`compute_event_core_p_decorr_loss`，R2 下默认 `weight=1e-3 / margin=0.25`）与批级配对 `merge_dval` / `M34` 无损回并（支持 `keep`、`defer` 免剪保护、`graduate_neutral` 共训毕业及 `merge`/`merge_undiff` 时让位宏观轴）。
+- **语料直构 Stage-A 闭式种子与 R2 优化作用量统一协议（`--r2-protocol`）**：[analytic_seed.py](taiji/v8/analytic_seed.py)（`build_v8_corpus_seed_model`）直接基于去噪多滞后 Hellinger 与多尺度 patch Hankel CCA 谱零预设推导紧凑小拓扑并纯前向构造低冗余初始权重；R2 默认启用 `--corpus-seed`，以优化作用量 $\Lambda=\sum\eta_{\text{eff}}$ 统一节拍（开放平台门限 `0.030/0.025/0.10`）、连续 `0~1` `homing` 软归位与比例软回弹稳态门（`min_gate_tol=0.03`）、自适应地板一阶死单元退避修剪、真实容量上限门控与前后向等价 CPU/GPU 吞吐优化。
+- **对照组、全代际档案与前代兼容性**：`taiji/v7`（阶段一 R3 跑至 `step=58,081`，`best_v7.pt val=1.3299 / 1.9187 bpb`）冻结作为平行对照臂；早期 [taiji/event_graph_v6.py](taiji/event_graph_v6.py)、[event_graph_v5.py](taiji/event_graph_v5.py)、`v4` 与 `TSK-v8` 保留为前代与兼容路径（详见[全代际设计档案 V0–V8](plans/reference/designs/README.md)与[代码 Wiki](TAIJI_CODE_WIKI.md)）。
 
 ## 仓库里有什么
 
@@ -59,29 +59,29 @@ python -m pip install -e ".[dev]"
 python -m pytest tests/seed/test_project_identity.py -q
 ```
 
-### 训练、评测或加载当前 v6 事件图
+### 训练或加载当前 v8 事件图（与兼容 v6 路径）
 
 本地/云端 checkpoint 与二进制语料存放在 Git 之外的 `data/` 目录。使用 Python 3.12+ 与 PyTorch：
 
-```powershell
-# 本地 Windows CPU 阶段一退火蒸馏 / 无缝续训 / 四支柱能力评测
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/training/run_local_v6_stage1.ps1 -Mode continue -ContinueLrSchedule -Steps 14800 -MaxHours 3 -GrowMaxParams 20000000
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/training/run_local_v6_stage1.ps1 -Mode eval -UseBest
+```bash
+# V8 阶段一 R2 统一协议冷启（语料直构紧凑小种子 + Λ 作用量时钟 + 自适应一阶死单元退避修剪 + 容量上限门控）
+python -m scripts.training.train_v8_stage1 --r2-protocol --enable-equal-prune --train-bin data/colab_l4_bundle_v9/train_v9_curriculum_zh.bin --val-bin data/colab_l4_bundle_v9/val_v9_curriculum_zh.bin --out-dir data/v8_stage1_r2
 ```
 
 ```python
 import torch
-from taiji.event_graph_v6 import TaijiEventGraphV6
-from taiji.event_v6_runtime import V6SubjectSession
+from taiji.v8 import TaijiEventGraphV8
 
-ck = torch.load("data/v6_stage1_local/best_v6.pt", map_location="cpu", weights_only=False)
-model = TaijiEventGraphV6.from_capsule(ck["capsule"], device="cpu")
-session = V6SubjectSession(model)
-reply = session.feed_text_stream("清晨的阳光洒在湖面上，", max_new_bytes=64)
-print(reply["generated_text"])
+ck = torch.load("data/v8_stage1_r1/best_v8.pt", map_location="cpu", weights_only=False)
+model = TaijiEventGraphV8.from_capsule(ck["capsule"], device="cpu")
 ```
 
-这是有状态字节级事件图研究入口，不是已通过通用对话验收的聊天模型。
+```powershell
+# 兼容路径：前代 v6 阶段一本地继续与能力评测
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/training/run_local_v6_stage1.ps1 -Mode continue -ContinueLrSchedule -Steps 14800 -MaxHours 3 -GrowMaxParams 20000000
+```
+
+以上均为有状态字节级事件图研究入口，不是已通过通用对话验收的聊天模型。
 
 ### 兼容路径：加载早期 v4 骨干
 
@@ -137,16 +137,14 @@ python scripts/taiji_n37_ops.py init-ops --bundle-dir ./taiji_bundle --initial-s
 
 ## 近期成果
 
-截至 **2026-12-11**，项目主线已从 `v4` / `N38–N39` 演进至 **`v5` 验证闭环、`v6` 真实多轴自主生长，以及正在进行的 `TaijiEventGraphV7` 模块化重写**（[distill_v5_to_v6_stage1.py](scripts/training/distill_v5_to_v6_stage1.py)、[eval_v6_capability_suite.py](scripts/training/eval_v6_capability_suite.py)；v7 位于 `taiji/v7` 包与 `distill_v6_to_v7_stage1.py`，尚未提交）：
+截至 **2026-12-14**，项目主线已完成 `v5 → v6 → v7` 阶段一冻结收束与 V8 R1 完整曲线，建立[全代际架构设计档案（V0–V8）与同步规约](plans/reference/designs/README.md)，并将 **`taiji/v8/` 推进至 `v1.9`（无损吞吐加速、R2 开放平台四轴实测生长、`0~1` 连续软校准、`P` 去相关与抗拥挤 `d_p`）**（[DESIGN-TAIJI-V8](plans/reference/DESIGN-TAIJI-V8_20261212.md)、[CONSOLIDATION_20261211](plans/reference/CONSOLIDATION_20261211.md) §9）：
 
-- **`v5` 基线与在线等权修剪验证（`2026-12-04 – 2026-12-08`）**：Colab L4 上的 `v5_r11`（`20,836,059` 总参数 / 阶段一 `10,343,165` 活跃参数，跑至 `step=220,301`）跑通了在线等权单元修剪（`step=215,801` 从 `20,853,192` 精简至 `20,836,059` 而不损验证集），在 1.0B 字节 `v9` 课程语料（[build_v9_curriculum_zh_bin.py](scripts/training/build_v9_curriculum_zh_bin.py)）同口径验证集达到 `val_select=1.4307`（`2.0640 bpb`）。
-- **`v6` 架构、22 条运行时对齐与 `v5 → v6` 退火蒸馏（`2026-12-08 – 2026-12-10`）**：去除 `v5` 的 `8d+5` 总线拼接瓶颈后，`8,078,173` 参数的 `v6_seed_small`（阶段一仅 `2,892,227` 活跃参数，不到 `v5_r11` 活跃参数的 1/3.5）在本地 CPU（`B=32, L=512`，前 3k 步退火蒸馏 + 纯 `v6` 续训）于 `step=50,200` 正式反超 `v5_r11`：`val_select=1.4028`（`2.0238 bpb`）、`val_v9_16x8x512=1.9325 bpb`、六大领域探针全线下降；V6+V5 全套共 `87` 项单测全部通过。
-- **首次真实训练零扰动自然生长里程碑（`2026-12-10`）**：以固定权重分半梯度相干探针替代易受 AdamW 步间振荡影响的滑动 EMA 后，`8.08M` 的 `v6` 种子于 `step=64,000` 自主识别验证集确认平台期（`val_slope=-6.2e-5, t=-0.453, bus_coh=0.254`），在线触发零扰动全局总线扩宽 `bus_dim`（`d_model: 192 → 224`，参数 `8,078,173 → 10,785,277`）并无损迁移 AdamW 动量（迁移前后 `val: 1.3757 → 1.3758` 无抖动）；仅 1,200 步后即于 `step=65,200` 打破旧天花板跌至 `val_select=1.3723`（`1.9798 bpb`, `ctrl=1.3860`）。随后控制器微调为严格“由轻到重”升级链条（`units → rec_rank → serial_stage / expr_layer → bus_dim(step=16) → window / evidence_head`，`pressure_threshold=0.45`），已从 `step=65,200` 无缝恢复长训。
-- **`v6` 首轮生长后的收束（`2026-12-10 – 2026-12-11`）**：续训到 `step=75,310` 触发 `10,800 s` 墙钟后**干净停止**，唯一一次零扰动 `bus_dim` 扩宽保留、未触发等权修剪。收尾 scorecard（`10,785,277` 参数）读数：`val_v9_16x8x512=1.8633 bpb`、上下文 `128/256/512 = 2.0573/2.0175/1.9599 bpb`、in-context 复制 `gap75 +0.6273 bpb`、世界预测 `cos_next=0.9342`、六域 `bpb` 为 `modern_zh 1.3837 / qa 1.9537 / math 1.6017 / python 2.2881 / english 1.7363 / classical 2.7335`。随后实现了**与修剪解耦的连续稳态自校准**（`g∈[0,1]` 连续门控、resting equilibrium 保留、零扰动物理切除冗余块）与**设备激活 profile**，尚未提交。
-- **`v7` 模块化重写与阶段一蒸馏（`2026-12-10 – 2026-12-11`，在飞、未提交）**：认知拆到 `taiji/v7` 包——表达面改为 causal depthwise conv + gated-DeltaNet 递归、Matryoshka 弹性投影与**前缀能量守恒**、稳态 gate bank、Newey–West 生长检验、12 个运行时端口，以及同一权重上的临时**设备激活 profile**。表达后端基准选定 `gated_deltanet`（`v7_seed_224`，`6.08M` 参数，600 步上界语料 `val_v9=3.2646 bpb`、`305 ms/step`、无 NaN）。阶段一 `v6 → v7` 退火蒸馏跑至 `step=15,200`、两次等权修剪（`6,076,199 → 5,938,035` 参数），随后纯 `v7` 续训到 `step=12,800` 时进程退出（未落日志；续跑点 `latest_v7.pt` 已留）；`opt_step=11,800` 处 `val_v9=2.1066 bpb` 属**中间态读数，不是能力判词**。
-- **历史有界主线（`N31–N37`）与 `v4 / N38–N39` 谱系沉淀**：前期有界范围确认（`N31–N37`）、[N36 交付接管包](plans/reference/CLOSEOUT-N36_20261126.md)（`5/5`）、[N37 运营状态机](plans/reference/CLOSEOUT-N37_20261126.md)（`6/6`）、`N38` v4 L4 快照（`22,693,675` 参数，`opt_step=3750`）与 `N39` 运行时桥接代码完整保留用于回归对照（[N39–N42 路线](plans/reference/PLAN-N39-N42_NATIVE_CLOSED_LOOP_LIVING_REFLEX_20261202.md)）。
+- **`v5` → `v6` → `v7` 对照基线冻结（`2026-12-04 – 2026-12-13`）**：`v6_seed_small` 首次完成零扰动 `bus_dim 192→224` 生长并收至 `val_v9_16x8x512=1.8633 bpb`；`taiji/v7` 经 R1/R2/R3 跑满 `step=58,081`（`best_v7.pt` @57,881 `val=1.3299 / 1.9187 bpb`，`9.20M` 参，宏观四次生长均留存、微单元零初始化 cohort 留存 `0/201=0.0%`）后冻结归档，与 `v8` 彻底切割。
+- **`v8` R1 完整收官与 CPU/GPU 无损吞吐加速（`2026-12-13 – 2026-12-14`）**：A0 四臂验证在梯度层直接测得 `v7_split_R`（`SNR_a=-0.095`）与 `v8_split_P_lr`（`SNR_a=+0.452`）的锁芯差异；R1 自由曲线（`data/v8_stage1_r1/`）以 `step=58,081` 完赛收于 `val=1.3377 / 1.9298 bpb`（`best=1.3374 @57.2k`，`6.72M` 参较 V7 R3 少 `-27%`，6 生长 + 7 修剪，完整实测五通道孪生生命周期）。无损吞吐优化在本机 4 线程 CPU 上实测提升 `R2_1.2M` **`+41.0% (1.41×)`**（`10,664.8→15,040.8 bps`）、`R1_6.4M` **`+43.0% (1.43×)`**（`3,044.0→4,351.6 bps`）（`test_v8_throughput_parity_20261213.py`；CUDA fused/TF32/`compile` 路径完成代码校验与单测）。
+- **语料直构紧凑小种子、R2 四轴生长实测与 `0~1` 软校准 / `P` 去相关升级（`2026-12-13 – 2026-12-14`）**：[analytic_seed.py](taiji/v8/analytic_seed.py) 在 `v9` 中文上直接推导 `1.21M` 小种子（Step 0 `2.9820 / 4.3022 bpb` vs 随机 `5.5940 / 8.0704`）。放开 R2 $\Lambda$ 平台门限（`0.030/0.025/0.10`）并开启 `merge`/`merge_undiff` 宏观让位后，R2 从 `step=58,081`（静态 `1.5745/2.2715`）接训至 `step=94,175` 实测实现 **4 轴 11 次自然生长**（`1.21M→2.30M`，`1.4133/2.0390 bpb`），因果消融证实新生长深度与总线真实承重（`expr_layer[1] +0.13692`、`bus_head[3] +0.09637`、`serial_stage[1]` 13× 并自然 `0.50→0.75→1.00` 回弹）；热重启续训已合入连续 `0~1` `homing` 软校准、边界合页 `P` 去相关与广义 Rayleigh 抗拥挤 `d_p`（进行中，`step=94,525 val=1.4109 / 2.0355 bpb`，本机 CPU 进行中读数）。V8 8 套回归测试共 **`72` 项**及 `black / ruff / mypy` 全通过。
+- **历史有界主线（`N31–N37`）与 `v4 / N38–N39` 谱系沉淀**：前期有界范围确认（`N31–N37`）、[N36 交付接管包](plans/reference/CLOSEOUT-N36_20261126.md)（`5/5`）、[N37 运营状态机](plans/reference/CLOSEOUT-N37_20261126.md)（`6/6`）、`N38` v4 L4 快照与 `N39` 运行时桥接代码完整保留用于回归对照（[N39–N42 路线](plans/reference/PLAN-N39-N42_NATIVE_CLOSED_LOOP_LIVING_REFLEX_20261202.md)）。
 
-开放词表通用中文对话、稳定多步算术/逻辑推理、超越本地训练窗口的超长上下文泛化、真实多模态/真机控制及完整自主发展仍**未确认**；当前小容量阶段模型在局部推理与记忆提示上仍有贪心复读，尚需上云放大训练、多轮生长以及阶段二/三闭环训练验证。历史阶段边界见 [CONSOLIDATION_20261126](plans/reference/CONSOLIDATION_20261126.md)；`v6 → v7` 的账本状态、2026-12-10 质量基线与开放风险见 [CONSOLIDATION_20261211](plans/reference/CONSOLIDATION_20261211.md)。
+开放词表通用中文对话、稳定多步算术/逻辑推理、超越本地训练窗口的超长上下文泛化、真实多模态/真机控制、完整的 `v8` 阶段 B 三臂对照（含同参数量预分配对照臂）胜出及完整自主发展仍**未确认**；尚需在长程训练中完成 `v8` 阶段 B 三臂终局对照及阶段二/三闭环验证。历史边界与完整演化账本见 [DESIGN-TAIJI-V8](plans/reference/DESIGN-TAIJI-V8_20261212.md)、[全代际设计档案（V0–V8）](plans/reference/designs/README.md)、[CONSOLIDATION_20261126](plans/reference/CONSOLIDATION_20261126.md) 与 [CONSOLIDATION_20261211](plans/reference/CONSOLIDATION_20261211.md)。
 
 ## 进一步了解
 
@@ -154,8 +152,10 @@ python scripts/taiji_n37_ops.py init-ops --bundle-dir ./taiji_bundle --initial-s
 - [项目地图](docs/README.md)：按目的查找文档。
 - [核心需求](plans/active/TAIJI_CORE_REQUIREMENTS.md)：长期目标与设计原则。
 - [架构设计](plans/active/TAIJI_NATIVE_ARCHITECTURE_V1.md)：认知组件及其合同。
+- [全代际架构设计档案（V0–V8）](plans/reference/designs/README.md)：历代设计存档索引与每次改动同步维护硬规约。
+- [V8 设计定稿（v1.9）](plans/reference/DESIGN-TAIJI-V8_20261212.md)：`taiji/v8/` 架构原理、红队验证与 R2 协议。
 - [活动计划](plans/active/PLAN_INDEX.md)与[研究报告](reports/README.md)：当前工作和实验证据。
-- [2026-12-11 收束总账](plans/reference/CONSOLIDATION_20261211.md)：`v6` 收束、`v7` 开题与 2026-12-10 质量基线。
+- [2026-12-11 算法演进总账](plans/reference/CONSOLIDATION_20261211.md)：`v6 → v7 → v8` 完整实验台账与开放风险。
 - [目录规范](docs/FOLDER_STRUCTURE_RULES.md)与[仓库卫生规则](docs/REPO_HYGIENE_RULES.md)：贡献和产物的存放约定。
 
 ## 许可证

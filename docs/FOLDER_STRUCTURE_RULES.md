@@ -154,7 +154,7 @@ git 不跟踪空目录，所以**空目录不可能有版本价值**。运行时
   `.seed_test_tmp/`，不得在根目录自建 pytest 临时目录
 - `scripts/`：可复用脚本；活跃 `N31–N38` 脚本留在 `scripts/training/`，`≤N30` 历史脚本归入 `scripts/archive/legacy_n1_n30/`；一次性数据修复脚本按既有约定 `scripts/download_*` 忽略或归档
 - `docs/`：治理与规范文档（`REPO_HYGIENE_RULES.md`、本文件）
-- `plans/`：活动计划随项目现状重编，维护当前职责、依赖、证据与唯一队首；冻结合同、原始结案与失败证据按各自冻结纪律保留，重复历史按 S9 蒸馏并登记精确恢复身份，不把逐轮对话持续追加到活动正文。
+- `plans/`：活动计划随项目现状重编，维护当前职责、依赖、证据与唯一队首；冻结合同、原始结案与失败证据按各自冻结纪律保留，重复历史按 S9 蒸馏并登记精确恢复身份，不把逐轮对话持续追加到活动正文（全代际架构设计存档与同步维护规约集中于 `plans/reference/designs/`，每次架构/算子/协议改动必须同步更新）。
 - `reports/`：活跃 `N31–N38` 验收证据与报告；`_gate_*.log` 白名单随仓库走；`≤N30` 历史报告归入 `reports/archive/legacy_n1_n30/` 与 `reports/legacy/`
   - **2026-12-04 分诊与归档结果**：`reports/` 根 2529 个文件逐一定档（台账 `plans/manifests/reports_triage_20261204.json`）：
     **491 个已归档** `reports/archive/legacy_n1_n30/by-month/<YYYY-MM>/`（183 个零引用 + 308 个只被
