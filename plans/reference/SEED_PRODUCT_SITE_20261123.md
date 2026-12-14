@@ -10,7 +10,9 @@ read_when: 需要维护、重新部署或核对 Seed 中文产品官网时阅读
 
 2026-11-23 新增 Seed 中文产品官网并完成静态部署；同日补入真实 GitHub 仓库入口、TSK-v8 单步算法流程、稀疏学习公式、学习/生成/恢复调用链和源码深链。该网站是项目技术与研究展示入口，不改变训练主线、认知架构合同、实验状态或能力边界。
 
-2026-12-10 完成一次内容升级：官网叙述从「V2 字节组底座 / N31–N38」整体对齐到当前主线 `taiji-native-event-graph-v6`，并补齐项目介绍深度（见文末「2026-12-10 内容升级」）。本次只改源码，未重新部署，线上站点仍是 11-27 的版本。
+2026-12-10 完成一次内容升级：官网叙述从「V2 字节组底座 / N31–N38」整体对齐到当前主线 `taiji-native-event-graph-v6`，并补齐项目介绍深度（见文末「2026-12-10 内容升级」）。当时只改源码、未重新部署。
+
+2026-12-14 将本地多轮迭代（V6 事件图解说、双语、3D 原理视图）一次性同步上线，线上站点与仓库源码重新一致。
 
 ## 源码与内容
 
@@ -18,7 +20,8 @@ read_when: 需要维护、重新部署或核对 Seed 中文产品官网时阅读
 - 主入口：`design/seed-product-site/index.html`
 - 品牌资产：`design/seed-product-site/seed-mark-color.svg`，来自既有 `design/logo/seed-mark-color.svg`
 - 技术形态：无构建依赖的 StaticWeb，包含响应式布局、移动导航、认知架构选项卡、算法单步解说、滚动呈现与代码复制交互
-- 技术资源：`technical.css` 与 `technical.js` 独立承载新增技术区域，避免继续扩大单文件页面
+- 技术资源：`content.js`（唯一双语文案源）、`technical.css` / `technical.js`（技术区域与交互）、`lens.js`（自包含零依赖 WebGL1 的 3D 原理视图）
+- 当前发布内容：V6 原生事件图解说与 22 条运行时合同、中英双语切换、3D 底座内核原理视图、研究进展与项目定位
 - GitHub 仓库：https://github.com/liulang5945-netizen/Seed
 - 技术依据：`TAIJI_CODE_WIKI.md`、`seed/model.py`、`taiji/model.py`、`taiji/sparse.py`、`taiji/organs.py` 与 `plans/active/TAIJI_NATIVE_ARCHITECTURE_V1.md`
 - 内容边界：明确区分当前 TSK-v8 可执行实验内核与完整 Taiji 长期研究目标，不宣称已经实现完整通用认知能力
@@ -29,12 +32,12 @@ read_when: 需要维护、重新部署或核对 Seed 中文产品官网时阅读
 |---|---|
 | Site 名称 | Seed-产品官网 |
 | Site ID | `37lghjpm5rwqclfynjb` |
-| 最新 Deployment ID | `dep_6b03efba7d046a344f160e25` |
-| URL | https://taiji-seed-liulang.traesite.cn |
-| 状态 | 技术版发布成功，截图已刷新 |
+| 最新 Deployment ID | `dep_6b1fc6b539c929ef9a93d44a` |
+| URL | https://taij-seed-liulang.traesite.cn |
+| 状态 | 2026-12-14 全量同步发布成功，截图已刷新 |
 | 可见性 | 所有人可见 |
 
-首次展示版 Deployment 为 `dep_6b03eb61e8b851344a8c7afd`；技术原理与 GitHub 源码版 Deployment 为 `dep_6b03efba7d046a344f160e25`。后续重新部署应复用上述 Site，并从当前源码重新准备静态发布文件；不得通过本记录推断训练或模型能力发生任何变化。
+历史 Deployment：首次展示版 `dep_6b03eb61e8b851344a8c7afd`；技术原理与 GitHub 源码版 `dep_6b03efba7d046a344f160e25`；当前 V6 事件图与 3D 示意图版 `dep_6b1fc6b539c929ef9a93d44a`（6 个文件 / 253,293 字节）。后续重新部署应复用上述 Site，并从当前源码重新准备静态发布文件；不得通过本记录推断训练或模型能力发生任何变化。
 
 ## 2026-12-10 内容升级
 
