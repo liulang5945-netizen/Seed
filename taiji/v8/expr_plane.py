@@ -30,6 +30,52 @@ __all__ = [
     "V7ExpressionPlane",
 ]
 
+_MAX_MASK_CACHE_ENTRIES = 16
+_DELTANET_MASK_CACHE: dict[
+    tuple[int, torch.device, torch.dtype], tuple[torch.Tensor, torch.Tensor, torch.Tensor]
+] = {}
+_EC_MASK_CACHE: dict[tuple[int, int, int, int, torch.device], tuple[torch.Tensor, torch.Tensor]] = (
+    {}
+)
+
+
+def _get_deltanet_masks(
+    c_sz: int, device: torch.device, dtype: torch.dtype
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    key = (int(c_sz), device, dtype)
+    cached = _DELTANET_MASK_CACHE.get(key)
+    if cached is not None:
+        return cached
+    # Materialize outside inference_mode so cached tensors remain valid if reused in autograd.
+    with torch.inference_mode(False), torch.no_grad():
+        tril_bool = torch.tril(torch.ones(c_sz, c_sz, device=device, dtype=torch.bool))
+        strict_bool = torch.tril(tril_bool, diagonal=-1)
+        masks = (~tril_bool, ~strict_bool, torch.eye(c_sz, device=device, dtype=dtype))
+    if len(_DELTANET_MASK_CACHE) >= _MAX_MASK_CACHE_ENTRIES:
+        _DELTANET_MASK_CACHE.pop(next(iter(_DELTANET_MASK_CACHE)))
+    _DELTANET_MASK_CACHE[key] = masks
+    return masks
+
+
+def _get_ec_masks(
+    seq_len: int, n_patches: int, patch_size: int, eff_cap: int, device: torch.device
+) -> tuple[torch.Tensor, torch.Tensor]:
+    key = (int(seq_len), int(n_patches), int(patch_size), int(eff_cap), device)
+    cached = _EC_MASK_CACHE.get(key)
+    if cached is not None:
+        return cached
+    with torch.inference_mode(False), torch.no_grad():
+        p_idx = torch.arange(n_patches, device=device)
+        p_of_b = torch.arange(seq_len, device=device) // max(1, int(patch_size))
+        ec_diff = p_of_b.unsqueeze(1) - p_idx.unsqueeze(0)
+        ec_mask = (ec_diff >= 0) & (ec_diff < eff_cap)
+        ec_clamped = ec_diff.clamp(min=0, max=eff_cap - 1)
+        masks = (ec_mask, ec_clamped)
+    if len(_EC_MASK_CACHE) >= _MAX_MASK_CACHE_ENTRIES:
+        _EC_MASK_CACHE.pop(next(iter(_EC_MASK_CACHE)))
+    _EC_MASK_CACHE[key] = masks
+    return masks
+
 
 class CausalDepthwiseConv1d(nn.Module):
     """Channel-wise causal 1D convolution supporting Matryoshka prefix & live O(1) step."""
@@ -146,11 +192,11 @@ class GatedDeltaNetRecurrence(nn.Module):
 
     @staticmethod
     def _l2_sphere(t: torch.Tensor, eps: float = 1e-4) -> torch.Tensor:
-        return cast(torch.Tensor, t / torch.sqrt(t.pow(2).sum(dim=-1, keepdim=True) + eps))
+        return cast(torch.Tensor, t * torch.rsqrt((t * t).sum(dim=-1, keepdim=True) + eps))
 
     @staticmethod
     def _rms_stabilize(t: torch.Tensor) -> torch.Tensor:
-        return cast(torch.Tensor, t / torch.sqrt(1.0 + t.pow(2).mean(dim=-1, keepdim=True)))
+        return cast(torch.Tensor, t * torch.rsqrt(1.0 + (t * t).mean(dim=-1, keepdim=True)))
 
     def _project_qkv_abg(
         self,
@@ -195,23 +241,30 @@ class GatedDeltaNetRecurrence(nn.Module):
     def _chunk_scan_step(
         u_tilde_ci: torch.Tensor,
         w_ci: torch.Tensor,
-        q_ci: torch.Tensor,
-        k_ci: torch.Tensor,
+        q_scaled_ci: torch.Tensor,
+        k_scaled_ci: torch.Tensor,
         qk_tril_ci: torch.Tensor,
-        exp_g_ci: torch.Tensor,
-        exp_tail_diff_ci: torch.Tensor,
         exp_g_last_ci: torch.Tensor,
         s_state: torch.Tensor,
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        s_t = s_state.transpose(-1, -2)
-        u_ci = u_tilde_ci - torch.matmul(w_ci, s_t)
-        q_scaled = exp_g_ci.unsqueeze(-1) * q_ci
-        y_ci = torch.matmul(q_scaled, s_t) + torch.matmul(qk_tril_ci, u_ci)
-        k_scaled = exp_tail_diff_ci.unsqueeze(-1) * k_ci
-        s_next = exp_g_last_ci.unsqueeze(-1) * s_state + torch.matmul(
-            u_ci.transpose(-1, -2), k_scaled
-        )
+        s_t = s_state.transpose(1, 2)
+        u_ci = u_tilde_ci - torch.bmm(w_ci, s_t)
+        y_ci = torch.bmm(q_scaled_ci, s_t) + torch.bmm(qk_tril_ci, u_ci)
+        s_next = exp_g_last_ci * s_state + torch.bmm(u_ci.transpose(1, 2), k_scaled_ci)
         return y_ci, s_next
+
+    @staticmethod
+    def _post_scan_output(
+        y_mem: torch.Tensor,
+        v_hat: torch.Tensor,
+        d_skip_a: torch.Tensor,
+        g_gate: torch.Tensor,
+        dead_mask: torch.Tensor | None,
+    ) -> torch.Tensor:
+        y_tot = y_mem + d_skip_a * v_hat
+        y_stab = y_tot * torch.rsqrt(1.0 + (y_tot * y_tot).mean(dim=-1, keepdim=True))
+        o_all = (g_gate * torch.tanh(y_stab)).reshape(y_mem.shape[0], y_mem.shape[1], -1)
+        return o_all if dead_mask is None else o_all * dead_mask
 
     def forward_seq(
         self,
@@ -221,6 +274,7 @@ class GatedDeltaNetRecurrence(nn.Module):
         d_active: int | None = None,
         bus_gate_vec: torch.Tensor | None = None,
         dead_mask: torch.Tensor | None = None,
+        s0_is_zero: bool = False,
     ) -> torch.Tensor:
         bsz, seq_len, _ = x.shape
         d_a = int(x.shape[-1]) if d_active is None else min(int(d_active), self.d_model)
@@ -233,80 +287,118 @@ class GatedDeltaNetRecurrence(nn.Module):
             x, d_a=d_a, bus_gate_vec=bus_gate_vec, dead_mask=dead_mask
         )
 
-        # (B, nh_a, T, hd) & (B, nh_a, T)
-        q_t = q_hat.permute(0, 2, 1, 3)
-        k_t = k_hat.permute(0, 2, 1, 3)
-        v_t = v_hat.permute(0, 2, 1, 3)
-        a_t = alpha.permute(0, 2, 1)
-        b_t = beta.permute(0, 2, 1)
-
         c_sz = min(self.chunk_size, max(2, seq_len))
         pad_len = (c_sz - (seq_len % c_sz)) % c_sz
         if pad_len > 0:
-            q_t = F.pad(q_t, (0, 0, 0, pad_len))
-            k_t = F.pad(k_t, (0, 0, 0, pad_len))
-            v_t = F.pad(v_t, (0, 0, 0, pad_len))
-            a_t = F.pad(a_t, (0, pad_len), value=1.0)
-            b_t = F.pad(b_t, (0, pad_len), value=0.0)
+            q_p = F.pad(q_hat, (0, 0, 0, 0, 0, pad_len))
+            k_p = F.pad(k_hat, (0, 0, 0, 0, 0, pad_len))
+            v_p = F.pad(v_hat, (0, 0, 0, 0, 0, pad_len))
+            a_p = F.pad(alpha, (0, 0, 0, pad_len), value=1.0)
+            b_p = F.pad(beta, (0, 0, 0, pad_len), value=0.0)
+        else:
+            q_p, k_p, v_p, a_p, b_p = q_hat, k_hat, v_hat, alpha, beta
 
         p_len = seq_len + pad_len
         n_chunks = p_len // c_sz
-        q_c = q_t.reshape(bsz, nh_a, n_chunks, c_sz, hd)
-        k_c = k_t.reshape(bsz, nh_a, n_chunks, c_sz, hd)
-        v_c = v_t.reshape(bsz, nh_a, n_chunks, c_sz, hd)
-        a_c = a_t.reshape(bsz, nh_a, n_chunks, c_sz)
-        b_c = b_t.reshape(bsz, nh_a, n_chunks, c_sz)
+        bn = bsz * nh_a
+        q_c = (
+            q_p.reshape(bsz, n_chunks, c_sz, nh_a, hd)
+            .permute(1, 0, 3, 2, 4)
+            .reshape(n_chunks, bn, c_sz, hd)
+        )
+        k_c = (
+            k_p.reshape(bsz, n_chunks, c_sz, nh_a, hd)
+            .permute(1, 0, 3, 2, 4)
+            .reshape(n_chunks, bn, c_sz, hd)
+        )
+        v_c = (
+            v_p.reshape(bsz, n_chunks, c_sz, nh_a, hd)
+            .permute(1, 0, 3, 2, 4)
+            .reshape(n_chunks, bn, c_sz, hd)
+        )
+        a_c = a_p.reshape(bsz, n_chunks, c_sz, nh_a).permute(1, 0, 3, 2).reshape(n_chunks, bn, c_sz)
+        b_c = b_p.reshape(bsz, n_chunks, c_sz, nh_a).permute(1, 0, 3, 2).reshape(n_chunks, bn, c_sz)
 
         g_log = torch.log(a_c.clamp(min=1e-6))
         g_cum = torch.cumsum(g_log, dim=-1)  # <= 0
-        tril_bool = torch.tril(torch.ones(c_sz, c_sz, device=x.device, dtype=torch.bool))
-        strict_bool = torch.tril(tril_bool, diagonal=-1)
-        diff_g = (g_cum.unsqueeze(-1) - g_cum.unsqueeze(-2)).masked_fill(~tril_bool, 0.0)
-        gamma_tril = torch.exp(diff_g.clamp(max=0.0)).masked_fill(~tril_bool, 0.0)
-        gamma_strict = gamma_tril.masked_fill(~strict_bool, 0.0)
+        not_tril_bool, not_strict_bool, eye_c = _get_deltanet_masks(c_sz, k_c.device, k_c.dtype)
+        diff_g = (g_cum.unsqueeze(-1) - g_cum.unsqueeze(-2)).masked_fill(not_tril_bool, 0.0)
+        gamma_tril = torch.exp(diff_g.clamp(max=0.0)).masked_fill(not_tril_bool, 0.0)
+        gamma_strict = gamma_tril.masked_fill(not_strict_bool, 0.0)
 
-        kk_c = torch.matmul(k_c, k_c.transpose(-1, -2))
-        eye_c = torch.eye(c_sz, device=x.device, dtype=x.dtype)
-        m_mat = eye_c + b_c.unsqueeze(-1) * gamma_strict * kk_c
+        k_flat = k_c.reshape(n_chunks * bn, c_sz, hd)
+        q_flat = q_c.reshape(n_chunks * bn, c_sz, hd)
+        kk_c = torch.bmm(k_flat, k_flat.transpose(1, 2)).view(n_chunks, bn, c_sz, c_sz)
+        m_mat = eye_c + (b_c.unsqueeze(-1) * gamma_strict) * kk_c
 
         exp_g = torch.exp(g_cum.clamp(max=0.0))
         rhs_w = (b_c * exp_g).unsqueeze(-1) * k_c
         rhs_u = b_c.unsqueeze(-1) * v_c
-        sol = torch.linalg.solve_triangular(
-            m_mat, torch.cat([rhs_w, rhs_u], dim=-1), upper=False, unitriangular=True
-        )
+        rhs = torch.cat([rhs_w, rhs_u], dim=-1)
+        if m_mat.dtype in (torch.bfloat16, torch.float16):
+            sol = torch.linalg.solve_triangular(
+                m_mat.float(), rhs.float(), upper=False, unitriangular=True
+            ).to(m_mat.dtype)
+        else:
+            sol = torch.linalg.solve_triangular(m_mat, rhs, upper=False, unitriangular=True)
         w_chunks, u_tilde_chunks = sol.split(hd, dim=-1)
 
-        qk_tril = gamma_tril * torch.matmul(q_c, k_c.transpose(-1, -2))
+        qk_tril = gamma_tril * torch.bmm(q_flat, k_flat.transpose(1, 2)).view(
+            n_chunks, bn, c_sz, c_sz
+        )
         g_last = g_cum[..., -1:]
         exp_g_last = torch.exp(g_last.clamp(max=0.0))
         exp_tail_diff = torch.exp((g_last - g_cum).clamp(max=0.0))
 
-        s_state = s0
+        q_scaled_all = exp_g.unsqueeze(-1) * q_c
+        k_scaled_all = exp_tail_diff.unsqueeze(-1) * k_c
+
+        s_state = s0.to(dtype=k_c.dtype).reshape(bn, hd, hd)
         if dead_mask is not None:
-            head_alive_m = dead_mask.reshape(nh_a, hd).mean(dim=-1).view(1, nh_a, 1, 1)
-            s_state = s_state * head_alive_m
+            head_alive_m = (
+                dead_mask.to(dtype=k_c.dtype).reshape(nh_a, hd).mean(dim=-1).view(1, nh_a, 1, 1)
+            )
+            s_state = (s_state.view(bsz, nh_a, hd, hd) * head_alive_m).reshape(bn, hd, hd)
+
+        u_list = u_tilde_chunks.contiguous().unbind(0)
+        w_list = w_chunks.contiguous().unbind(0)
+        q_sc_list = q_scaled_all.unbind(0)
+        k_sc_list = k_scaled_all.unbind(0)
+        qk_list = qk_tril.unbind(0)
+        egl_list = exp_g_last.unsqueeze(-1).unbind(0)
 
         scan_fn = getattr(self, "_compiled_chunk_scan_fn", None) or self._chunk_scan_step
         y_chunks: list[torch.Tensor] = []
         for ci in range(n_chunks):
-            y_ci, s_state = scan_fn(
-                u_tilde_chunks[:, :, ci],
-                w_chunks[:, :, ci],
-                q_c[:, :, ci],
-                k_c[:, :, ci],
-                qk_tril[:, :, ci],
-                exp_g[:, :, ci],
-                exp_tail_diff[:, :, ci],
-                exp_g_last[:, :, ci],
-                s_state,
-            )
+            if s0_is_zero and ci == 0:
+                u_ci = u_list[0]
+                y_ci = torch.bmm(qk_list[0], u_ci)
+                s_state = torch.bmm(u_ci.transpose(1, 2), k_sc_list[0])
+            else:
+                y_ci, s_state = scan_fn(
+                    u_list[ci],
+                    w_list[ci],
+                    q_sc_list[ci],
+                    k_sc_list[ci],
+                    qk_list[ci],
+                    egl_list[ci],
+                    s_state,
+                )
             y_chunks.append(y_ci)
 
-        y_mem = torch.cat(y_chunks, dim=2)[:, :, :seq_len, :].transpose(1, 2)  # (B, T, nh_a, hd)
-        y_tot = y_mem + self.d_skip[:nh_a].view(1, 1, nh_a, 1) * v_hat
-        o_all = (g_gate * torch.tanh(self._rms_stabilize(y_tot))).reshape(bsz, seq_len, d_a)
-        return o_all if dead_mask is None else o_all * dead_mask
+        y_mem = (
+            torch.stack(y_chunks, dim=0)
+            .view(n_chunks, bsz, nh_a, c_sz, hd)
+            .permute(1, 0, 3, 2, 4)
+            .reshape(bsz, p_len, nh_a, hd)[:, :seq_len, :, :]
+        )
+        d_skip_a = self.d_skip[:nh_a].to(dtype=y_mem.dtype).view(1, 1, nh_a, 1)
+        g_gate_c = g_gate.to(dtype=y_mem.dtype)
+        v_hat_c = v_hat.to(dtype=y_mem.dtype)
+        post_fn = (
+            getattr(self, "_compiled_post_scan_fn", None) if dead_mask is None else None
+        ) or self._post_scan_output
+        return cast(torch.Tensor, post_fn(y_mem, v_hat_c, d_skip_a, g_gate_c, dead_mask))
 
     def step_single_matrix(
         self,
@@ -499,8 +591,13 @@ class V7ExprBlock(nn.Module):
             d_active=d_active,
             bus_gate_vec=bus_gate_vec,
             dead_mask=dead_mask,
+            s0_is_zero=True,
         )
-        x_mid = x_in + gate * r_out
+        x_mid = (
+            x_in + r_out
+            if (not isinstance(gate, torch.Tensor) and float(gate) == 1.0)
+            else (x_in + gate * r_out)
+        )
         return cast(
             torch.Tensor,
             self.ffn(
@@ -743,6 +840,7 @@ class V7ExpressionPlane(nn.Module):
             d_active=d_active,
             bus_gate_vec=bus_gate_vec,
             dead_mask=dead_mask,
+            s0_is_zero=True,
         )
 
         dec_n = scale_floor_norm_v7(dec_seq, d_ref=d_ref, energy_ratio=energy_ratio)
@@ -751,37 +849,28 @@ class V7ExpressionPlane(nn.Module):
             .reshape(bsz, seq_len, nh_a, hd)
             .transpose(1, 2)
         )
-        k_ec = (
-            (
-                self.ctx_k_h(h_wb_in, in_dim=d_active, out_dim=d_active)
-                + self.ctx_k_u(u_wb_in, in_dim=d_active, out_dim=d_active)
-            )
-            .reshape(bsz, n_patches, nh_a, hd)
-            .transpose(1, 2)
+        w_kh = torch.cat(
+            [self.ctx_k_h.weight[:d_active, :d_active], self.ctx_v_h.weight[:d_active, :d_active]],
+            dim=0,
         )
-        v_ec = (
-            (
-                self.ctx_v_h(h_wb_in, in_dim=d_active, out_dim=d_active)
-                + self.ctx_v_u(u_wb_in, in_dim=d_active, out_dim=d_active)
-            )
-            .reshape(bsz, n_patches, nh_a, hd)
-            .transpose(1, 2)
+        w_ku = torch.cat(
+            [self.ctx_k_u.weight[:d_active, :d_active], self.ctx_v_u.weight[:d_active, :d_active]],
+            dim=0,
         )
+        kv_ec = F.linear(h_wb_in, w_kh) + F.linear(u_wb_in, w_ku)
+        k_ec, v_ec = kv_ec.reshape(bsz, n_patches, 2, nh_a, hd).permute(2, 0, 3, 1, 4).unbind(0)
         if bus_gate_vec is not None:
             hg = bus_gate_vec.reshape(1, nh_a, 1, hd)
             q_ec = q_ec * hg
             k_ec = k_ec * hg
             v_ec = v_ec * hg
 
-        p_idx = torch.arange(n_patches, device=dev)
-        p_of_b = torch.arange(seq_len, device=dev) // max(1, int(patch_size))
-        ec_diff = p_of_b.unsqueeze(1) - p_idx.unsqueeze(0)
-        ec_mask = (ec_diff >= 0) & (ec_diff < eff_cap)
-        ec_clamped = ec_diff.clamp(min=0, max=eff_cap - 1)
+        ec_mask, ec_clamped = _get_ec_masks(seq_len, n_patches, patch_size, eff_cap, dev)
         neg_inf = torch.finfo(q_ec.dtype).min
+        ec_rb = ec_rel_bias if ec_rel_bias.dtype == q_ec.dtype else ec_rel_bias.to(dtype=q_ec.dtype)
         attn_bias = torch.where(
             ec_mask.unsqueeze(0),
-            ec_rel_bias[:nh_a, ec_clamped],
+            ec_rb[:nh_a, ec_clamped],
             torch.full((), neg_inf, device=dev, dtype=q_ec.dtype),
         ).unsqueeze(0)
         ec_ctx = (

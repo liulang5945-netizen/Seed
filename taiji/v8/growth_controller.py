@@ -86,9 +86,16 @@ def bonferroni_critical_t(base_t: float, n_axes: int) -> float:
     return float(_inv_normal_sf(p_single / float(k)))
 
 
-def compute_newey_west_slope_test(values: Sequence[float], *, max_lag: int = 2) -> dict[str, float]:
+def compute_newey_west_slope_test(
+    values: Sequence[float],
+    *,
+    x_values: Sequence[float] | None = None,
+    max_lag: int = 2,
+) -> dict[str, float]:
     """OLS slope with lag-1 autocorrelation `n_eff` and Newey-West HAC standard error."""
     n = len(values)
+    if x_values is not None and len(x_values) != n:
+        raise ValueError(f"x_values length ({len(x_values)}) must match values length ({n})")
     if n < 3:
         return {
             "slope": 0.0,
@@ -99,9 +106,13 @@ def compute_newey_west_slope_test(values: Sequence[float], *, max_lag: int = 2) 
             "se_nw": 1e-6,
             "resid_std": 0.0,
         }
-    t_mean = 0.5 * float(n - 1)
     y_mean = sum(values) / float(n)
-    xs = [float(i) - t_mean for i in range(n)]
+    if x_values is None:
+        t_mean = 0.5 * float(n - 1)
+        xs = [float(i) - t_mean for i in range(n)]
+    else:
+        x_mean = sum(float(x) for x in x_values) / float(n)
+        xs = [float(x) - x_mean for x in x_values]
     dys = [float(y) - y_mean for y in values]
     sxx = sum(x * x for x in xs)
     if sxx <= 1e-12:
@@ -217,6 +228,50 @@ class V7ParamGroupWarmupManager:
         progress = min(1.0, float(t - ramp) / float(decay_steps))
         return 1.0 + 0.5 * (float(boost_mult) - 1.0) * (1.0 + math.cos(math.pi * progress))
 
+    @staticmethod
+    def _schedule_mult_progress(
+        progress: float,
+        ramp_frac: float,
+        boost_mult: float,
+    ) -> float:
+        """Continuous [0, 1] action-progress multiplier mirroring `_schedule_mult`."""
+        p = max(0.0, min(1.0, float(progress)))
+        if boost_mult <= 1.0 + 1e-6:
+            return p
+        rf = max(0.0, min(1.0, float(ramp_frac)))
+        if rf > 0.0 and p <= rf:
+            frac = p / rf
+            return float(boost_mult) * (0.1 + 0.9 * frac)
+        if p >= 1.0:
+            return 1.0
+        decay_span = max(1e-12, 1.0 - rf)
+        decay_prog = min(1.0, max(0.0, (p - rf) / decay_span))
+        return 1.0 + 0.5 * (float(boost_mult) - 1.0) * (1.0 + math.cos(math.pi * decay_prog))
+
+    def _entry_mult(
+        self,
+        entry: dict[str, Any],
+        *,
+        next_step: int,
+        base_lr: float,
+        preview_next: bool,
+    ) -> float:
+        w_steps = int(entry["warmup_steps"])
+        r_steps = int(entry["ramp_steps"])
+        b_mult = float(entry["boost_mult"])
+        a_budget = float(entry.get("action_budget", 0.0))
+        if a_budget <= 0.0:
+            return self._schedule_mult(next_step, w_steps, r_steps, b_mult)
+        a_done = float(entry.get("action_done", 0.0))
+        instant_boost = b_mult > 1.0 + 1e-6 and r_steps <= 1
+        rf = 0.0 if instant_boost else min(1.0, float(r_steps) / float(max(1, w_steps)))
+        if preview_next:
+            eff_action = a_done if instant_boost else (a_done + max(0.0, float(base_lr)))
+        else:
+            eff_action = a_done
+        progress = min(1.0, max(0.0, eff_action / a_budget))
+        return self._schedule_mult_progress(progress, rf, b_mult)
+
     def attach_param_group(
         self,
         optimizer: torch.optim.Optimizer,
@@ -226,6 +281,7 @@ class V7ParamGroupWarmupManager:
         warmup_steps: int | None = None,
         boost_mult: float = 1.0,
         ramp_steps: int | None = None,
+        action_budget: float = 0.0,
     ) -> int:
         """Attach an existing optimizer param group to local warmup / catch-up LR scheduling."""
         if grp_idx < 0 or grp_idx >= len(optimizer.param_groups):
@@ -235,19 +291,23 @@ class V7ParamGroupWarmupManager:
         r_steps = (
             max(1, int(ramp_steps)) if ramp_steps is not None else max(1, min(50, w_steps // 6))
         )
+        a_budget = max(0.0, float(action_budget))
+        entry: dict[str, Any] = {
+            "opt": optimizer,
+            "grp_idx": int(grp_idx),
+            "step": 0,
+            "warmup_steps": w_steps,
+            "ramp_steps": r_steps,
+            "boost_mult": b_mult,
+            "action_done": 0.0,
+            "action_budget": a_budget,
+        }
         pg = optimizer.param_groups[grp_idx]
         pg["_v7_warmup"] = True
-        pg["lr"] = float(base_lr) * self._schedule_mult(1, w_steps, r_steps, b_mult)
-        self._group_schedules.append(
-            {
-                "opt": optimizer,
-                "grp_idx": int(grp_idx),
-                "step": 0,
-                "warmup_steps": w_steps,
-                "ramp_steps": r_steps,
-                "boost_mult": b_mult,
-            }
+        pg["lr"] = float(base_lr) * self._entry_mult(
+            entry, next_step=1, base_lr=base_lr, preview_next=True
         )
+        self._group_schedules.append(entry)
         return int(grp_idx)
 
     def register_new_param_group(
@@ -260,6 +320,7 @@ class V7ParamGroupWarmupManager:
         warmup_steps: int | None = None,
         boost_mult: float = 1.0,
         ramp_steps: int | None = None,
+        action_budget: float = 0.0,
     ) -> int:
         plist = [p for p in params if p.requires_grad]
         if not plist:
@@ -284,6 +345,7 @@ class V7ParamGroupWarmupManager:
             warmup_steps=warmup_steps,
             boost_mult=boost_mult,
             ramp_steps=ramp_steps,
+            action_budget=action_budget,
         )
 
     def register_slice_mask(
@@ -294,6 +356,7 @@ class V7ParamGroupWarmupManager:
         warmup_steps: int | None = None,
         boost_mult: float = 1.0,
         ramp_steps: int | None = None,
+        action_budget: float = 0.0,
     ) -> None:
         """Warm up / catch up newly appended tensor coordinates via post-step delta scaling."""
         if not param.requires_grad or float(new_slice_mask.abs().max().item()) == 0.0:
@@ -314,6 +377,8 @@ class V7ParamGroupWarmupManager:
                 "warmup_steps": w_steps,
                 "ramp_steps": r_steps,
                 "boost_mult": b_mult,
+                "action_done": 0.0,
+                "action_budget": max(0.0, float(action_budget)),
             }
         )
 
@@ -342,11 +407,8 @@ class V7ParamGroupWarmupManager:
             g_idx = int(entry["grp_idx"])
             if g_idx < len(opt.param_groups):
                 nxt_step = int(entry["step"]) + 1
-                mult = self._schedule_mult(
-                    nxt_step,
-                    int(entry["warmup_steps"]),
-                    int(entry["ramp_steps"]),
-                    float(entry["boost_mult"]),
+                mult = self._entry_mult(
+                    entry, next_step=nxt_step, base_lr=base_lr, preview_next=True
                 )
                 opt.param_groups[g_idx]["lr"] = float(base_lr) * mult
 
@@ -362,20 +424,22 @@ class V7ParamGroupWarmupManager:
     @torch.no_grad()
     def step(self, base_lr: float) -> int:
         """Advance local warmup/catch-up counters after `optimizer.step()`; returns active count."""
+        action_inc = max(0.0, float(base_lr))
         alive_groups: list[dict[str, Any]] = []
         for entry in self._group_schedules:
             opt = cast(torch.optim.Optimizer, entry["opt"])
             g_idx = int(entry["grp_idx"])
             nxt_done = int(entry["step"]) + 1
             w_steps = int(entry["warmup_steps"])
+            a_budget = float(entry.get("action_budget", 0.0))
+            a_done = float(entry.get("action_done", 0.0)) + action_inc
             entry["step"] = nxt_done
+            entry["action_done"] = a_done
+            keep_alive = (a_done + 1e-12 < a_budget) if a_budget > 0.0 else (nxt_done < w_steps)
             if g_idx < len(opt.param_groups):
-                if nxt_done < w_steps:
-                    next_mult = self._schedule_mult(
-                        nxt_done + 1,
-                        w_steps,
-                        int(entry["ramp_steps"]),
-                        float(entry["boost_mult"]),
+                if keep_alive:
+                    next_mult = self._entry_mult(
+                        entry, next_step=nxt_done + 1, base_lr=base_lr, preview_next=True
                     )
                     opt.param_groups[g_idx]["lr"] = float(base_lr) * next_mult
                     alive_groups.append(entry)
@@ -392,19 +456,29 @@ class V7ParamGroupWarmupManager:
             inv_mask = cast(torch.Tensor, entry["inv_mask"])
             step_idx = int(entry["step"])
             w_steps = int(entry["warmup_steps"])
+            r_steps = int(entry["ramp_steps"])
+            b_mult = float(entry["boost_mult"])
+            a_budget = float(entry.get("action_budget", 0.0))
+            prev_action = float(entry.get("action_done", 0.0))
+            new_action = prev_action + action_inc
             if p.shape != prev.shape or p.shape != mask.shape:
                 continue
-            mult = self._schedule_mult(
-                step_idx + 1,
-                w_steps,
-                int(entry["ramp_steps"]),
-                float(entry["boost_mult"]),
-            )
+            if a_budget > 0.0:
+                instant_boost = b_mult > 1.0 + 1e-6 and r_steps <= 1
+                entry["action_done"] = prev_action if instant_boost else new_action
+                mult = self._entry_mult(
+                    entry, next_step=step_idx + 1, base_lr=base_lr, preview_next=False
+                )
+                entry["action_done"] = new_action
+                keep_alive = new_action + 1e-12 < a_budget
+            else:
+                mult = self._schedule_mult(step_idx + 1, w_steps, r_steps, b_mult)
+                keep_alive = (step_idx + 1) < w_steps
             delta = p.data - prev
             p.data.copy_(prev + delta * (inv_mask + mult * mask))
             prev.copy_(p.data)
             entry["step"] = step_idx + 1
-            if entry["step"] < w_steps:
+            if keep_alive:
                 alive_slices.append(entry)
         self._slice_schedules = alive_slices
         return len(self._group_schedules) + len(self._slice_schedules)
@@ -449,6 +523,8 @@ class V7GrowthConfig:
     # --- V8 twin birth & settlement (design v1.5/v1.6; the only micro birth) ---
     # alpha = twin_alpha_frac * ||p_*|| (first-run cap 0.5, v1.3 R8).
     twin_alpha_frac: float = 0.5
+    # Anti-crowding metric weight beta on C_g = I + beta * (1/U) P_hat^T P_hat for d_p
+    twin_dp_crowding_beta: float = 2.0
     # Guard 2 + the undifferentiated readout: a pair with cos(R_+, R_-) at or
     # above this is still one function in two slots - never chain-split it,
     # merge it on parity.
@@ -483,6 +559,21 @@ class V7GrowthConfig:
     max_params: int = 48_000_000
     n_test_axes: int = 5
     nw_max_lag: int = 2
+    # --- V8 R2 unified protocol (opt-in; preserves V7/R1 defaults when False) ---
+    opt_action_mode: bool = False
+    eval_action_budget: float = 0.0
+    cooldown_action_budget: float = 0.0
+    twin_boost_action_budget: float = 0.0
+    twin_merge_action_budget: float = 0.0
+    min_val_slope_per_action: float = 0.030
+    min_train_slope_per_action: float = 0.025
+    plateau_lcb_margin_per_action: float = 0.10
+    r2_twin_lifecycle: bool = False
+    twin_max_defers: int = 2
+    capacity_ceiling_gate: bool = False
+    max_dead_unit_frac_for_growth: float = 0.05
+    dead_rms_ratio: float = 0.10
+    dead_share_ratio: float = 0.15
 
 
 @dataclass
@@ -510,6 +601,9 @@ class V7GroupStats:
     rank_locked: bool = False
     rank_lock_reason: str = ""
     cohorts: list[dict[str, Any]] = field(default_factory=list)
+    last_prune_removed_units: int = 0
+    last_prune_action: float = -1.0
+    _device_ema_vec: torch.Tensor | None = None
 
     def reset_for_unit_growth(self, k_new: int) -> None:
         self.ema_dir_even = None
@@ -521,6 +615,7 @@ class V7GroupStats:
         self.ema_saturation = 0.0
         self.observations = 0
         self.last_grown_count = int(k_new)
+        self._device_ema_vec = None
 
     def reset_for_rank_growth(self, k_rank: int) -> None:
         del k_rank
@@ -662,13 +757,130 @@ class V7GrowthController:
         # merge_dval verdict log (persisted with state_dict).
         self.pending_growth_eval: bool = False
         self.twin_verdicts: list[dict[str, Any]] = []
+        # V8 R2 cumulative Optimization Action clock (Lambda = sum eta_eff).
+        self.cum_opt_action: float = 0.0
+        self.action_window: list[float] = []
+        self.cooldown_until_action: float = 0.0
+        self._pending_train_ce_sum_t: torch.Tensor | None = None
+        self._pending_train_ce_count_t: torch.Tensor | None = None
+
+    def sync_device_stats(self) -> None:
+        """Flush deferred device-resident scalars into Python EMA and interval accumulators."""
+        if self._pending_train_ce_sum_t is not None and self._pending_train_ce_count_t is not None:
+            self._interval_train_sum += float(self._pending_train_ce_sum_t.item())
+            self._interval_train_count += int(self._pending_train_ce_count_t.item())
+            self._pending_train_ce_sum_t = None
+            self._pending_train_ce_count_t = None
+        pending_idx: list[int] = []
+        pending_vecs: list[torch.Tensor] = []
+        for g_idx, st in enumerate(self.group_stats):
+            if st._device_ema_vec is not None:
+                pending_idx.append(g_idx)
+                pending_vecs.append(st._device_ema_vec)
+        if pending_vecs:
+            ref_dev = pending_vecs[0].device
+            stacked = torch.stack(
+                [v if v.device == ref_dev else v.to(ref_dev) for v in pending_vecs], dim=0
+            ).tolist()
+            for g_idx, vals in zip(pending_idx, stacked, strict=True):
+                st = self.group_stats[g_idx]
+                st.ema_grad_mean = float(vals[0])
+                st.ema_grad_max = float(vals[1])
+                st.ema_saturation = float(vals[2])
+                st.ema_unit_util = float(vals[3])
+                st._device_ema_vec = None
+
+    def advance_opt_action(self, lr: float) -> float:
+        """Accumulate Optimization Action Lambda = sum eta_eff(k) across optimizer steps."""
+        self.cum_opt_action += max(0.0, float(lr))
+        return float(self.cum_opt_action)
+
+    @staticmethod
+    def select_dead_indices(
+        scores: torch.Tensor,
+        *,
+        rms_ratio: float = 0.10,
+        share_ratio: float = 0.15,
+    ) -> list[int]:
+        """Select truly dead units by 1st-order Fisher amplitude & group energy share.
+
+        Uses `sqrt(F) < rms_ratio * median(sqrt(F))` AND
+        `sqrt(F) / sum(sqrt(F)) < share_ratio / u_g` so small live healthy units
+        are preserved while genuinely silent/dead units are removed cleanly.
+        """
+        s = scores.detach().float().clamp_min(0.0).reshape(-1)
+        u_g = int(s.numel())
+        if u_g <= 0:
+            return []
+        amp = s.sqrt()
+        total_amp = float(amp.sum().item())
+        max_amp = float(amp.max().item())
+        if total_amp <= 1e-30 or max_amp <= 1e-30:
+            return []
+        med_amp = float(torch.median(amp).item())
+        thresh_amp = max(float(rms_ratio) * med_amp, 1e-12 * max_amp)
+        thresh_share = (float(share_ratio) / float(u_g)) * total_amp
+        dead_mask = (amp < thresh_amp) & (amp < thresh_share)
+        return [int(i) for i in torch.nonzero(dead_mask, as_tuple=False).reshape(-1).tolist()]
 
     @torch.no_grad()
-    def observe_step(self, model: Any, train_ce: float) -> None:
+    def group_dead_fraction(self, model: Any, g_idx: int) -> float:
+        """Fraction of dead units in group `g_idx` under R2 1st-order dead criteria."""
+        core = model.event_core
+        u_g = int(core.u_counts[g_idx])
+        if u_g <= 0:
+            return 0.0
+        scores, _ = self.get_unit_fisher_scores(model, g_idx)
+        dead = self.select_dead_indices(
+            scores,
+            rms_ratio=float(self.cfg.dead_rms_ratio),
+            share_ratio=float(self.cfg.dead_share_ratio),
+        )
+        return float(len(dead)) / float(max(1, u_g))
+
+    @torch.no_grad()
+    def observe_step(
+        self, model: Any, train_ce: float | torch.Tensor, *, defer_sync: bool = False
+    ) -> None:
         """Record step CE, unbiased Group-Fisher saliency `E[(sum w*g)^2]`, and gradient EMAs."""
-        if math.isfinite(train_ce):
-            self._interval_train_sum += float(train_ce)
-            self._interval_train_count += 1
+        if isinstance(train_ce, torch.Tensor):
+            if defer_sync:
+                ce_f = train_ce.detach().float().reshape(())
+                is_fin = torch.isfinite(ce_f)
+                ce_val_t = torch.where(is_fin, ce_f, torch.zeros_like(ce_f))
+                inc_t = is_fin.to(torch.int64)
+                if (
+                    self._pending_train_ce_sum_t is None
+                    or self._pending_train_ce_sum_t.device != ce_val_t.device
+                ):
+                    if (
+                        self._pending_train_ce_sum_t is not None
+                        and self._pending_train_ce_count_t is not None
+                    ):
+                        self._interval_train_sum += float(self._pending_train_ce_sum_t.item())
+                        self._interval_train_count += int(self._pending_train_ce_count_t.item())
+                    self._pending_train_ce_sum_t = ce_val_t.clone()
+                    self._pending_train_ce_count_t = inc_t.clone()
+                else:
+                    assert self._pending_train_ce_count_t is not None
+                    self._pending_train_ce_sum_t.add_(ce_val_t)
+                    self._pending_train_ce_count_t.add_(inc_t)
+            else:
+                if self._pending_train_ce_sum_t is not None:
+                    self.sync_device_stats()
+                ce_val = float(train_ce.detach().item())
+                if math.isfinite(ce_val):
+                    self._interval_train_sum += ce_val
+                    self._interval_train_count += 1
+        else:
+            ce_val = float(train_ce)
+            if math.isfinite(ce_val):
+                self._interval_train_sum += ce_val
+                self._interval_train_count += 1
+
+        def _f32(t: torch.Tensor) -> torch.Tensor:
+            td = t.detach()
+            return td if td.dtype == torch.float32 else td.float()
 
         core = model.event_core
         beta = self.cfg.ema_beta
@@ -683,86 +895,112 @@ class V7GrowthController:
             dev = core.R.device
             unit_grad = torch.zeros(u_g, device=dev, dtype=torch.float32)
             if r_grad is not None:
-                unit_grad = unit_grad + r_grad.detach().float().norm(dim=0)
+                unit_grad = unit_grad + _f32(r_grad).norm(dim=0)
             if p_grad is not None:
-                unit_grad = unit_grad + p_grad.detach().float().norm(dim=1)
+                unit_grad = unit_grad + _f32(p_grad).norm(dim=1)
 
             # Full In+Out Molchanov Group Fisher = (sum_{i in in(u) U out(u)} w_i * g_i)^2.
             # Including R and W_in removes first-order blindness for newborn units while Z is small.
             dot_u = torch.zeros(u_g, device=dev, dtype=torch.float32)
             if core.P.grad is not None:
                 dot_u = dot_u + (
-                    core.P.data[g_idx, :u_g, :].float() * core.P.grad[g_idx, :u_g, :].float()
+                    _f32(core.P.data[g_idx, :u_g, :]) * _f32(core.P.grad[g_idx, :u_g, :])
                 ).sum(dim=1)
             if core.W_out.grad is not None:
                 dot_u = dot_u + (
-                    core.W_out.data[g_idx, :u_g, :r_g].float()
-                    * core.W_out.grad[g_idx, :u_g, :r_g].float()
+                    _f32(core.W_out.data[g_idx, :u_g, :r_g])
+                    * _f32(core.W_out.grad[g_idx, :u_g, :r_g])
                 ).sum(dim=1)
             if core.R.grad is not None:
                 dot_u = dot_u + (
-                    core.R.data[g_idx, :, :u_g].float() * core.R.grad[g_idx, :, :u_g].float()
+                    _f32(core.R.data[g_idx, :, :u_g]) * _f32(core.R.grad[g_idx, :, :u_g])
                 ).sum(dim=0)
             if core.W_in.grad is not None:
                 dot_u = dot_u + (
-                    core.W_in.data[g_idx, :r_g, :u_g].float()
-                    * core.W_in.grad[g_idx, :r_g, :u_g].float()
+                    _f32(core.W_in.data[g_idx, :r_g, :u_g])
+                    * _f32(core.W_in.grad[g_idx, :r_g, :u_g])
                 ).sum(dim=0)
-            fisher_u = dot_u.pow(2)
+            fisher_u = dot_u * dot_u
 
             dot_r = torch.zeros(r_g, device=dev, dtype=torch.float32)
             if core.W_in.grad is not None:
                 dot_r = dot_r + (
-                    core.W_in.data[g_idx, :r_g, :u_g].float()
-                    * core.W_in.grad[g_idx, :r_g, :u_g].float()
+                    _f32(core.W_in.data[g_idx, :r_g, :u_g])
+                    * _f32(core.W_in.grad[g_idx, :r_g, :u_g])
                 ).sum(dim=1)
             if core.W_out.grad is not None:
                 dot_r = dot_r + (
-                    core.W_out.data[g_idx, :u_g, :r_g].float()
-                    * core.W_out.grad[g_idx, :u_g, :r_g].float()
+                    _f32(core.W_out.data[g_idx, :u_g, :r_g])
+                    * _f32(core.W_out.grad[g_idx, :u_g, :r_g])
                 ).sum(dim=0)
-            fisher_r = dot_r.pow(2)
+            fisher_r = dot_r * dot_r
 
             st = self.group_stats[g_idx]
-            g_mean = float(unit_grad.mean().item())
-            g_max = float(unit_grad.max().item())
-            thresh = max(0.05 * g_mean, 1e-9)
-            sat = float((unit_grad > thresh).float().mean().item())
-            u_norm = (core.R.data[g_idx, :, :u_g].float().norm(dim=0) + 1e-12) * (
-                core.P.data[g_idx, :u_g, :].float().norm(dim=1) + 1e-12
+            g_mean_t = unit_grad.mean()
+            g_max_t = unit_grad.max()
+            thresh_t = torch.clamp(0.05 * g_mean_t, min=1e-9)
+            sat_t = (unit_grad > thresh_t).float().mean()
+            u_norm = (_f32(core.R.data[g_idx, :, :u_g]).norm(dim=0) + 1e-12) * (
+                _f32(core.P.data[g_idx, :u_g, :]).norm(dim=1) + 1e-12
             )
-            u_med = float(u_norm.median().item())
-            util = float((u_norm > max(0.05 * u_med, 1e-8)).float().mean().item())
+            u_med_t = u_norm.median()
+            util_t = (u_norm > torch.clamp(0.05 * u_med_t, min=1e-8)).float().mean()
+            vec_t = torch.stack((g_mean_t, g_max_t, sat_t, util_t))
 
-            if st.observations == 0:
-                st.ema_grad_mean = g_mean
-                st.ema_grad_max = g_max
-                st.ema_saturation = sat
-                st.ema_unit_util = util
+            if defer_sync:
+                if st.observations == 0:
+                    st._device_ema_vec = vec_t
+                else:
+                    if st._device_ema_vec is None or st._device_ema_vec.device != dev:
+                        st._device_ema_vec = torch.tensor(
+                            [
+                                st.ema_grad_mean,
+                                st.ema_grad_max,
+                                st.ema_saturation,
+                                st.ema_unit_util,
+                            ],
+                            device=dev,
+                            dtype=torch.float32,
+                        )
+                    st._device_ema_vec.mul_(beta).add_(vec_t, alpha=1.0 - beta)
+            else:
+                if st._device_ema_vec is not None:
+                    self.sync_device_stats()
+                g_mean, g_max, sat, util = (float(v) for v in vec_t.tolist())
+                if st.observations == 0:
+                    st.ema_grad_mean = g_mean
+                    st.ema_grad_max = g_max
+                    st.ema_saturation = sat
+                    st.ema_unit_util = util
+                else:
+                    st.ema_grad_mean = beta * st.ema_grad_mean + (1.0 - beta) * g_mean
+                    st.ema_grad_max = beta * st.ema_grad_max + (1.0 - beta) * g_max
+                    st.ema_saturation = beta * st.ema_saturation + (1.0 - beta) * sat
+                    st.ema_unit_util = beta * st.ema_unit_util + (1.0 - beta) * util
+
+            if (
+                st.observations == 0
+                or st.ema_unit_fisher is None
+                or st.ema_unit_fisher.shape[0] != u_g
+            ):
                 st.ema_unit_fisher = fisher_u.clone()
+            else:
+                st.ema_unit_fisher.mul_(beta).add_(fisher_u, alpha=1.0 - beta)
+            if (
+                st.observations == 0
+                or st.ema_rank_fisher is None
+                or st.ema_rank_fisher.shape[0] != r_g
+            ):
                 st.ema_rank_fisher = fisher_r.clone()
             else:
-                st.ema_grad_mean = beta * st.ema_grad_mean + (1.0 - beta) * g_mean
-                st.ema_grad_max = beta * st.ema_grad_max + (1.0 - beta) * g_max
-                st.ema_saturation = beta * st.ema_saturation + (1.0 - beta) * sat
-                st.ema_unit_util = beta * st.ema_unit_util + (1.0 - beta) * util
-                if st.ema_unit_fisher is None or st.ema_unit_fisher.shape[0] != u_g:
-                    st.ema_unit_fisher = fisher_u.clone()
-                else:
-                    st.ema_unit_fisher.mul_(beta).add_(fisher_u, alpha=1.0 - beta)
-                if st.ema_rank_fisher is None or st.ema_rank_fisher.shape[0] != r_g:
-                    st.ema_rank_fisher = fisher_r.clone()
-                else:
-                    st.ema_rank_fisher.mul_(beta).add_(fisher_r, alpha=1.0 - beta)
+                st.ema_rank_fisher.mul_(beta).add_(fisher_r, alpha=1.0 - beta)
             st.observations += 1
 
             dir_t: torch.Tensor | None = None
             if core.W_w.grad is not None:
-                dir_t = (
-                    core.W_w.grad[g_idx, : model.cfg.d_model, : model.cfg.d_model].detach().float()
-                )
+                dir_t = _f32(core.W_w.grad[g_idx, : model.cfg.d_model, : model.cfg.d_model])
             elif p_grad is not None:
-                dir_t = p_grad.T.detach().float()
+                dir_t = _f32(p_grad.T)
             if dir_t is not None:
                 if st.ema_dir_even is None or st.ema_dir_even.shape != dir_t.shape:
                     st.ema_dir_even = dir_t.clone()
@@ -778,7 +1016,7 @@ class V7GrowthController:
                     st.dir_obs += 1
 
         if model.expr_plane.expr_lm_head.weight.grad is not None:
-            bg = model.expr_plane.expr_lm_head.weight.grad.detach().float()
+            bg = _f32(model.expr_plane.expr_lm_head.weight.grad)
             if self.bus_dir_even is None or self.bus_dir_even.shape != bg.shape:
                 self.bus_dir_even = bg.clone()
                 self.bus_dir_odd = None
@@ -891,6 +1129,7 @@ class V7GrowthController:
     def _compute_metrics(
         self,
     ) -> tuple[dict[int, float], dict[int, float], dict[int, float], float]:
+        self.sync_device_stats()
         pressures: dict[int, float] = {}
         utils: dict[int, float] = {}
         cohs: dict[int, float] = {}
@@ -935,8 +1174,11 @@ class V7GrowthController:
         peak_lr: float,
         fallback_train_ce: float | None = None,
         step: int | None = None,
+        cur_action: float | None = None,
     ) -> V7GrowthDecision:
+        self.sync_device_stats()
         cfg = self.cfg
+        now_action = float(self.cum_opt_action if cur_action is None else cur_action)
         self.last_val_loss = float(val_loss)
         self.last_cohort_verdicts = self._verify_cohorts(model, step)
         self._unlock_axes_on_val_shift(float(val_loss))
@@ -949,7 +1191,19 @@ class V7GrowthController:
         self._interval_train_count = 0
 
         pressures, utils, cohs, bus_coh = self._compute_metrics()
-        if self.cooldown_rem > 0:
+        if cfg.opt_action_mode:
+            if self.cooldown_until_action > 0.0 and now_action + 1e-12 < self.cooldown_until_action:
+                rem_a = max(0.0, self.cooldown_until_action - now_action)
+                return V7GrowthDecision(
+                    should_grow=False,
+                    reason=f"cooldown_action({rem_a:.4f}_rem)",
+                    group_pressures=pressures,
+                    group_utils=utils,
+                    group_coherences=cohs,
+                    bus_coherence=bus_coh,
+                )
+            self.cooldown_until_action = 0.0
+        elif self.cooldown_rem > 0:
             self.cooldown_rem -= 1
             return V7GrowthDecision(
                 should_grow=False,
@@ -962,9 +1216,11 @@ class V7GrowthController:
 
         self.val_window.append(float(val_loss))
         self.train_window.append(float(interval_tr))
+        self.action_window.append(now_action)
         if len(self.val_window) > cfg.window_size:
             self.val_window = self.val_window[-cfg.window_size :]
             self.train_window = self.train_window[-cfg.window_size :]
+            self.action_window = self.action_window[-cfg.window_size :]
 
         if len(self.val_window) < cfg.window_size:
             return V7GrowthDecision(
@@ -986,14 +1242,34 @@ class V7GrowthController:
                 bus_coherence=bus_coh,
             )
 
-        vw = compute_newey_west_slope_test(self.val_window, max_lag=cfg.nw_max_lag)
-        tw = compute_newey_west_slope_test(self.train_window, max_lag=cfg.nw_max_lag)
+        use_action_x = (
+            cfg.opt_action_mode
+            and len(self.action_window) == len(self.val_window)
+            and (self.action_window[-1] - self.action_window[0]) > 1e-12
+        )
+        x_vals: list[float] | None = self.action_window if use_action_x else None
+        vw = compute_newey_west_slope_test(self.val_window, x_values=x_vals, max_lag=cfg.nw_max_lag)
+        tw = compute_newey_west_slope_test(
+            self.train_window, x_values=x_vals, max_lag=cfg.nw_max_lag
+        )
         crit_t = bonferroni_critical_t(cfg.descend_t_thresh, cfg.n_test_axes)
         val_lcb = vw["slope"] - crit_t * vw["se_nw"]
         train_lcb = tw["slope"] - crit_t * tw["se_nw"]
         half = cfg.window_size // 2
         prev_h = sum(self.val_window[:half]) / float(half)
         rec_h = sum(self.val_window[half:]) / float(cfg.window_size - half)
+        if use_action_x:
+            prev_a = sum(self.action_window[:half]) / float(half)
+            rec_a = sum(self.action_window[half:]) / float(cfg.window_size - half)
+            half_span = max(1e-12, rec_a - prev_a)
+            min_val_slope_eff = float(cfg.min_val_slope_per_action)
+            min_train_slope_eff = float(cfg.min_train_slope_per_action)
+            lcb_margin_eff = float(cfg.plateau_lcb_margin_per_action)
+        else:
+            half_span = float(half)
+            min_val_slope_eff = float(cfg.min_val_slope)
+            min_train_slope_eff = float(cfg.min_train_slope)
+            lcb_margin_eff = float(cfg.plateau_lcb_margin)
 
         # V6 post-growth effectiveness settlement (restored in v8): a measured val
         # gain since the last growth event rewards the grown axis and, for
@@ -1039,13 +1315,13 @@ class V7GrowthController:
 
         if vw["resid_std"] > cfg.max_val_residual_std:
             return V7GrowthDecision(should_grow=False, reason="val_noise_too_high", **base_kw)
-        if vw["slope"] < -cfg.min_val_slope or (prev_h - rec_h) > cfg.min_val_slope * half:
+        if vw["slope"] < -min_val_slope_eff or (prev_h - rec_h) > min_val_slope_eff * half_span:
             return V7GrowthDecision(should_grow=False, reason="val_still_descending", **base_kw)
-        if val_lcb < -cfg.plateau_lcb_margin:
+        if val_lcb < -lcb_margin_eff:
             return V7GrowthDecision(
                 should_grow=False, reason="val_plateau_unconfirmed_nw", **base_kw
             )
-        if tw["slope"] < -cfg.min_train_slope or train_lcb < -cfg.plateau_lcb_margin:
+        if tw["slope"] < -min_train_slope_eff or train_lcb < -lcb_margin_eff:
             return V7GrowthDecision(should_grow=False, reason="train_still_descending", **base_kw)
 
         rem_params = cfg.max_params - model.count_parameters()
@@ -1064,10 +1340,25 @@ class V7GrowthController:
             return V7GrowthDecision(should_grow=False, reason="twin_undiff_backlog", **base_kw)
         ranked = sorted(range(core.n_groups), key=lambda g: pressures.get(g, 0.0), reverse=True)
         unit_deltas: dict[int, int] = {}
+        ceiling_blocked_groups: list[int] = []
+        win_start = (
+            float(self.action_window[0])
+            if self.action_window
+            else (now_action - max(0.0, float(cfg.eval_action_budget)))
+        )
         for gi in ranked:
             pg = pressures.get(gi, 0.0)
             if pg <= cfg.pressure_threshold or core.u_counts[gi] >= u_cap:
                 continue
+            if cfg.capacity_ceiling_gate:
+                st_g = self.group_stats[gi]
+                dead_frac = self.group_dead_fraction(model, gi)
+                recent_prune = int(st_g.last_prune_removed_units) > 0 and (
+                    not cfg.opt_action_mode or float(st_g.last_prune_action) >= win_start - 1e-12
+                )
+                if dead_frac > float(cfg.max_dead_unit_frac_for_growth) or recent_prune:
+                    ceiling_blocked_groups.append(gi)
+                    continue
             excess = (pg - cfg.pressure_threshold) / max(cfg.pressure_threshold, 1e-6)
             raw_d = (
                 float(core.u_counts[gi])
@@ -1086,6 +1377,8 @@ class V7GrowthController:
                 lo=min(cfg.min_units_per_group, max_add),
                 hi=max_add,
             )
+        if cfg.capacity_ceiling_gate and ceiling_blocked_groups and not unit_deltas:
+            return V7GrowthDecision(should_grow=False, reason="capacity_ceiling_unmet", **base_kw)
         if unit_deltas and not units_yield:
             return V7GrowthDecision(
                 should_grow=True,
@@ -1229,6 +1522,8 @@ class V7GrowthController:
         live = 0
         undiff = 0
         for rec in core.twin_pairs:
+            if rec.get("settled") is not None:
+                continue
             g = int(rec["group"])
             slots = _pair_slots(core, g, rec)
             if slots is None:
@@ -1253,7 +1548,7 @@ class V7GrowthController:
         blocked: set[int] = set()
         guard = float(self.cfg.twin_lineage_cos_guard)
         for rec in core.twin_pairs:
-            if int(rec["group"]) != g_idx:
+            if int(rec["group"]) != g_idx or rec.get("settled") is not None:
                 continue
             slots = _pair_slots(core, g_idx, rec)
             if slots is None:
@@ -1292,10 +1587,36 @@ class V7GrowthController:
         top8 = 0.0
         if total > 1e-12:
             top8 = round(float(energy[: min(8, s_vals.numel())].sum()) / total, 4)
-        meta = {"m_eff_source": "static_credit_mat", "m_eff_energy_top8": top8}
+
+        beta = max(0.0, float(self.cfg.twin_dp_crowding_beta))
+        meta = {
+            "m_eff_source": "static_credit_mat",
+            "m_eff_energy_top8": top8,
+            "dp_crowding_beta": beta,
+        }
+        dirs_raw: torch.Tensor = vh
+        u_g = int(core.u_counts[g_idx]) if hasattr(core, "u_counts") else int(core.P.shape[1])
+        if beta > 0.0 and u_g > 0:
+            p_g = core.P.detach()[g_idx, :u_g, :d].to(device=m.device, dtype=torch.float64)
+            norms = p_g.norm(dim=-1, keepdim=True)
+            keep_rows = norms.squeeze(-1) > 1e-12
+            if bool(keep_rows.any().item()):
+                p_hat = p_g[keep_rows] / norms[keep_rows]
+                c_mat = torch.eye(d, dtype=torch.float64, device=m.device) + (
+                    beta / float(p_hat.shape[0])
+                ) * (p_hat.T @ p_hat)
+                evals, evecs = torch.linalg.eigh(c_mat)
+                inv_sqrt = (evecs * evals.clamp_min(1.0).rsqrt().unsqueeze(0)) @ evecs.T
+                m_white = m @ inv_sqrt
+                _, _, vh_w = torch.linalg.svd(m_white, full_matrices=False)
+                mapped = (inv_sqrt @ vh_w.T).T
+                dirs_raw = mapped / mapped.norm(dim=-1, keepdim=True).clamp_min(1e-12)
+
         out: list[torch.Tensor] = []
         for j, s in enumerate(sources):
-            cand = vh[min(j, vh.shape[0] - 1)].to(core.P.dtype)
+            cand = dirs_raw[min(j, dirs_raw.shape[0] - 1)].to(
+                device=core.P.device, dtype=core.P.dtype
+            )
             p_star = core.P.data[g_idx, int(s)].clone()
             proj = float(p_star @ cand) / max(float(p_star @ p_star), 1e-12)
             cand = cand - proj * p_star
@@ -1362,6 +1683,7 @@ class V7GrowthController:
         *,
         boost_mult: float,
         boost_steps: int,
+        boost_action: float = 0.0,
     ) -> int:
         """Twin-slice LR boost through post-step delta scaling (exact for AdamW).
 
@@ -1369,8 +1691,8 @@ class V7GrowthController:
         `boost_mult x` the base LR, with `ramp_steps=1` - the full boost lands
         on step 1 because twins are born at scale and continue the parent's
         trajectory; the manager's default 50-step 0.1-boost ramp would under-move
-        them (v1.6 section 4.2).  The cosine decay to 1x over `boost_steps` is
-        the frozen `_schedule_mult` tail.
+        them (v1.6 section 4.2).  The cosine decay to 1x over `boost_steps` (or
+        `boost_action` in Optimization Action mode) is the frozen schedule tail.
         """
         by_name = dict(core.named_parameters())
         registered = 0
@@ -1399,6 +1721,7 @@ class V7GrowthController:
                 warmup_steps=int(boost_steps),
                 boost_mult=float(boost_mult),
                 ramp_steps=1,
+                action_budget=float(boost_action),
             )
             registered += 1
         return registered
@@ -1412,8 +1735,27 @@ class V7GrowthController:
             st.consecutive_ineffective_units = 0
             st.effective_demand_scale = max(st.effective_demand_scale, 0.5)
 
-    def protected_units(self, g_idx: int, step: int) -> list[int]:
-        """Units too young (in optimizer steps) to be judged by the equal-prune."""
+    @torch.no_grad()
+    def protected_twin_units(self, model: Any, g_idx: int) -> list[int]:
+        """Slot indices of active unsettled twin pairs in group `g_idx` (protected from prune)."""
+        if model is None:
+            return []
+        core = model.event_core
+        out: set[int] = set()
+        for rec in getattr(core, "twin_pairs", ()):
+            if int(rec.get("group", -1)) != int(g_idx):
+                continue
+            if rec.get("settled") is not None:
+                continue
+            slots = _pair_slots(core, int(g_idx), rec)
+            if slots is not None:
+                out.update(slots)
+        return sorted(out)
+
+    def protected_units(self, g_idx: int, step: int, model: Any | None = None) -> list[int]:
+        """Units too young / unsettled to be judged by the equal-prune."""
+        if self.cfg.r2_twin_lifecycle:
+            return self.protected_twin_units(model, g_idx) if model is not None else []
         return self._protected_indices(g_idx, "unit", step)
 
     def protected_ranks(self, g_idx: int, step: int) -> list[int]:
@@ -1489,6 +1831,8 @@ class V7GrowthController:
                 continue
             pending: list[dict[str, Any]] = []
             for coh in st.cohorts:
+                if self.cfg.r2_twin_lifecycle and coh.get("kind") == "unit":
+                    continue
                 if int(step) - int(coh["born_step"]) < horizon:
                     pending.append(coh)
                     continue
@@ -1593,46 +1937,62 @@ class V7GrowthController:
                 out[gi] = {"grown_removed": len(grown)}
         return out
 
-    def twin_pairs_due(self, model: Any, step: int | None) -> list[dict[str, Any]]:
-        """Registered twin pairs at or past the settlement window (t*).
-
-        The trainer drives the cadence: it calls this each eval, and for each
-        due pair runs `probe_pair_merged_`, measures the batch-paired samples
-        `d_b = L_live(b) - L_merged(b)` on eval batches, then calls
-        `settle_pair` with the samples.
-        """
-        if step is None:
+    def twin_pairs_due(
+        self,
+        model: Any,
+        step: int | None,
+        *,
+        cur_action: float | None = None,
+    ) -> list[dict[str, Any]]:
+        """Registered twin pairs at or past the settlement window (t* or action horizon)."""
+        cfg = self.cfg
+        use_action = bool(cfg.opt_action_mode)
+        if not use_action and step is None:
             return []
-        horizon = int(self.cfg.twin_merge_window)
-        if horizon <= 0:
+        horizon = int(cfg.twin_merge_window)
+        horizon_a = float(cfg.twin_merge_action_budget)
+        if use_action:
+            if horizon_a <= 0.0:
+                return []
+        elif horizon <= 0:
             return []
+        now_a = float(self.cum_opt_action if cur_action is None else cur_action)
         core = model.event_core
         out: list[dict[str, Any]] = []
         for rec in core.twin_pairs:
+            if rec.get("settled") is not None:
+                continue
             g = int(rec["group"])
             born = int(rec.get("born_step", -1))
-            if born < 0 or int(step) - born < horizon:
-                continue
-            # a DEFER re-arms a full window (design R19: observation windows >=
-            # t*, not every-eval re-measurement - the readings are honest but
-            # correlated across evals and the eval block pays 2x batches per
-            # due pair each time)
-            next_due = rec.get("settle_next_step")
-            if next_due is not None and int(step) < int(next_due):
-                continue
+            born_a = rec.get("born_action")
+            if use_action and born_a is not None:
+                if now_a - float(born_a) + 1e-12 < horizon_a:
+                    continue
+                next_due_a = rec.get("settle_next_action")
+                if next_due_a is not None and now_a + 1e-12 < float(next_due_a):
+                    continue
+            else:
+                if step is None or born < 0 or horizon <= 0 or int(step) - born < horizon:
+                    continue
+                next_due = rec.get("settle_next_step")
+                if next_due is not None and int(step) < int(next_due):
+                    continue
             slots = _pair_slots(core, g, rec)
             if slots is None:
                 continue  # the retire-prune will drop the stale record on its own
-            out.append(
-                {
-                    "group": g,
-                    "src_id": str(rec["src_id"]),
-                    "dst_id": str(rec["dst_id"]),
-                    "born_step": born,
-                    "age_steps": int(step) - born,
-                    "cos_r": round(_pair_cos_r(core, g, slots[0], slots[1]), 6),
-                }
-            )
+            age_steps = 0 if step is None or born < 0 else int(step) - born
+            item: dict[str, Any] = {
+                "group": g,
+                "src_id": str(rec["src_id"]),
+                "dst_id": str(rec["dst_id"]),
+                "born_step": born,
+                "age_steps": age_steps,
+                "cos_r": round(_pair_cos_r(core, g, slots[0], slots[1]), 6),
+            }
+            if born_a is not None:
+                item["born_action"] = float(born_a)
+                item["age_action"] = round(now_a - float(born_a), 6)
+            out.append(item)
         return out
 
     @staticmethod
@@ -1709,18 +2069,11 @@ class V7GrowthController:
         d_b: Sequence[float],
         *,
         step: int | None,
+        cur_action: float | None = None,
     ) -> dict[str, Any]:
-        """Three-state merge_dval settlement (design v1.3 R13 / v1.4 R19 / v1.5 R29).
-
-        `merge_dval = mean_b [L_live(b) - L_merged(b)]`: positive means the merged
-        average is BETTER than the live pair (a redundant 2x copy - merge it back);
-        negative means the differentiated pair carries value beyond its average
-        (it stays).  The noise floor is `eps_noise = max(eps_fp, 2 * SE)` with SE
-        the batch-paired standard error; inside the floor the pair is at parity -
-        an undifferentiated pair (cos_r >= the lineage guard) merges into its
-        sibling, a differentiated one keeps training (deferred, logged).
-        """
+        """Three-state merge_dval settlement with R2 keep-exit & neutral graduation."""
         cfg = self.cfg
+        now_a = float(self.cum_opt_action if cur_action is None else cur_action)
         xs = [float(x) for x in d_b if math.isfinite(float(x))]
         n = len(xs)
         mean_d = sum(xs) / n if n else 0.0
@@ -1745,23 +2098,43 @@ class V7GrowthController:
         self.restore_pair_probe_(model, probe)
         structural = False
         core = model.event_core
+        target_rec: dict[str, Any] | None = None
+        for rec in core.twin_pairs:
+            if (
+                int(rec["group"]) == g
+                and str(rec["src_id"]) == src_id
+                and str(rec["dst_id"]) == dst_id
+            ):
+                target_rec = rec
+                break
         if verdict in ("merge", "merge_undiff"):
             core.merge_units_pair_(g, src_id, dst_id)
             structural = True
+            self.micro_verification_failed = True
+        elif verdict == "keep":
+            if target_rec is not None:
+                target_rec["settled"] = "keep"
+            if cfg.r2_twin_lifecycle:
+                self.micro_verification_failed = False
         elif verdict == "defer":
-            for rec in core.twin_pairs:
-                if (
-                    int(rec["group"]) == g
-                    and str(rec["src_id"]) == src_id
-                    and str(rec["dst_id"]) == dst_id
-                ):
-                    rec["settle_defers"] = int(rec.get("settle_defers", 0)) + 1
-                    rec["settle_next_step"] = (0 if step is None else int(step)) + int(
-                        self.cfg.twin_merge_window
+            if target_rec is not None:
+                prev_defers = int(target_rec.get("settle_defers", 0))
+                if cfg.r2_twin_lifecycle and prev_defers >= int(cfg.twin_max_defers):
+                    verdict = "graduate_neutral"
+                    target_rec["settled"] = "graduate_neutral"
+                    self.micro_verification_failed = False
+                else:
+                    target_rec["settle_defers"] = prev_defers + 1
+                    target_rec["settle_next_step"] = (0 if step is None else int(step)) + int(
+                        cfg.twin_merge_window
                     )
-                    break
+                    if cfg.opt_action_mode or float(cfg.twin_merge_action_budget) > 0.0:
+                        target_rec["settle_next_action"] = now_a + float(
+                            cfg.twin_merge_action_budget
+                        )
         out = {
             "step": None if step is None else int(step),
+            "opt_action": round(now_a, 6),
             "group": g,
             "src_id": src_id,
             "dst_id": dst_id,
@@ -1780,10 +2153,14 @@ class V7GrowthController:
         """Persisted control state (INV-2 ride-along): locks, soft backoff, windows,
         twin verdict log.  Closes the recorded honest gap that V7's controller
         state (units_locked, streaks, backoff) lived only in-process."""
+        self.sync_device_stats()
         return {
             "val_window": list(self.val_window),
             "train_window": list(self.train_window),
+            "action_window": list(self.action_window),
+            "cum_opt_action": float(self.cum_opt_action),
             "cooldown_rem": int(self.cooldown_rem),
+            "cooldown_until_action": float(self.cooldown_until_action),
             "total_growth_events": int(self.total_growth_events),
             "last_grown_axis": self.last_grown_axis,
             "last_grown_groups": list(self.last_grown_groups),
@@ -1806,6 +2183,8 @@ class V7GrowthController:
                     "rank_locked": bool(st.rank_locked),
                     "rank_lock_reason": str(st.rank_lock_reason),
                     "effective_demand_scale": float(st.effective_demand_scale),
+                    "last_prune_removed_units": int(st.last_prune_removed_units),
+                    "last_prune_action": float(st.last_prune_action),
                     "cohorts": [dict(c) for c in st.cohorts],
                 }
                 for st in self.group_stats
@@ -1815,9 +2194,16 @@ class V7GrowthController:
 
     def load_state_dict(self, sd: Mapping[str, Any]) -> None:
         """Restore the persisted control state (see `state_dict`)."""
+        self._pending_train_ce_sum_t = None
+        self._pending_train_ce_count_t = None
+        for st in self.group_stats:
+            st._device_ema_vec = None
         self.val_window = [float(x) for x in sd.get("val_window", [])]
         self.train_window = [float(x) for x in sd.get("train_window", [])]
+        self.action_window = [float(x) for x in sd.get("action_window", [])]
+        self.cum_opt_action = float(sd.get("cum_opt_action", 0.0))
         self.cooldown_rem = int(sd.get("cooldown_rem", 0))
+        self.cooldown_until_action = float(sd.get("cooldown_until_action", 0.0))
         self.total_growth_events = int(sd.get("total_growth_events", 0))
         self.last_grown_axis = str(sd.get("last_grown_axis", "none"))
         self.last_grown_groups = [int(x) for x in sd.get("last_grown_groups", [])]
@@ -1849,13 +2235,22 @@ class V7GrowthController:
             st.rank_locked = bool(gsd.get("rank_locked", False))
             st.rank_lock_reason = str(gsd.get("rank_lock_reason", ""))
             st.effective_demand_scale = float(gsd.get("effective_demand_scale", 1.0))
+            st.last_prune_removed_units = int(gsd.get("last_prune_removed_units", 0))
+            st.last_prune_action = float(gsd.get("last_prune_action", -1.0))
             st.cohorts = [dict(c) for c in gsd.get("cohorts", [])]
         self.twin_verdicts = [dict(v) for v in sd.get("twin_verdicts", [])]
 
     def apply_growth_plan(
-        self, model: Any, decision: V7GrowthDecision, *, seed: int = 41, step: int | None = None
+        self,
+        model: Any,
+        decision: V7GrowthDecision,
+        *,
+        seed: int = 41,
+        step: int | None = None,
+        cur_action: float | None = None,
     ) -> dict[str, Any]:
         before_params = model.count_parameters()
+        now_action = float(self.cum_opt_action if cur_action is None else cur_action)
         events: list[dict[str, Any]] = []
         unit_birth: dict[str, Any] = {}
         if decision.axis == "units":
@@ -1880,9 +2275,11 @@ class V7GrowthController:
                 )
                 if not recs:
                     continue
-                if step is not None:
-                    for rec in recs:
+                for rec in recs:
+                    if step is not None:
                         rec["born_step"] = int(step)
+                    if self.cfg.opt_action_mode or float(self.cfg.twin_merge_action_budget) > 0.0:
+                        rec["born_action"] = now_action
                 events.append(
                     {
                         "op": "grow_units_split_p",
@@ -1934,7 +2331,13 @@ class V7GrowthController:
             # effectiveness settlement arms against the pre-growth val.
             self.val_window.clear()
             self.train_window.clear()
-            self.cooldown_rem = int(self.cfg.cooldown_evals)
+            self.action_window.clear()
+            if self.cfg.opt_action_mode:
+                self.cooldown_rem = 0
+                cd_budget = float(self.cfg.cooldown_action_budget)
+                self.cooldown_until_action = (now_action + cd_budget) if cd_budget > 0.0 else 0.0
+            else:
+                self.cooldown_rem = int(self.cfg.cooldown_evals)
             self.total_growth_events += 1
             self.last_grown_axis = decision.axis
             self.last_grown_groups = sorted(decision.deltas.keys())

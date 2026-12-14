@@ -73,6 +73,28 @@ __all__ = [
     "world_duration_target_and_loss",
 ]
 
+_MAX_WB_MASK_CACHE_ENTRIES = 16
+_WB_MASK_CACHE: dict[tuple[int, int, torch.device], tuple[torch.Tensor, torch.Tensor]] = {}
+
+
+def _get_wb_masks(
+    n_patches: int, eff_cap: int, device: torch.device
+) -> tuple[torch.Tensor, torch.Tensor]:
+    key = (int(n_patches), int(eff_cap), device)
+    cached = _WB_MASK_CACHE.get(key)
+    if cached is not None:
+        return cached
+    with torch.inference_mode(False), torch.no_grad():
+        idx_t = torch.arange(n_patches, device=device)
+        diff = idx_t.unsqueeze(1) - idx_t.unsqueeze(0)
+        wb_mask = (diff >= 0) & (diff < eff_cap)
+        diff_c = diff.clamp(min=0, max=eff_cap - 1)
+        masks = (wb_mask, diff_c)
+    if len(_WB_MASK_CACHE) >= _MAX_WB_MASK_CACHE_ENTRIES:
+        _WB_MASK_CACHE.pop(next(iter(_WB_MASK_CACHE)))
+    _WB_MASK_CACHE[key] = masks
+    return masks
+
 
 def asdict_safe_state_v7(state: V7SubjectState) -> dict[str, Any]:
     return state.to_dict()
@@ -301,11 +323,12 @@ class TaijiEventGraphV8(nn.Module):
         nh_a = d_a // self.head_dim
         head_vals = [max(0.0, min(1.0, float(v))) for v in self.gates.bus_head_gates[:nh_a]]
         all_ones = all(v >= 1.0 for v in head_vals)
-        if not emit_leaves and all_ones:
+        emit_bus = bool(emit_leaves and self.gates.tracks_axis("bus_dim"))
+        if not emit_bus and all_ones:
             return None, None
         head_t = (
             self.gates.bus_head_tensor(head_vals, device=dev, dtype=dt)
-            if emit_leaves
+            if emit_bus
             else torch.tensor(head_vals, device=dev, dtype=dt)
         )
         if head_t is None:
@@ -322,11 +345,12 @@ class TaijiEventGraphV8(nn.Module):
         base = raw_bias[:, :eff_cap].to(dtype=dtype)
         tail_s = max(0, min(int(self.gates.window_tail_start), eff_cap))
         tail_g = float(self.gates.window_tail_gate)
-        if tail_s >= eff_cap or (tail_g >= 1.0 and not emit_leaves):
+        emit_win = bool(emit_leaves and self.gates.tracks_axis("window"))
+        if tail_s >= eff_cap or (tail_g >= 1.0 and not emit_win):
             return base
         g_t = (
             self.gates.leaf_scalar("window", 0, tail_g, device=base.device, dtype=dtype)
-            if emit_leaves
+            if emit_win
             else tail_g
         )
         neg_val = torch.full((), -20.0, device=base.device, dtype=dtype)
@@ -1427,10 +1451,15 @@ class TaijiEventGraphV8(nn.Module):
                 res_proj = res_proj * bus_gate_vec
             h_seq = h_seq + res_proj
 
-        eff_st: list[float | torch.Tensor] = [
-            self.gates.leaf_scalar("serial_stage", idx, v, device=dev, dtype=dt) if emit_l else v
-            for idx, v in enumerate(self._eff_serial_scalars())
-        ]
+        emit_st = emit_l and self.gates.tracks_axis("serial_stage")
+        eff_st: list[float | torch.Tensor] = (
+            [
+                self.gates.leaf_scalar("serial_stage", idx, v, device=dev, dtype=dt)
+                for idx, v in enumerate(self._eff_serial_scalars())
+            ]
+            if emit_st
+            else list(self._eff_serial_scalars())
+        )
         h_seq = self._apply_serial_stages(
             h_seq,
             d_a=d_a,
@@ -1454,39 +1483,32 @@ class TaijiEventGraphV8(nn.Module):
         hd = self.head_dim
         h_wb_in = scale_floor_norm_v7(h_shifted, d_ref=self.d_ref, energy_ratio=er)
         u_wb_in = scale_floor_norm_v7(u_shifted, d_ref=self.d_ref, energy_ratio=er)
-        q_wb = (
-            (
-                self.wb_q(h_wb_in, in_dim=d_a, out_dim=d_a)
-                + self.wb_u_q(u_wb_in, in_dim=d_a, out_dim=d_a)
-            )
-            .reshape(bsz, n_patches, nh_a, hd)
-            .transpose(1, 2)
+        w_wb_h = torch.cat(
+            [
+                self.wb_q.weight[:d_a, :d_a],
+                self.wb_k.weight[:d_a, :d_a],
+                self.wb_v.weight[:d_a, :d_a],
+            ],
+            dim=0,
         )
-        k_wb = (
-            (
-                self.wb_k(h_wb_in, in_dim=d_a, out_dim=d_a)
-                + self.wb_u_k(u_wb_in, in_dim=d_a, out_dim=d_a)
-            )
-            .reshape(bsz, n_patches, nh_a, hd)
-            .transpose(1, 2)
+        w_wb_u = torch.cat(
+            [
+                self.wb_u_q.weight[:d_a, :d_a],
+                self.wb_u_k.weight[:d_a, :d_a],
+                self.wb_u_v.weight[:d_a, :d_a],
+            ],
+            dim=0,
         )
-        v_wb = (
-            (
-                self.wb_v(h_wb_in, in_dim=d_a, out_dim=d_a)
-                + self.wb_u_v(u_wb_in, in_dim=d_a, out_dim=d_a)
-            )
-            .reshape(bsz, n_patches, nh_a, hd)
-            .transpose(1, 2)
+        qkv_wb = F.linear(h_wb_in, w_wb_h) + F.linear(u_wb_in, w_wb_u)
+        q_wb, k_wb, v_wb = (
+            qkv_wb.reshape(bsz, n_patches, 3, nh_a, hd).permute(2, 0, 3, 1, 4).unbind(0)
         )
         if bus_gate_vec is not None:
             hg = bus_gate_vec.reshape(1, nh_a, 1, hd)
             q_wb = q_wb * hg
             k_wb = k_wb * hg
             v_wb = v_wb * hg
-        idx_t = torch.arange(n_patches, device=dev)
-        diff = idx_t.unsqueeze(1) - idx_t.unsqueeze(0)
-        wb_mask = (diff >= 0) & (diff < eff_cap)
-        diff_c = diff.clamp(min=0, max=eff_cap - 1)
+        wb_mask, diff_c = _get_wb_masks(n_patches, eff_cap, dev)
         wb_neg = torch.finfo(q_wb.dtype).min
         wb_bias = self._effective_rel_bias(
             self.wb_rel_bias, eff_cap, q_wb.dtype, emit_leaves=emit_l
@@ -1519,10 +1541,15 @@ class TaijiEventGraphV8(nn.Module):
         ec_bias = self._effective_rel_bias(
             self.expr_plane.ctx_rel_bias, eff_cap, q_wb.dtype, emit_leaves=emit_l
         )
-        eff_ex: list[float | torch.Tensor] = [
-            self.gates.leaf_scalar("expr_layer", idx, v, device=dev, dtype=dt) if emit_l else v
-            for idx, v in enumerate(self._eff_expr_scalars())
-        ]
+        emit_ex = emit_l and self.gates.tracks_axis("expr_layer")
+        eff_ex: list[float | torch.Tensor] = (
+            [
+                self.gates.leaf_scalar("expr_layer", idx, v, device=dev, dtype=dt)
+                for idx, v in enumerate(self._eff_expr_scalars())
+            ]
+            if emit_ex
+            else list(self._eff_expr_scalars())
+        )
         logits = self.expr_plane.forward_seq(
             byte_ids,
             h_per_byte,

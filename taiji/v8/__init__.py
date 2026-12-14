@@ -1,36 +1,52 @@
-"""Taiji V8: endogenous dynamic growth from a clean cut (DESIGN-TAIJI-V8_20261212 v1.6).
+"""Taiji V8: endogenous dynamic growth from a clean cut (DESIGN-TAIJI-V8_20261212 v1.9).
 
 V8 is a self-contained package: the engines below are EXTRACTED copies of the
 lineage's proven machinery (owner ruling, 2026-12-13), not imports from the
 frozen `taiji.v7` - V7 is sealed as the pure end-to-end control arm and lends
 neither code paths nor checkpoints to V8.
 
-Extracted engines (semantics unchanged from their proven versions):
-- ``elastic``: Matryoshka linear, d_ref-anchored scale_floor_norm, serial
-  residual blocks - the additive-bus engineering base (V6/V7 lineage).
+Extracted & enhanced engines:
+- ``elastic``: Matryoshka linear, d_ref-anchored fast-rsqrt scale_floor_norm,
+  serial residual blocks - the additive-bus engineering base (V6/V7 lineage).
 - ``expr_plane``: CausalDepthwiseConv1d + Chunkwise-WY GatedDeltaNet
-  expression plane - the verified V7 macro expression engine.
-- ``homeostasis``: the zero-overhead dL/dg homeostatic gate bank.
+  expression plane with chunked 3D bmm, cached masks & zero-state fast paths.
+- ``homeostasis``: zero-overhead dL/dg homeostatic gate bank with selective
+  leaf tracking, action-clock settle, continuous 0~1 ``homing`` secant/bisect
+  calibration, proportional soft rebound & backward-compatible serialization.
 - ``cognitive_ports``: the V5 five-operator event-graph subject ports
   (op_flow / op_evidence_edit / op_event_jump / op_work_step / op_option_step)
   over the shared root-level ``taiji.event_graph_v5`` engine.
-- ``config``: the graph configuration schema (V8's own policy fields are
-  adapted on it as the core build lands).
+- ``config``: graph configuration schema and device activation profiles.
 
 Built new for V8 (landing in this package, not inherited):
-- ``event_core``: the 3D-vectorized core WITHOUT the V7 micro-patch chain -
+- ``analytic_seed``: Stage-A corpus-direct spectral topology synthesis and
+  forward-only closed-form data initialization for compact, unsaturated,
+  orthogonal starting models.
+- ``event_core``: fused-GEMM & 3D-bmm core WITHOUT the V7 micro-patch chain -
   the only micro birth is the Theorem-1 P-side credit antisymmetric split
   (exact R clone, p_+- = 1/2 p* +- alpha d_p, W_out halved), twin-pair-scoped
-  merge (M34), moment inheritance, and the twin registry.
-- ``growth_controller``: state-dependent pressure + OLS plateau + even/odd
-  coherence (V5 semantics), zero-perturbation macro axes (V6/V7 mechanics),
-  cross-axis unlock, PERSISTED soft-backoff cooldown, the wide-in full-pool
-  competition with the three-state merge_dval settlement and its guards.
-- ``model``: the capsule wrapper with full state persistence (INV-2) - the
-  twin registry rides the capsule's unit-ids channel, and the equal-standing
-  prune routes undifferentiated twins through merge-into-sibling.
+  merge (M34), moment inheritance, active-slice margin-hinge P decorrelation
+  loss (``compute_event_core_p_decorr_loss``), and the id-keyed twin registry.
+- ``growth_controller``: state-dependent pressure + Newey-West plateau (open
+  R2 thresholds & macro yield on merge/merge_undiff) + even/odd coherence +
+  float64 SVD with generalized Rayleigh anti-crowding d_p, persisted soft-
+  backoff cooldown, twin lifecycle (`merge_dval` / `keep` / `defer` ->
+  `graduate_neutral`), R2 Optimization Action (Lambda) clock, 1st-order dead-
+  unit pruning & capacity-ceiling gate.
+- ``model``: capsule wrapper with full state persistence (INV-2) and twin-aware
+  equal-standing prune routing.
 """
 
+from taiji.v8.analytic_seed import (
+    V8AnalyticSeedConfig,
+    V8CorpusTopologySpec,
+    analyze_v8_corpus_spectrum,
+    build_v8_analytic_seed_,
+    build_v8_corpus_seed_model,
+    create_v8_analytic_seeded_model,
+    derive_v8_corpus_topology,
+    measure_v8_seed_health,
+)
 from taiji.v8.config import (
     V7_OPTION_KINDS,
     V7EvidenceContribution,
@@ -58,6 +74,8 @@ __all__ = [
     "MatryoshkaLinear",
     "PrefixEnergyTracker",
     "TaijiEventGraphV8",
+    "V8AnalyticSeedConfig",
+    "V8CorpusTopologySpec",
     "V7ExprBlock",
     "V7ExprPlane",
     "V7GraphConfig",
@@ -69,6 +87,12 @@ __all__ = [
     "V7_OPTION_KINDS",
     "V7EvidenceContribution",
     "V7SubjectState",
+    "analyze_v8_corpus_spectrum",
+    "build_v8_analytic_seed_",
+    "build_v8_corpus_seed_model",
+    "create_v8_analytic_seeded_model",
+    "derive_v8_corpus_topology",
+    "measure_v8_seed_health",
     "rand_tensor",
     "scale_floor_norm_v7",
 ]

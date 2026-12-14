@@ -51,7 +51,12 @@ class PrefixEnergyTracker:
         self, x: torch.Tensor, d_active_list: Sequence[int], *, ema_beta: float = 0.95
     ) -> dict[int, float]:
         d_full = int(x.shape[-1])
-        total_sq = float(x.detach().float().pow(2).sum(dim=-1).mean().item())
+        if d_full <= 0 or x.numel() == 0:
+            return dict(self.ratios)
+        xf = x.detach().float()
+        ch_sq = (xf * xf).reshape(-1, d_full).mean(dim=0)
+        cum_sq = torch.cumsum(ch_sq, dim=0).tolist()
+        total_sq = float(cum_sq[-1]) if cum_sq else 0.0
         if total_sq <= 1e-18:
             return dict(self.ratios)
         beta = max(0.0, min(0.9999, float(ema_beta)))
@@ -62,7 +67,7 @@ class PrefixEnergyTracker:
             if da >= d_full:
                 self.ratios[da] = 1.0
                 continue
-            pref_sq = float(x[..., :da].detach().float().pow(2).sum(dim=-1).mean().item())
+            pref_sq = float(cum_sq[da - 1])
             obs_r = max(1e-3, min(1.0, pref_sq / total_sq))
             if da in self.ratios:
                 self.ratios[da] = beta * self.ratios[da] + (1.0 - beta) * obs_r
@@ -100,21 +105,20 @@ def scale_floor_norm_v7(
     floor: float = 1e-3,
 ) -> torch.Tensor:
     """Expansion- and prefix-energy-invariant RMS norm anchored to `d_ref * rho_b`."""
-    eff_d = max(1.0, float(d_ref) * max(1e-3, min(1.0, float(energy_ratio))))
-    rms = torch.sqrt(x.pow(2).sum(dim=-1, keepdim=True) / eff_d + floor * floor)
-    return x / rms
+    inv_eff_d = 1.0 / max(1.0, float(d_ref) * max(1e-3, min(1.0, float(energy_ratio))))
+    return x * torch.rsqrt((x * x).sum(dim=-1, keepdim=True) * inv_eff_d + (floor * floor))
 
 
 def bound_vec_v7(x: torch.Tensor, *, energy_ratio: float = 1.0) -> torch.Tensor:
     """Prefix-compensated bounded vector map `x / sqrt(1 + ||x||^2 / rho_b)`."""
     inv_r = 1.0 / max(1e-3, min(1.0, float(energy_ratio)))
-    return x / torch.sqrt(1.0 + inv_r * x.pow(2).sum(dim=-1, keepdim=True))
+    return x * torch.rsqrt(1.0 + inv_r * (x * x).sum(dim=-1, keepdim=True))
 
 
 def bound_vec_2d(re: torch.Tensor, im: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     """Complex 2D vector bound guaranteeing `sqrt(re^2 + im^2) < 1` everywhere."""
-    denom = torch.sqrt(1.0 + re.pow(2) + im.pow(2))
-    return re / denom, im / denom
+    inv_d = torch.rsqrt(1.0 + re * re + im * im)
+    return re * inv_d, im * inv_d
 
 
 class MatryoshkaLinear(nn.Module):
@@ -283,6 +287,31 @@ class V7SerialResidualBlock(nn.Module):
             self.hidden_dim, self.d_model, bias=False, zero_init=neutral, dtype=dtype
         )
 
+    @staticmethod
+    def _swiglu_body(
+        x: torch.Tensor,
+        w_gate_w: torch.Tensor,
+        w_gate_b: torch.Tensor | None,
+        w_up_w: torch.Tensor,
+        w_up_b: torch.Tensor | None,
+        w_down_w: torch.Tensor,
+        w_down_b: torch.Tensor | None,
+        gate: torch.Tensor | float,
+        bus_gate_vec: torch.Tensor | None,
+        dead_mask: torch.Tensor | None,
+        d_ref: float,
+        energy_ratio: float,
+    ) -> torch.Tensor:
+        xn = scale_floor_norm_v7(x, d_ref=d_ref, energy_ratio=energy_ratio)
+        h = F.silu(F.linear(xn, w_gate_w, w_gate_b)) * F.linear(xn, w_up_w, w_up_b)
+        delta = F.linear(h, w_down_w, w_down_b)
+        if isinstance(gate, torch.Tensor) or float(gate) != 1.0:
+            delta = delta * gate
+        if bus_gate_vec is not None:
+            delta = delta * bus_gate_vec
+        out = cast(torch.Tensor, x + delta)
+        return out if dead_mask is None else cast(torch.Tensor, out * dead_mask)
+
     def forward(
         self,
         x: torch.Tensor,
@@ -305,17 +334,50 @@ class V7SerialResidualBlock(nn.Module):
         else:
             h_a = self.hidden_dim
 
-        xn = scale_floor_norm_v7(x, d_ref=d_ref, energy_ratio=energy_ratio)
-        h = F.silu(self.w_gate(xn, in_dim=d_a, out_dim=h_a)) * self.w_up(
-            xn, in_dim=d_a, out_dim=h_a
+        full_width = d_a == self.d_model and h_a == self.hidden_dim
+        if full_width:
+            w_gate_w: torch.Tensor = self.w_gate.weight
+            w_gate_b: torch.Tensor | None = self.w_gate.bias
+            w_up_w: torch.Tensor = self.w_up.weight
+            w_up_b: torch.Tensor | None = self.w_up.bias
+            w_down_w: torch.Tensor = self.w_down.weight
+            w_down_b: torch.Tensor | None = self.w_down.bias
+        else:
+            w_gate_w = self.w_gate.weight[:h_a, :d_a]
+            w_gate_b = None if self.w_gate.bias is None else self.w_gate.bias[:h_a]
+            w_up_w = self.w_up.weight[:h_a, :d_a]
+            w_up_b = None if self.w_up.bias is None else self.w_up.bias[:h_a]
+            w_down_w = self.w_down.weight[:d_a, :h_a]
+            w_down_b = None if self.w_down.bias is None else self.w_down.bias[:d_a]
+
+        compiled_fn = (
+            getattr(self, "_compiled_ffn_fn", None)
+            if (
+                full_width
+                and bus_gate_vec is None
+                and dead_mask is None
+                and not isinstance(gate, torch.Tensor)
+            )
+            else None
         )
-        delta = self.w_down(h, in_dim=h_a, out_dim=d_a)
-        if isinstance(gate, torch.Tensor) or float(gate) != 1.0:
-            delta = delta * gate
-        if bus_gate_vec is not None:
-            delta = delta * bus_gate_vec
-        out = cast(torch.Tensor, x + delta)
-        return out if dead_mask is None else cast(torch.Tensor, out * dead_mask)
+        body_fn = compiled_fn or self._swiglu_body
+        return cast(
+            torch.Tensor,
+            body_fn(
+                x,
+                w_gate_w,
+                w_gate_b,
+                w_up_w,
+                w_up_b,
+                w_down_w,
+                w_down_b,
+                gate,
+                bus_gate_vec,
+                dead_mask,
+                d_ref,
+                energy_ratio,
+            ),
+        )
 
     @torch.no_grad()
     def expand_bus_(self, k_dim: int, *, gen: torch.Generator | None = None) -> None:
@@ -333,7 +395,10 @@ class V7SerialResidualBlock(nn.Module):
 
 
 def _adamw_inv_preconditioner(
-    param: torch.nn.Parameter, optimizer: torch.optim.Optimizer | None
+    param: torch.nn.Parameter,
+    optimizer: torch.optim.Optimizer | None,
+    *,
+    pg_cfg: dict[int, tuple[float, float]] | None = None,
 ) -> torch.Tensor | None:
     if optimizer is None or param not in optimizer.state:
         return None
@@ -341,26 +406,73 @@ def _adamw_inv_preconditioner(
     v = st.get("exp_avg_sq")
     if not isinstance(v, torch.Tensor) or v.shape != param.shape:
         return None
-    beta2 = 0.999
-    opt_eps = 1e-8
-    for pg in optimizer.param_groups:
-        if any(p is param for p in pg.get("params", ())):
-            betas = pg.get("betas", (0.9, 0.999))
-            beta2 = float(betas[1]) if len(betas) >= 2 else 0.999
-            opt_eps = float(pg.get("eps", 1e-8))
-            break
+    if pg_cfg is not None:
+        beta2, opt_eps = pg_cfg.get(id(param), (0.999, 1e-8))
+    else:
+        beta2 = 0.999
+        opt_eps = 1e-8
+        for pg in optimizer.param_groups:
+            if any(p is param for p in pg.get("params", ())):
+                betas = pg.get("betas", (0.9, 0.999))
+                beta2 = float(betas[1]) if len(betas) >= 2 else 0.999
+                opt_eps = float(pg.get("eps", 1e-8))
+                break
     step_raw = st.get("step", 0)
-    step_n = int(step_raw.item()) if isinstance(step_raw, torch.Tensor) else int(step_raw)
-    bc2 = 1.0 - (beta2**step_n) if step_n > 0 else 1.0
-    v_hat = v.detach().float() / max(bc2, 1e-12)
-    return 1.0 / (torch.sqrt(v_hat.clamp(min=0.0)) + max(opt_eps, 1e-12))
+    if isinstance(step_raw, torch.Tensor):
+        if step_raw.device.type == "cpu":
+            step_n = int(step_raw.item())
+            bc2: float | torch.Tensor = 1.0 - (beta2**step_n) if step_n > 0 else 1.0
+        else:
+            bc2 = torch.where(
+                step_raw > 0,
+                1.0 - torch.pow(float(beta2), step_raw.float()),
+                torch.ones((), device=step_raw.device, dtype=torch.float32),
+            ).clamp(min=1e-12)
+    else:
+        step_n = int(step_raw)
+        bc2 = 1.0 - (beta2**step_n) if step_n > 0 else 1.0
+    v_f = v.detach() if v.dtype == torch.float32 else v.detach().float()
+    v_hat = v_f / max(bc2, 1e-12) if not isinstance(bc2, torch.Tensor) else v_f / bc2
+    return (
+        torch.rsqrt(v_hat.clamp(min=0.0))
+        if opt_eps <= 0.0
+        else 1.0 / (torch.sqrt(v_hat.clamp(min=0.0)) + max(opt_eps, 1e-12))
+    )
 
 
 def _metric_dot(a: torch.Tensor, b: torch.Tensor, diag_inv_p: torch.Tensor | None) -> float:
-    af = a.detach().float()
-    bf = b.detach().float()
+    af = a.detach() if a.dtype == torch.float32 else a.detach().float()
+    bf = b.detach() if b.dtype == torch.float32 else b.detach().float()
     prod = af * bf if diag_inv_p is None else diag_inv_p * af * bf
     return float(prod.sum().item())
+
+
+def _metric_stats_row(
+    fg: torch.Tensor | None,
+    eg: torch.Tensor | None,
+    dp: torch.Tensor | None,
+    zero_t: torch.Tensor,
+) -> torch.Tensor:
+    if fg is not None:
+        fg_f = fg.detach() if fg.dtype == torch.float32 else fg.detach().float()
+        w_fg = fg_f if dp is None else dp * fg_f
+        t_full_sq = (w_fg * fg_f).sum()
+        if eg is not None:
+            eg_f = eg.detach() if eg.dtype == torch.float32 else eg.detach().float()
+            t_dot = (w_fg * eg_f).sum()
+            w_eg = eg_f if dp is None else dp * eg_f
+            t_el_sq = (w_eg * eg_f).sum()
+        else:
+            t_dot = zero_t
+            t_el_sq = zero_t
+    else:
+        assert eg is not None
+        eg_f = eg.detach() if eg.dtype == torch.float32 else eg.detach().float()
+        w_eg = eg_f if dp is None else dp * eg_f
+        t_full_sq = zero_t
+        t_dot = zero_t
+        t_el_sq = (w_eg * eg_f).sum()
+    return torch.stack((t_full_sq, t_dot, t_el_sq))
 
 
 @torch.no_grad()
@@ -380,18 +492,42 @@ def project_elastic_gradients_(
     diagonal preconditioning (`P^{-1} = 1 / (sqrt(v_hat) + eps)`), guaranteeing first-order
     non-degradation `<g_full, P^{-1} (g_full + lambda * g_el_proj)> >= <g_full, P^{-1} g_full>`.
     """
-    preconds = [_adamw_inv_preconditioner(p, optimizer) for p in params]
-    dot_before = 0.0
-    full_sq = 0.0
-    el_sq = 0.0
-    for fg, eg, dp in zip(full_grads, elastic_grads, preconds, strict=True):
-        if fg is not None:
-            full_sq += _metric_dot(fg, fg, dp)
-            if eg is not None:
-                dot_before += _metric_dot(fg, eg, dp)
-                el_sq += _metric_dot(eg, eg, dp)
-        elif eg is not None:
-            el_sq += _metric_dot(eg, eg, dp)
+    pg_cfg: dict[int, tuple[float, float]] | None = None
+    if optimizer is not None:
+        pg_cfg = {}
+        for pg in optimizer.param_groups:
+            betas = pg.get("betas", (0.9, 0.999))
+            b2 = float(betas[1]) if len(betas) >= 2 else 0.999
+            oe = float(pg.get("eps", 1e-8))
+            for p_pg in pg.get("params", ()):
+                pg_cfg[id(p_pg)] = (b2, oe)
+
+    preconds = [_adamw_inv_preconditioner(p, optimizer, pg_cfg=pg_cfg) for p in params]
+
+    zero_by_dev: dict[torch.device, torch.Tensor] = {}
+    rows: list[torch.Tensor] = []
+    row_map: list[int] = []
+    for _idx, (fg, eg, dp) in enumerate(zip(full_grads, elastic_grads, preconds, strict=True)):
+        if fg is None and eg is None:
+            row_map.append(-1)
+            continue
+        ref_t = fg if fg is not None else eg
+        assert ref_t is not None
+        dev = ref_t.device
+        zero_t = zero_by_dev.get(dev)
+        if zero_t is None:
+            zero_t = torch.zeros((), device=dev, dtype=torch.float32)
+            zero_by_dev[dev] = zero_t
+        row = _metric_stats_row(fg, eg, dp, zero_t)
+        if row_map and rows and row.device != rows[0].device:
+            row = row.to(rows[0].device)
+        row_map.append(len(rows))
+        rows.append(row)
+
+    stats_list: list[list[float]] = torch.stack(rows, dim=0).tolist() if rows else []
+    full_sq = sum(float(r[0]) for r in stats_list)
+    dot_before = sum(float(r[1]) for r in stats_list)
+    el_sq = sum(float(r[2]) for r in stats_list)
 
     cos_before = (
         dot_before / max(math.sqrt(max(full_sq, eps) * max(el_sq, eps)), eps)
@@ -404,25 +540,30 @@ def project_elastic_gradients_(
     dot_after = 0.0
     n_projected_tensors = 0
     lam = float(lambda_el)
-    for p, fg, eg, dp in zip(params, full_grads, elastic_grads, preconds, strict=True):
-        if fg is None and eg is None:
+    for idx, (p, fg, eg) in enumerate(zip(params, full_grads, elastic_grads, strict=True)):
+        r_idx = row_map[idx]
+        if r_idx < 0:
             p.grad = None
             continue
+        t_full_sq, t_dot, _ = stats_list[r_idx]
         if fg is not None and eg is not None:
             if per_tensor:
-                t_dot = _metric_dot(fg, eg, dp)
-                t_full_sq = _metric_dot(fg, fg, dp)
                 if t_dot < 0.0 and t_full_sq > eps:
                     coeff = t_dot / (t_full_sq + eps)
                     eg_adj = eg.detach() - coeff * fg.detach()
                     n_projected_tensors += 1
+                    dot_after += t_dot - coeff * t_full_sq
                 else:
                     eg_adj = eg.detach()
+                    dot_after += t_dot
             else:
-                eg_adj = eg.detach() - global_coeff * fg.detach() if global_proj else eg.detach()
                 if global_proj:
+                    eg_adj = eg.detach() - global_coeff * fg.detach()
                     n_projected_tensors += 1
-            dot_after += _metric_dot(fg, eg_adj, dp)
+                    dot_after += t_dot - global_coeff * t_full_sq
+                else:
+                    eg_adj = eg.detach()
+                    dot_after += t_dot
             p.grad = fg.detach() + lam * eg_adj
         elif fg is not None:
             p.grad = fg.detach().clone()

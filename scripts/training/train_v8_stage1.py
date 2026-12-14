@@ -22,13 +22,14 @@ from __future__ import annotations
 
 import argparse
 import copy
+import dataclasses
 import json
 import math
 import os
 import shutil
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import torch
@@ -46,9 +47,15 @@ from taiji.v8 import (
     V7GrowthController,
     V7GrowthDecision,
     V7ParamGroupWarmupManager,
+    V8AnalyticSeedConfig,
+    V8CorpusTopologySpec,
+    build_v8_analytic_seed_,
+    build_v8_corpus_seed_model,
+    derive_v8_corpus_topology,
 )
 from taiji.v8.config import V7_PRESETS
-from taiji.v8.elastic import project_elastic_gradients_
+from taiji.v8.elastic import V7SerialResidualBlock, project_elastic_gradients_
+from taiji.v8.event_core import compute_event_core_p_decorr_loss
 from taiji.v8.homeostasis import V7HomeostasisController, V7SelfCalibrationConfig
 
 _MHA_QKV_PREFIXES = (
@@ -73,7 +80,92 @@ def _atomic_torch_save(payload: dict[str, Any], path: Path) -> None:
     tmp_path.replace(path)
 
 
-@torch.no_grad()
+class _HostBatchBuffer:
+    """Double-buffered preallocated (pinned on CUDA) host batch staging buffer."""
+
+    def __init__(self, batch_size: int, seq_len: int, *, device: torch.device) -> None:
+        self.batch_size = max(1, int(batch_size))
+        self.seq_len = max(1, int(seq_len))
+        self.pin_memory = bool(device.type == "cuda")
+        self._slots: list[tuple[torch.Tensor, np.ndarray]] = []
+        self._cursor = 0
+        self._alloc(self.batch_size, self.seq_len)
+
+    def _alloc(self, batch_size: int, seq_len: int) -> None:
+        self.batch_size = int(batch_size)
+        self.seq_len = int(seq_len)
+        self._slots.clear()
+        for _ in range(2):
+            if self.pin_memory:
+                try:
+                    t = torch.empty(
+                        (self.batch_size, self.seq_len), dtype=torch.long, pin_memory=True
+                    )
+                except (RuntimeError, AssertionError):
+                    self.pin_memory = False
+                    t = torch.empty((self.batch_size, self.seq_len), dtype=torch.long)
+            else:
+                t = torch.empty((self.batch_size, self.seq_len), dtype=torch.long)
+            self._slots.append((t, t.numpy()))
+        self._cursor = 0
+
+    def _ensure_shape(self, batch_size: int, seq_len: int) -> None:
+        if batch_size != self.batch_size or seq_len != self.seq_len:
+            self._alloc(batch_size, seq_len)
+
+    def fill_starts(
+        self,
+        data: np.ndarray,
+        starts: list[int] | tuple[int, ...],
+        *,
+        seq_len: int,
+        device: torch.device,
+    ) -> torch.Tensor:
+        self._ensure_shape(len(starts), int(seq_len))
+        buf_t, buf_np = self._slots[self._cursor]
+        self._cursor ^= 1
+        sl = self.seq_len
+        for idx, s in enumerate(starts):
+            s_i = int(s)
+            buf_np[idx] = data[s_i : s_i + sl]
+        if device.type == "cuda":
+            return buf_t.to(device=device, dtype=torch.long, non_blocking=True)
+        return buf_t
+
+    def sample_into(
+        self,
+        sampler: _NonRepeatingWindowSampler,
+        data: np.ndarray,
+        batch_size: int,
+        device: torch.device,
+    ) -> torch.Tensor:
+        starts = sampler.next_starts(batch_size)
+        return self.fill_starts(data, starts, seq_len=sampler.seq_len, device=device)
+
+
+def _build_adamw_v8(
+    params_or_groups: Any,
+    *,
+    lr: float,
+    weight_decay: float,
+    device: torch.device,
+) -> torch.optim.AdamW:
+    if device.type == "cuda":
+        for use_fused, use_foreach in ((True, None), (None, True), (None, None)):
+            try:
+                return torch.optim.AdamW(
+                    params_or_groups,
+                    lr=lr,
+                    weight_decay=weight_decay,
+                    fused=use_fused,
+                    foreach=use_foreach,
+                )
+            except (RuntimeError, TypeError, ValueError):
+                continue
+    return torch.optim.AdamW(params_or_groups, lr=lr, weight_decay=weight_decay)
+
+
+@torch.inference_mode()
 def _eval_val_v7(
     model: TaijiEventGraphV8,
     val_data: np.ndarray,
@@ -89,13 +181,11 @@ def _eval_val_v7(
     total_loss = 0.0
     stride = max(1, (len(val_data) - seq_len - 1) // max(1, n_batches * batch_size))
     count = 0
+    batch_buf = _HostBatchBuffer(batch_size, seq_len, device=device)
+    mod = max(1, len(val_data) - seq_len - 1)
     for b in range(n_batches):
-        starts = [
-            ((b * batch_size + i) * stride) % (len(val_data) - seq_len - 1)
-            for i in range(batch_size)
-        ]
-        arr = np.stack([val_data[s : s + seq_len] for s in starts], axis=0).astype(np.int64)
-        xb = torch.from_numpy(arr).to(device=device, dtype=torch.long)
+        starts = [((b * batch_size + i) * stride) % mod for i in range(batch_size)]
+        xb = batch_buf.fill_starts(val_data, starts, seq_len=seq_len, device=device)
         with torch.amp.autocast(device_type=device.type, dtype=torch.bfloat16, enabled=use_bf16):
             logits = model.forward_stage1_byte_lm(xb[:, :-1])
             loss = F.cross_entropy(logits.reshape(-1, logits.shape[-1]), xb[:, 1:].reshape(-1))
@@ -106,7 +196,7 @@ def _eval_val_v7(
     return mean_loss, mean_loss / math.log(2.0)
 
 
-@torch.no_grad()
+@torch.inference_mode()
 def _per_batch_val_losses_v8(
     model: TaijiEventGraphV8,
     val_data: np.ndarray,
@@ -127,13 +217,11 @@ def _per_batch_val_losses_v8(
     model.eval()
     out: list[float] = []
     stride = max(1, (len(val_data) - seq_len - 1) // max(1, n_batches * batch_size))
+    batch_buf = _HostBatchBuffer(batch_size, seq_len, device=device)
+    mod = max(1, len(val_data) - seq_len - 1)
     for b in range(n_batches):
-        starts = [
-            ((b * batch_size + i) * stride) % (len(val_data) - seq_len - 1)
-            for i in range(batch_size)
-        ]
-        arr = np.stack([val_data[s : s + seq_len] for s in starts], axis=0).astype(np.int64)
-        xb = torch.from_numpy(arr).to(device=device, dtype=torch.long)
+        starts = [((b * batch_size + i) * stride) % mod for i in range(batch_size)]
+        xb = batch_buf.fill_starts(val_data, starts, seq_len=seq_len, device=device)
         with torch.amp.autocast(device_type=device.type, dtype=torch.bfloat16, enabled=use_bf16):
             logits = model.forward_stage1_byte_lm(xb[:, :-1])
             loss = F.cross_entropy(logits.reshape(-1, logits.shape[-1]), xb[:, 1:].reshape(-1))
@@ -287,12 +375,13 @@ def _resolve_byte_budget_cadence(
 
 
 class _Stage1CompiledLM:
-    """Topology-aware sub-kernel torch.compile wrapper for V7 Stage-1 on CUDA.
+    """Topology-aware sub-kernel torch.compile wrapper for V8 Stage-1 on CUDA.
 
-    Compiles only the loop-free inner kernels (`event_core.step_patch_batched` and
-    `GatedDeltaNetRecurrence._chunk_scan_step`) so Inductor fuses pointwise ops in
-    ~10-20s without unrolling the 64-patch / 16-chunk Python loops or breaking on
-    `observe_prefix_energies_`. Automatically bypassed on Matryoshka sub-widths.
+    Compiles only the loop-free inner kernels (`event_core.step_patch_batched`,
+    `GatedDeltaNetRecurrence._chunk_scan_step`, `GatedDeltaNetRecurrence._post_scan_output`,
+    and `V7SerialResidualBlock._swiglu_body`) so Inductor fuses pointwise ops without
+    unrolling the patch/chunk Python loops or breaking on `observe_prefix_energies_`.
+    Automatically bypassed on Matryoshka sub-widths.
     """
 
     def __init__(self, model: TaijiEventGraphV8, *, enabled: bool, mode: str) -> None:
@@ -301,21 +390,32 @@ class _Stage1CompiledLM:
         self.mode = str(mode)
         self._step_patch_compiled: Any = None
         self._chunk_scan_compiled: Any = None
+        self._post_scan_compiled: Any = None
+        self._swiglu_compiled: Any = None
         if self.enabled:
             self.rebuild(model)
 
     def _set_hooks(self, active: bool) -> None:
         step_fn = self._step_patch_compiled if active else None
         scan_fn = self._chunk_scan_compiled if active else None
-        self.model.event_core._compiled_step_patch_fn = step_fn
-        self.model.expr_plane.recurrence._compiled_chunk_scan_fn = scan_fn
+        post_fn = self._post_scan_compiled if active else None
+        ffn_fn = self._swiglu_compiled if active else None
+        cast(Any, self.model.event_core)._compiled_step_patch_fn = step_fn
+        cast(Any, self.model.expr_plane.recurrence)._compiled_chunk_scan_fn = scan_fn
+        cast(Any, self.model.expr_plane.recurrence)._compiled_post_scan_fn = post_fn
+        for stg in self.model.serial_stages:
+            cast(Any, stg)._compiled_ffn_fn = ffn_fn
         for blk in self.model.expr_plane.expr_layers:
-            blk.rec._compiled_chunk_scan_fn = scan_fn
+            cast(Any, blk).rec._compiled_chunk_scan_fn = scan_fn
+            cast(Any, blk).rec._compiled_post_scan_fn = post_fn
+            cast(Any, blk).ffn._compiled_ffn_fn = ffn_fn
 
     def rebuild(self, model: TaijiEventGraphV8) -> None:
         self.model = model
         self._step_patch_compiled = None
         self._chunk_scan_compiled = None
+        self._post_scan_compiled = None
+        self._swiglu_compiled = None
         self._set_hooks(False)
         if not self.enabled:
             return
@@ -327,6 +427,12 @@ class _Stage1CompiledLM:
             self._chunk_scan_compiled = torch.compile(
                 model.expr_plane.recurrence._chunk_scan_step, mode=self.mode
             )
+            self._post_scan_compiled = torch.compile(
+                model.expr_plane.recurrence._post_scan_output, mode=self.mode
+            )
+            self._swiglu_compiled = torch.compile(
+                V7SerialResidualBlock._swiglu_body, mode=self.mode
+            )
             self._set_hooks(True)
         except Exception as exc:  # pragma: no cover
             print(
@@ -336,6 +442,8 @@ class _Stage1CompiledLM:
             self.enabled = False
             self._step_patch_compiled = None
             self._chunk_scan_compiled = None
+            self._post_scan_compiled = None
+            self._swiglu_compiled = None
             self._set_hooks(False)
 
     def __call__(
@@ -365,6 +473,8 @@ class _Stage1CompiledLM:
             self.enabled = False
             self._step_patch_compiled = None
             self._chunk_scan_compiled = None
+            self._post_scan_compiled = None
+            self._swiglu_compiled = None
             self._set_hooks(False)
             return self.model.forward_stage1_byte_lm(byte_ids, observe_energies=observe_energies)
 
@@ -733,7 +843,9 @@ def _rebuild_adamw_preserving_state_v7(
                 "_v7_warmup": False,
             }
         )
-    new_optimizer = torch.optim.AdamW(param_groups, lr=lr, weight_decay=weight_decay)
+    new_optimizer = _build_adamw_v8(
+        param_groups, lr=lr, weight_decay=weight_decay, device=model.device
+    )
     bus_dim_target = len(keep_bus_indices) if keep_bus_indices is not None else None
     n_heads_target = len(keep_head_indices) if keep_head_indices is not None else None
 
@@ -856,6 +968,7 @@ def _register_growth_warmup_v8(
     optimizer: torch.optim.Optimizer | None = None,
     cur_lr: float | None = None,
     peak_lr: float | None = None,
+    warmup_action: float = 0.0,
     catchup_steps: int | None = None,
     catchup_target_frac: float = 0.5,
     catchup_max_boost: float = 2.0,
@@ -901,6 +1014,7 @@ def _register_growth_warmup_v8(
                     warmup_steps=eff_steps,
                     boost_mult=boost_mult,
                     ramp_steps=ramp_steps,
+                    action_budget=float(warmup_action),
                 )
                 if attached >= 0:
                     for p in pg.get("params", []):
@@ -918,6 +1032,7 @@ def _register_growth_warmup_v8(
                 warmup_steps=eff_steps,
                 boost_mult=boost_mult,
                 ramp_steps=ramp_steps,
+                action_budget=float(warmup_action),
             )
             registered += 1
         elif old_shape != tuple(param.shape):
@@ -931,6 +1046,7 @@ def _register_growth_warmup_v8(
                     warmup_steps=eff_steps,
                     boost_mult=boost_mult,
                     ramp_steps=ramp_steps,
+                    action_budget=float(warmup_action),
                 )
                 registered += 1
 
@@ -961,6 +1077,7 @@ def _register_growth_warmup_v8(
                         warmup_steps=eff_steps,
                         boost_mult=boost_mult,
                         ramp_steps=ramp_steps,
+                        action_budget=float(warmup_action),
                     )
                     registered += 1
     return registered
@@ -981,7 +1098,8 @@ def _record_growth_applied_v8(
     retention verdicts), event step stamps, the per-axis telemetry resets, and
     the model lineage append for twin births (which bypass the model wrappers).
     """
-    growth_ctrl.register_cohorts(model, decision, applied, step=step)
+    if not (growth_ctrl.cfg.r2_twin_lifecycle and decision.axis == "units"):
+        growth_ctrl.register_cohorts(model, decision, applied, step=step)
     for ev in applied.get("events", []):
         if "group_idx" in ev:
             ev["step"] = int(step)  # receipts carry the birth step
@@ -1019,6 +1137,53 @@ def _try_equal_standing_prune_v7(
     prune_receipts_path: Path,
     trigger: str,
 ) -> tuple[TaijiEventGraphV8, torch.optim.AdamW, bool]:
+    r2_prune = bool(getattr(args, "r2_prune_mode", False))
+    r2_twins = bool(getattr(args, "r2_twin_lifecycle", False))
+    pre_u_plans: dict[int, tuple[torch.Tensor, str, list[int], list[int]]] = {}
+    pre_r_plans: dict[int, tuple[torch.Tensor, list[int], list[int]]] = {}
+    score_modes: list[str] = []
+    if r2_prune:
+        rms_ratio = float(getattr(args, "prune_dead_rms_ratio", 0.10))
+        share_ratio = float(getattr(args, "prune_dead_share_ratio", 0.15))
+        min_batch = max(1, int(getattr(args, "prune_min_batch", 4)))
+        total_cands = 0
+        for g_i in range(model.event_core.n_groups):
+            scores, s_mode = growth_ctrl.get_unit_fisher_scores(model, g_i)
+            score_modes.append(s_mode)
+            dead_u = growth_ctrl.select_dead_indices(
+                scores, rms_ratio=rms_ratio, share_ratio=share_ratio
+            )
+            prot_u = (
+                growth_ctrl.protected_twin_units(model, g_i)
+                if r2_twins
+                else growth_ctrl.protected_units(g_i, int(step), model=model)
+            )
+            prot_u_set = set(prot_u)
+            max_rm_u = max(0, int(model.event_core.u_counts[g_i]) - int(args.prune_min_units))
+            cand_u = sorted(
+                [i for i in dead_u if i not in prot_u_set],
+                key=lambda i: float(scores[i].item()),
+            )[:max_rm_u]
+            pre_u_plans[g_i] = (scores, s_mode, cand_u, prot_u)
+
+            r_scores, _ = growth_ctrl.get_rank_fisher_scores(model, g_i)
+            dead_r = growth_ctrl.select_dead_indices(
+                r_scores, rms_ratio=rms_ratio, share_ratio=share_ratio
+            )
+            prot_r = growth_ctrl.protected_ranks(g_i, int(step))
+            prot_r_set = set(prot_r)
+            max_rm_r = max(0, int(model.event_core.r_counts[g_i]) - 8)
+            cand_r = sorted(
+                [i for i in dead_r if i not in prot_r_set],
+                key=lambda i: float(r_scores[i].item()),
+            )[:max_rm_r]
+            pre_r_plans[g_i] = (r_scores, cand_r, prot_r)
+            total_cands += len(cand_u) + len(cand_r)
+        if total_cands < min_batch:
+            for g_i in range(min(model.event_core.n_groups, len(growth_ctrl.group_stats))):
+                growth_ctrl.group_stats[g_i].last_prune_removed_units = 0
+            return model, optimizer, False
+
     before_p = model.count_parameters()
     before_units = list(model.event_core.u_counts)
     before_ranks = list(model.event_core.r_counts)
@@ -1039,22 +1204,41 @@ def _try_equal_standing_prune_v7(
     removed_by_group: dict[int, int] = {}
     removed_ids_by_group: dict[int, list[str]] = {}
     removed_ranks_by_group: dict[int, int] = {}
-    score_modes: list[str] = []
     old_removed = 0
     new_removed = 0
     for g_i in range(model.event_core.n_groups):
-        scores, s_mode = growth_ctrl.get_unit_fisher_scores(model, g_i)
-        score_modes.append(s_mode)
-        med = float(torch.median(scores).item())
-        thresh = float(args.prune_thresh_ratio) * med
-        ev = model.prune_units_equal_standing_(
-            g_i,
-            scores,
-            threshold=thresh,
-            min_units=int(args.prune_min_units),
-            protected=growth_ctrl.protected_units(g_i, int(step)),
-            twin_cos_guard=float(growth_ctrl.cfg.twin_lineage_cos_guard),
-        )
+        if r2_prune:
+            u_scores, _, cand_u, prot_u = pre_u_plans[g_i]
+            if cand_u:
+                p_scores = torch.ones_like(u_scores, dtype=torch.float32)
+                for rank_k, ui in enumerate(cand_u):
+                    p_scores[ui] = float(rank_k) * 1e-6
+                ev = model.prune_units_equal_standing_(
+                    g_i,
+                    p_scores,
+                    threshold=0.5,
+                    min_units=int(args.prune_min_units),
+                    protected=prot_u,
+                    twin_cos_guard=float(growth_ctrl.cfg.twin_lineage_cos_guard),
+                )
+            else:
+                ev = {
+                    "removed_unit_ids": [],
+                    "keep_indices": list(range(model.event_core.u_counts[g_i])),
+                }
+        else:
+            scores, s_mode = growth_ctrl.get_unit_fisher_scores(model, g_i)
+            score_modes.append(s_mode)
+            med = float(torch.median(scores).item())
+            thresh = float(args.prune_thresh_ratio) * med
+            ev = model.prune_units_equal_standing_(
+                g_i,
+                scores,
+                threshold=thresh,
+                min_units=int(args.prune_min_units),
+                protected=growth_ctrl.protected_units(g_i, int(step), model=model),
+                twin_cos_guard=float(growth_ctrl.cfg.twin_lineage_cos_guard),
+            )
         rem_ids = list(ev["removed_unit_ids"])
         merged_pairs = list(ev.get("merged_undiff_pairs", []))
         if rem_ids or merged_pairs:
@@ -1070,16 +1254,32 @@ def _try_equal_standing_prune_v7(
             old_removed += sum(1 for uid in rem_ids if uid.startswith(f"g{g_i}_u"))
             new_removed += sum(1 for uid in all_ids if not uid.startswith(f"g{g_i}_u"))
 
-        r_scores, _ = growth_ctrl.get_rank_fisher_scores(model, g_i)
-        r_med = float(torch.median(r_scores).item())
-        r_thresh = float(args.prune_thresh_ratio) * r_med
-        r_ev = model.prune_rec_rank_equal_standing_(
-            g_i,
-            r_scores,
-            threshold=r_thresh,
-            min_rank=8,
-            protected=growth_ctrl.protected_ranks(g_i, int(step)),
-        )
+        if r2_prune:
+            r_scores, cand_r, prot_r = pre_r_plans[g_i]
+            if cand_r:
+                rp_scores = torch.ones_like(r_scores, dtype=torch.float32)
+                for rank_k, ri in enumerate(cand_r):
+                    rp_scores[ri] = float(rank_k) * 1e-6
+                r_ev = model.prune_rec_rank_equal_standing_(
+                    g_i,
+                    rp_scores,
+                    threshold=0.5,
+                    min_rank=8,
+                    protected=prot_r,
+                )
+            else:
+                r_ev = {"removed_rank_ids": []}
+        else:
+            r_scores, _ = growth_ctrl.get_rank_fisher_scores(model, g_i)
+            r_med = float(torch.median(r_scores).item())
+            r_thresh = float(args.prune_thresh_ratio) * r_med
+            r_ev = model.prune_rec_rank_equal_standing_(
+                g_i,
+                r_scores,
+                threshold=r_thresh,
+                min_rank=8,
+                protected=growth_ctrl.protected_ranks(g_i, int(step)),
+            )
         r_rem = list(r_ev["removed_rank_ids"])
         if r_rem:
             removed_ranks_by_group[g_i] = len(r_rem)
@@ -1112,10 +1312,6 @@ def _try_equal_standing_prune_v7(
         )
         return restored, restored_opt, False
 
-    warmup_mgr.clear()
-    after_p = model.count_parameters()
-    after_units = list(model.event_core.u_counts)
-    after_ranks = list(model.event_core.r_counts)
     new_opt = _rebuild_adamw_preserving_state_v7(
         optimizer,
         old_named_params,
@@ -1125,10 +1321,17 @@ def _try_equal_standing_prune_v7(
         keep_indices_by_group=keep_indices_by_group,
         keep_ranks_by_group=keep_ranks_by_group,
     )
+    warmup_mgr.prune_invalid({id(p) for p in model.parameters()}, optimizer=new_opt)
+    after_p = model.count_parameters()
+    after_units = list(model.event_core.u_counts)
+    after_ranks = list(model.event_core.r_counts)
     demand_scales: dict[int, float] = {}
-    for gi, n_rem in removed_by_group.items():
-        if 0 <= gi < len(growth_ctrl.group_stats):
-            st_g = growth_ctrl.group_stats[gi]
+    for gi in range(min(model.event_core.n_groups, len(growth_ctrl.group_stats))):
+        st_g = growth_ctrl.group_stats[gi]
+        n_rem = int(removed_by_group.get(gi, 0))
+        st_g.last_prune_removed_units = n_rem
+        if n_rem > 0:
+            st_g.last_prune_action = float(growth_ctrl.cum_opt_action)
             st_g.effective_demand_scale = max(
                 0.25, st_g.effective_demand_scale * (0.75 if n_rem >= 4 else 0.9)
             )
@@ -1139,6 +1342,7 @@ def _try_equal_standing_prune_v7(
         # Large level shift: the trend across the intervention is not comparable.
         growth_ctrl.val_window.clear()
         growth_ctrl.train_window.clear()
+        growth_ctrl.action_window.clear()
     else:
         # Keep the pre-prune trend, rebased onto the post-prune level, so a val-neutral
         # prune costs no plateau statistics.
@@ -1173,7 +1377,9 @@ def _try_equal_standing_prune_v7(
     )
     p_rec = {
         "step": int(step),
+        "opt_action": round(float(growth_ctrl.cum_opt_action), 6),
         "trigger": trigger,
+        "r2_prune_mode": r2_prune,
         "score_mode": mode_str,
         "pre_ctrl_loss": round(pre_ctrl_loss, 4),
         "post_ctrl_loss": round(post_ctrl_loss, 4),
@@ -1206,11 +1412,160 @@ def _try_equal_standing_prune_v7(
     return model, new_opt, True
 
 
+def _resolve_prune_min_units(
+    model: TaijiEventGraphV8,
+    *,
+    cli_prune_min_units: int | None,
+    resumed_ck: dict[str, Any] | None = None,
+) -> int:
+    """Resolve `prune_min_units` adaptively for compact seeds and persist across resume."""
+    if cli_prune_min_units is not None:
+        return max(4, int(cli_prune_min_units))
+    if resumed_ck is not None and isinstance(resumed_ck.get("prune_min_units"), (int, float)):
+        return max(4, int(resumed_ck["prune_min_units"]))
+    min_u = min(int(u) for u in model.event_core.u_counts)
+    return max(8, min_u // 2) if min_u < 48 else 48
+
+
+def _build_fresh_v8_model(
+    preset: str | None,
+    train_data: np.ndarray,
+    *,
+    device: torch.device,
+    corpus_seed: bool = False,
+    topo_spec: V8CorpusTopologySpec | None = None,
+    init_units: int = 0,
+    init_rec_rank: int = 0,
+    analytic_seed: bool = False,
+    analytic_scan_bytes: int = 524_288,
+    analytic_max_windows: int = 192,
+    analytic_lm_ridge: float = 5e-4,
+    analytic_lm_irls_steps: int = 20,
+    seed: int = 20261210,
+) -> tuple[TaijiEventGraphV8, dict[str, Any]]:
+    """Construct a fresh V8 model via corpus-direct synthesis or a preset seed."""
+    seed_cfg = V8AnalyticSeedConfig(
+        scan_bytes=int(analytic_scan_bytes),
+        max_windows=int(analytic_max_windows),
+        lm_ridge=float(analytic_lm_ridge),
+        lm_irls_steps=int(analytic_lm_irls_steps),
+        seed=int(seed),
+    )
+    if corpus_seed:
+        spec = topo_spec if topo_spec is not None else V8CorpusTopologySpec()
+        if int(init_units) > 0 or int(init_rec_rank) > 0:
+            derived_cfg, spec_rep = derive_v8_corpus_topology(
+                train_data, seed_cfg=seed_cfg, topo_spec=spec
+            )
+            if int(init_units) > 0:
+                derived_cfg = dataclasses.replace(derived_cfg, u_per_group=int(init_units))
+            if int(init_rec_rank) > 0:
+                derived_cfg = dataclasses.replace(derived_cfg, rec_rank=int(init_rec_rank))
+            torch.manual_seed(int(seed_cfg.seed))
+            model = TaijiEventGraphV8(derived_cfg, dtype=torch.float32).to(device)
+            lag_map = spec_rep["lag_stats"]
+            lag_e = [
+                float(lag_map[str(li)]["excess_energy"]) for li in sorted(int(k) for k in lag_map)
+            ]
+            rep = build_v8_analytic_seed_(model, train_data, seed_cfg, _lag_energies=lag_e)
+            spectrum_meta = {
+                "active_vocab": spec_rep["active_vocab"],
+                "unigram_h1": spec_rep["unigram_h1"],
+                "derivation": spec_rep["derivation"],
+            }
+        else:
+            model, rep = build_v8_corpus_seed_model(
+                train_data,
+                seed_cfg=seed_cfg,
+                topo_spec=spec,
+                device=device,
+                dtype=torch.float32,
+            )
+            spec_full = rep["corpus_spectrum"]
+            spectrum_meta = {
+                "active_vocab": spec_full["active_vocab"],
+                "unigram_h1": spec_full["unigram_h1"],
+                "derivation": rep["derivation"],
+            }
+        warmstart_info: dict[str, Any] = {
+            "fresh_seed": "corpus_derived",
+            "derived_config": model.cfg.to_dict(),
+            "corpus_spectrum": spectrum_meta,
+            "analytic_seed": {
+                "elapsed_s": rep["elapsed_s"],
+                "ce_final": rep["expr_plane"]["ce_final"],
+                "group_r2": rep["event_core"]["group_r2"],
+                "head_lags": rep["expr_plane"].get("head_lags"),
+                "max_windows": seed_cfg.max_windows,
+                "lm_ridge": seed_cfg.lm_ridge,
+                "lm_irls_steps": seed_cfg.lm_irls_steps,
+            },
+        }
+        print(
+            f"[v8_stage1] corpus_seed elapsed={rep['elapsed_s']:.2f}s "
+            f"params={model.count_parameters()} d_model={model.cfg.d_model} "
+            f"d_cog={model.cfg.d_cog} units={model.event_core.u_counts} "
+            f"rec_rank={model.event_core.r_counts} "
+            f"scan_ce={rep['expr_plane']['ce_final']:.4f} "
+            f"group_r2={rep['event_core']['group_r2']}",
+            flush=True,
+        )
+        return model, warmstart_info
+
+    eff_preset = preset or "v7_seed_224"
+    graph_cfg = V7_PRESETS[eff_preset]
+    if int(init_units) > 0:
+        graph_cfg = dataclasses.replace(graph_cfg, u_per_group=int(init_units))
+    if int(init_rec_rank) > 0:
+        graph_cfg = dataclasses.replace(graph_cfg, rec_rank=int(init_rec_rank))
+    model = TaijiEventGraphV8(graph_cfg, dtype=torch.float32).to(device)
+    warmstart_info = {
+        "fresh_seed": eff_preset,
+        "init_units": graph_cfg.u_per_group,
+        "init_rec_rank": graph_cfg.rec_rank,
+    }
+    if analytic_seed:
+        rep = build_v8_analytic_seed_(model, train_data, seed_cfg)
+        warmstart_info["analytic_seed"] = {
+            "elapsed_s": rep["elapsed_s"],
+            "ce_final": rep["expr_plane"]["ce_final"],
+            "group_r2": rep["event_core"]["group_r2"],
+            "max_windows": seed_cfg.max_windows,
+            "lm_ridge": seed_cfg.lm_ridge,
+            "lm_irls_steps": seed_cfg.lm_irls_steps,
+        }
+        print(
+            f"[v8_stage1] analytic_seed elapsed={rep['elapsed_s']:.2f}s "
+            f"units={graph_cfg.u_per_group} rec_rank={graph_cfg.rec_rank} "
+            f"scan_ce={rep['expr_plane']['ce_final']:.4f} "
+            f"group_r2={rep['event_core']['group_r2']}",
+            flush=True,
+        )
+    return model, warmstart_info
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Stage-1 V8 from-zero training & multi-axis growth (twin births + settlement)"
     )
-    parser.add_argument("--preset", choices=sorted(V7_PRESETS), default="v7_seed_224")
+    parser.add_argument("--preset", choices=sorted(V7_PRESETS), default=None)
+    parser.add_argument(
+        "--corpus-seed",
+        action="store_true",
+        help="Derive compact V8 topology directly from train_bin spectrum and construct closed-form initial weights.",
+    )
+    parser.add_argument("--corpus-bus-headroom", type=float, default=1.40)
+    parser.add_argument("--corpus-min-d-model", type=int, default=64)
+    parser.add_argument("--corpus-max-d-model", type=int, default=160)
+    parser.add_argument("--corpus-min-units", type=int, default=16)
+    parser.add_argument("--corpus-max-units", type=int, default=48)
+    parser.add_argument("--init-units", type=int, default=0)
+    parser.add_argument("--init-rec-rank", type=int, default=0)
+    parser.add_argument("--analytic-seed", action="store_true")
+    parser.add_argument("--analytic-scan-bytes", type=int, default=524288)
+    parser.add_argument("--analytic-max-windows", type=int, default=192)
+    parser.add_argument("--analytic-lm-ridge", type=float, default=5e-4)
+    parser.add_argument("--analytic-lm-irls-steps", type=int, default=20)
     parser.add_argument("--resume", type=Path, default=None)
     parser.add_argument("--train-bin", type=Path, required=True)
     parser.add_argument("--val-bin", type=Path, required=True)
@@ -1244,6 +1599,7 @@ def main() -> None:
     parser.add_argument("--growth-warmup-steps", type=int, default=300)
     parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
     parser.add_argument("--bf16", action="store_true")
+    parser.add_argument("--tf32", action="store_true")
     parser.add_argument("--compile", action="store_true")
     parser.add_argument(
         "--compile-mode",
@@ -1267,7 +1623,7 @@ def main() -> None:
     parser.add_argument("--grow-max-params", type=int, default=20_000_000)
     parser.add_argument("--grow-max-units-delta", type=int, default=16)
     parser.add_argument("--grow-max-units-per-d-model", type=float, default=1.0)
-    parser.add_argument("--grow-max-consecutive-units", type=int, default=2)
+    parser.add_argument("--grow-max-consecutive-units", type=int, default=None)
     parser.add_argument("--grow-max-d-model", type=int, default=768)
     parser.add_argument("--grow-bus-step", type=int, default=32)
     parser.add_argument("--grow-max-serial-stages", type=int, default=8)
@@ -1296,7 +1652,7 @@ def main() -> None:
     parser.add_argument("--enable-equal-prune", action="store_true")
     parser.add_argument("--prune-on-resume", action="store_true")
     parser.add_argument("--prune-thresh-ratio", type=float, default=0.15)
-    parser.add_argument("--prune-min-units", type=int, default=48)
+    parser.add_argument("--prune-min-units", type=int, default=None)
     parser.add_argument("--prune-every-evals", type=int, default=16)
     parser.add_argument("--prune-grace-evals", type=int, default=20)
     parser.add_argument("--prune-max-val-regress", type=float, default=0.005)
@@ -1321,7 +1677,44 @@ def main() -> None:
         default=3000,
         help="Settle cap: a block with no measurable gate sensitivity by then is probed.",
     )
+    # V8 R2 unified protocol (Optimization Action clock + dead-unit prune + twin lifecycle)
+    parser.add_argument("--r2-protocol", action="store_true")
+    parser.add_argument("--opt-action-mode", action="store_true")
+    parser.add_argument("--eval-action-budget", type=float, default=0.04)
+    parser.add_argument("--grow-cooldown-action", type=float, default=0.20)
+    parser.add_argument("--twin-boost-action", type=float, default=0.35)
+    parser.add_argument("--twin-merge-action", type=float, default=0.40)
+    parser.add_argument("--grow-min-slope-action", type=float, default=0.030)
+    parser.add_argument("--grow-min-train-slope-action", type=float, default=0.025)
+    parser.add_argument("--grow-lcb-margin-action", type=float, default=0.10)
+    parser.add_argument("--growth-warmup-action", type=float, default=0.06)
+    parser.add_argument("--calib-settle-min-action", type=float, default=0.30)
+    parser.add_argument("--calib-settle-max-action", type=float, default=0.60)
+    parser.add_argument("--r2-prune-mode", action="store_true")
+    parser.add_argument("--prune-dead-rms-ratio", type=float, default=0.10)
+    parser.add_argument("--prune-dead-share-ratio", type=float, default=0.15)
+    parser.add_argument("--prune-min-batch", type=int, default=4)
+    parser.add_argument("--prune-backoff-max-mult", type=int, default=4)
+    parser.add_argument("--r2-twin-lifecycle", action="store_true")
+    parser.add_argument("--twin-max-defers", type=int, default=2)
+    parser.add_argument("--capacity-ceiling-gate", action="store_true")
+    parser.add_argument("--max-dead-unit-frac-for-growth", type=float, default=0.05)
+    parser.add_argument("--p-decorr-weight", type=float, default=None)
+    parser.add_argument("--p-decorr-margin", type=float, default=0.25)
+    parser.add_argument("--twin-dp-crowding-beta", type=float, default=2.0)
+    parser.add_argument("--calib-min-gate-tol", type=float, default=0.03)
     args = parser.parse_args()
+    if bool(args.r2_protocol):
+        args.opt_action_mode = True
+        args.r2_prune_mode = True
+        args.r2_twin_lifecycle = True
+        args.capacity_ceiling_gate = True
+        if args.preset is None:
+            args.corpus_seed = True
+    if args.grow_max_consecutive_units is None:
+        args.grow_max_consecutive_units = 1 if bool(args.r2_protocol) else 2
+    if args.p_decorr_weight is None:
+        args.p_decorr_weight = 1e-3 if bool(args.r2_protocol) else 0.0
 
     if args.device == "auto":
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -1332,6 +1725,11 @@ def main() -> None:
     bf16_cpu_fn = getattr(torch.cpu, "is_bf16_supported", None)
     cpu_bf16_ok = bool(bf16_cpu_fn()) if callable(bf16_cpu_fn) else False
     use_bf16 = bool(args.bf16 and (device.type == "cuda" or cpu_bf16_ok))
+    use_tf32 = bool(device.type == "cuda" and (use_bf16 or bool(args.tf32)))
+    if use_tf32:
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.backends.cudnn.allow_tf32 = True
+        torch.set_float32_matmul_precision("high")
 
     torch.manual_seed(args.seed)
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -1350,9 +1748,42 @@ def main() -> None:
         model = TaijiEventGraphV8.from_capsule(resumed_ck["capsule"], device=device)
         start_step = int(resumed_ck.get("opt_step", 0))
         warmstart_info: dict[str, Any] = {"resumed_from": str(args.resume)}
+        preset_label = str(
+            resumed_ck.get("preset")
+            or args.preset
+            or ("corpus_derived" if bool(args.corpus_seed) else "v7_seed_224")
+        )
     else:
-        model = TaijiEventGraphV8(V7_PRESETS[args.preset], dtype=torch.float32).to(device)
-        warmstart_info = {"fresh_seed": args.preset}
+        topo_spec = V8CorpusTopologySpec(
+            min_d_model=int(args.corpus_min_d_model),
+            max_d_model=int(args.corpus_max_d_model),
+            bus_headroom=float(args.corpus_bus_headroom),
+            min_units=int(args.corpus_min_units),
+            max_units=int(args.corpus_max_units),
+        )
+        model, warmstart_info = _build_fresh_v8_model(
+            args.preset,
+            train_data,
+            device=device,
+            corpus_seed=bool(args.corpus_seed),
+            topo_spec=topo_spec,
+            init_units=args.init_units,
+            init_rec_rank=args.init_rec_rank,
+            analytic_seed=args.analytic_seed,
+            analytic_scan_bytes=args.analytic_scan_bytes,
+            analytic_max_windows=args.analytic_max_windows,
+            analytic_lm_ridge=args.analytic_lm_ridge,
+            analytic_lm_irls_steps=args.analytic_lm_irls_steps,
+            seed=args.seed,
+        )
+        preset_label = (
+            "corpus_derived" if bool(args.corpus_seed) else str(args.preset or "v7_seed_224")
+        )
+    args.prune_min_units = _resolve_prune_min_units(
+        model,
+        cli_prune_min_units=args.prune_min_units,
+        resumed_ck=resumed_ck,
+    )
     # a forced birth is once-only across resumes: the lineage carries the stamp
     force_grow_applied = any(bool(ev.get("forced")) for ev in model.growth_lineage)
 
@@ -1393,11 +1824,13 @@ def main() -> None:
             "(the V6 teacher path is not part of V8; see design v1.6 R31)"
         )
 
-    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
+    optimizer = _build_adamw_v8(
+        model.parameters(), lr=args.lr, weight_decay=args.weight_decay, device=device
+    )
     if resumed_ck is not None and isinstance(resumed_ck.get("optimizer_state_dict"), dict):
         try:
             optimizer.load_state_dict(resumed_ck["optimizer_state_dict"])
-        except ValueError:
+        except (ValueError, RuntimeError):
             print(
                 "[v8_stage1] optimizer state skipped due to shape change; fresh AdamW initialized",
                 flush=True,
@@ -1432,6 +1865,7 @@ def main() -> None:
     )
     if resumed_ck is not None and isinstance(resumed_ck.get("sampler_state"), dict):
         sampler.load_state_dict(resumed_ck["sampler_state"])
+    train_batch_buf = _HostBatchBuffer(int(args.batch_size), int(args.seq_len), device=device)
 
     grow_cfg = V7GrowthConfig(
         window_size=max(4, int(args.grow_window)),
@@ -1454,10 +1888,26 @@ def main() -> None:
         max_wb_cap=int(args.grow_max_wb_cap),
         # V8 twin knobs (design v1.5/v1.6; defaults ARE the preregistration):
         twin_alpha_frac=float(args.twin_alpha_frac),
+        twin_dp_crowding_beta=float(args.twin_dp_crowding_beta),
         twin_boost_mult=float(args.twin_boost_mult),
         twin_boost_steps=int(args.twin_boost_steps),
         twin_merge_window=int(args.twin_merge_window),
         eps_fp=float(args.eps_fp),
+        # V8 R2 unified protocol:
+        opt_action_mode=bool(args.opt_action_mode),
+        eval_action_budget=float(args.eval_action_budget),
+        cooldown_action_budget=float(args.grow_cooldown_action),
+        twin_boost_action_budget=float(args.twin_boost_action),
+        twin_merge_action_budget=float(args.twin_merge_action),
+        min_val_slope_per_action=float(args.grow_min_slope_action),
+        min_train_slope_per_action=float(args.grow_min_train_slope_action),
+        plateau_lcb_margin_per_action=float(args.grow_lcb_margin_action),
+        r2_twin_lifecycle=bool(args.r2_twin_lifecycle),
+        twin_max_defers=max(0, int(args.twin_max_defers)),
+        capacity_ceiling_gate=bool(args.capacity_ceiling_gate),
+        max_dead_unit_frac_for_growth=float(args.max_dead_unit_frac_for_growth),
+        dead_rms_ratio=float(args.prune_dead_rms_ratio),
+        dead_share_ratio=float(args.prune_dead_share_ratio),
     )
     growth_ctrl = V7GrowthController(model.event_core.n_groups, grow_cfg)
     if resumed_ck is not None and isinstance(resumed_ck.get("growth_ctrl_state"), dict):
@@ -1491,18 +1941,6 @@ def main() -> None:
     use_compile = bool((args.compile or env_compile) and device.type == "cuda")
     compiled_lm = _Stage1CompiledLM(model, enabled=use_compile, mode=str(args.compile_mode))
 
-    print(
-        f"[v8_stage1] start device={device} bf16={use_bf16} compile={compiled_lm.enabled} "
-        f"preset={args.preset} topo={model.topology_summary()} start_step={start_step} "
-        f"target_steps={args.steps} max_wall_s={args.max_wall_s:.0f} "
-        f"sched=(offset={sched_offset}/{sched_total} peak={eff_peak_lr:.2e}) "
-        f"cadence={cadence} from_zero_alpha={init_alpha:.3f} "
-        f"twin=(alpha_frac={grow_cfg.twin_alpha_frac} boost={grow_cfg.twin_boost_mult}x"
-        f"/{grow_cfg.twin_boost_steps} window={grow_cfg.twin_merge_window}) "
-        f"warmstart={warmstart_info}",
-        flush=True,
-    )
-
     metrics_path = args.out_dir / "metrics.jsonl"
     growth_receipts_path = args.out_dir / "growth_receipts.jsonl"
     growth_diag_path = args.out_dir / "growth_diag.jsonl"
@@ -1517,9 +1955,66 @@ def main() -> None:
                 settle_steps=max(1, int(args.calib_settle_evals)),
                 settle_min_steps=max(0, int(args.calib_settle_min_steps)),
                 settle_max_steps=max(0, int(args.calib_settle_max_steps)),
+                settle_min_action=(
+                    float(args.calib_settle_min_action) if bool(args.opt_action_mode) else 0.0
+                ),
+                settle_max_action=(
+                    float(args.calib_settle_max_action) if bool(args.opt_action_mode) else 0.0
+                ),
+                min_gate_tol=float(args.calib_min_gate_tol),
             )
         )
     )
+    if (
+        calib_ctrl is not None
+        and resumed_ck is not None
+        and isinstance(resumed_ck.get("calib_ctrl_state"), dict)
+    ):
+        calib_ctrl.load_state_dict(resumed_ck["calib_ctrl_state"])
+
+    def _sync_calib_tracked_axes() -> list[str]:
+        if calib_ctrl is not None:
+            return sorted(calib_ctrl.sync_tracked_axes(model))
+        model.gates.set_tracked_axes(frozenset())
+        return []
+
+    tracked_axes_init = _sync_calib_tracked_axes()
+    print(
+        f"[v8_stage1] start device={device} bf16={use_bf16} tf32={use_tf32} "
+        f"fused_adamw={bool(optimizer.defaults.get('fused'))} compile={compiled_lm.enabled} "
+        f"tracked_axes={tracked_axes_init} preset={preset_label} "
+        f"prune_min_units={args.prune_min_units} "
+        f"topo={model.topology_summary()} start_step={start_step} "
+        f"target_steps={args.steps} max_wall_s={args.max_wall_s:.0f} "
+        f"sched=(offset={sched_offset}/{sched_total} peak={eff_peak_lr:.2e}) "
+        f"cadence={cadence} from_zero_alpha={init_alpha:.3f} "
+        f"r2_protocol={bool(args.r2_protocol)} opt_action_mode={bool(args.opt_action_mode)} "
+        f"p_decorr=({float(args.p_decorr_weight):.4g},{float(args.p_decorr_margin):.2f}) "
+        f"dp_beta={float(args.twin_dp_crowding_beta):.2f} gate_tol={float(args.calib_min_gate_tol):.2f} "
+        f"twin=(alpha_frac={grow_cfg.twin_alpha_frac} boost={grow_cfg.twin_boost_mult}x"
+        f"/{grow_cfg.twin_boost_steps} window={grow_cfg.twin_merge_window}) "
+        f"warmstart={warmstart_info}",
+        flush=True,
+    )
+
+    eff_eval_action = max(1e-6, float(args.eval_action_budget))
+    prune_every_action = eff_eval_action * float(max(1, int(args.prune_every_evals)))
+    prune_backoff_mult = 1
+    cur_action = float(growth_ctrl.cum_opt_action)
+    next_eval_action = cur_action + eff_eval_action
+    next_prune_action = cur_action + prune_every_action
+    if resumed_ck is not None and isinstance(resumed_ck.get("r2_clock_state"), dict):
+        rcs = resumed_ck["r2_clock_state"]
+        prune_backoff_mult = max(1, int(rcs.get("prune_backoff_mult", 1)))
+        saved_eval_a = rcs.get("next_eval_action")
+        if saved_eval_a is not None:
+            next_eval_action = min(float(saved_eval_a), cur_action + eff_eval_action)
+        saved_prune_a = rcs.get("next_prune_action")
+        if saved_prune_a is not None:
+            next_prune_action = min(
+                float(saved_prune_a),
+                cur_action + prune_every_action * float(prune_backoff_mult),
+            )
     cw_probe_bsz = max(2, min(4, int(args.batch_size)))
     cw_probe_rows = []
     for _bi in range(cw_probe_bsz):
@@ -1567,13 +2062,15 @@ def main() -> None:
             trigger="on_resume",
         )
         compiled_lm.rebuild(model)
+        _sync_calib_tracked_axes()
 
     def _build_ckpt_payload(
         step_val: int, sched_step_val: int, val_loss_val: float, val_bpb_val: float
     ) -> dict[str, Any]:
         return {
             "schema": "taiji-v8-stage1-checkpoint-v1",
-            "preset": args.preset,
+            "preset": preset_label,
+            "prune_min_units": int(args.prune_min_units),
             "opt_step": step_val,
             "val_loss": val_loss_val,
             "val_bpb": val_bpb_val,
@@ -1593,6 +2090,14 @@ def main() -> None:
             },
             "capsule": model.export_capsule(),
             "growth_ctrl_state": growth_ctrl.state_dict(),
+            "calib_ctrl_state": calib_ctrl.state_dict() if calib_ctrl is not None else None,
+            "r2_clock_state": {
+                "cum_opt_action": float(growth_ctrl.cum_opt_action),
+                "next_eval_action": float(next_eval_action),
+                "next_prune_action": float(next_prune_action),
+                "prune_backoff_mult": int(prune_backoff_mult),
+                "prune_every_action": float(prune_every_action),
+            },
             "optimizer_state_dict": optimizer.state_dict(),
             "sampler_state": sampler.state_dict(),
             "lr_schedule_state": {
@@ -1646,7 +2151,7 @@ def main() -> None:
 
             alpha = 0.0  # from-zero protocol: the teacher KL term is never active
 
-            batch = sampler.sample_batch(train_data, args.batch_size, device)
+            batch = train_batch_buf.sample_into(sampler, train_data, args.batch_size, device)
             inp, tgt = batch[:, :-1], batch[:, 1:]
 
             do_cross_event = (
@@ -1672,6 +2177,11 @@ def main() -> None:
                     )
                     total_loss = total_loss + float(args.cross_event_weight) * cw_res["loss"]
                     cw_loss_val = float(cw_res["loss"].detach().item())
+                if float(args.p_decorr_weight) > 0.0:
+                    p_decorr = compute_event_core_p_decorr_loss(
+                        model.event_core, margin=float(args.p_decorr_margin)
+                    )
+                    total_loss = total_loss + float(args.p_decorr_weight) * p_decorr
             total_loss.backward()
 
             if calib_ctrl is not None and (
@@ -1698,7 +2208,7 @@ def main() -> None:
                 with torch.amp.autocast(
                     device_type=device.type, dtype=torch.bfloat16, enabled=use_bf16
                 ):
-                    sub_logits = model.forward_stage1_byte_lm(inp, d_active=d_sub)
+                    sub_logits = compiled_lm(inp, d_active=d_sub)
                     t_probs = F.softmax(v8_logits.detach().float(), dim=-1)
                     l_el = F.cross_entropy(
                         sub_logits.reshape(-1, sub_logits.shape[-1]), tgt.reshape(-1)
@@ -1717,11 +2227,16 @@ def main() -> None:
                 )
 
             if not args.no_auto_grow or args.enable_equal_prune:
-                growth_ctrl.observe_step(model, float(losses["ce_loss"].item()))
+                growth_ctrl.observe_step(
+                    model,
+                    losses["ce_loss"].detach(),
+                    defer_sync=(device.type == "cuda"),
+                )
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             warmup_mgr.snapshot_pre_step()
             optimizer.step()
             warmup_mgr.step(cur_lr)
+            cur_action = growth_ctrl.advance_opt_action(cur_lr)
 
             if model.d_ref < float(model.cfg.d_model):
                 model.step_d_ref_anneal_(ema_rate=float(args.d_ref_ema_rate))
@@ -1733,12 +2248,15 @@ def main() -> None:
                 args.max_wall_s
             )
 
-            if (
-                local_idx == 1
-                or local_idx % cadence["eval_every"] == 0
-                or local_idx == args.steps
-                or hit_wall_limit
-            ):
+            if bool(args.opt_action_mode):
+                is_scheduled_eval = cur_action + 1e-12 >= next_eval_action
+            else:
+                is_scheduled_eval = local_idx % cadence["eval_every"] == 0
+
+            if local_idx == 1 or is_scheduled_eval or local_idx == args.steps or hit_wall_limit:
+                if bool(args.opt_action_mode) and is_scheduled_eval:
+                    while next_eval_action <= cur_action + 1e-12:
+                        next_eval_action += eff_eval_action
                 elapsed = max(1e-6, time.perf_counter() - t0)
                 bps = bytes_done / elapsed
                 val_loss, val_bpb = _eval_val_v7(
@@ -1763,6 +2281,7 @@ def main() -> None:
                 last_val_bpb = val_bpb
                 rec = {
                     "step": step,
+                    "opt_action": round(cur_action, 6),
                     "elapsed_s": round(elapsed, 2),
                     "bps": round(bps, 1),
                     "alpha": round(alpha, 4),
@@ -1785,7 +2304,6 @@ def main() -> None:
                     fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
                 ckpt_payload = _build_ckpt_payload(step, sched_step, val_loss, val_bpb)
-                _atomic_torch_save(ckpt_payload, args.out_dir / "latest_v8.pt")
                 if val_loss < best_val:
                     best_val = val_loss
                     _atomic_torch_save(ckpt_payload, args.out_dir / "best_v8.pt")
@@ -1794,17 +2312,30 @@ def main() -> None:
                 grew_this_eval = False
                 calibrated_excised_this_eval = False
                 settled_structural = False
-                if local_idx % args.eval_every == 0 and not hit_wall_limit:
+                if is_scheduled_eval and not hit_wall_limit:
                     eval_counter += 1
                     evals_since_growth += 1
                     calib_active = calib_ctrl is not None and calib_ctrl.has_active_calibration()
-                    if (
-                        args.enable_equal_prune
-                        and not calib_active
-                        and eval_counter % max(1, int(args.prune_every_evals)) == 0
-                        and evals_since_growth >= int(args.prune_grace_evals)
-                        and growth_ctrl.cooldown_rem == 0
-                    ):
+                    if bool(args.opt_action_mode):
+                        prune_cd_ready = (
+                            growth_ctrl.cooldown_until_action <= 0.0
+                            or cur_action + 1e-12 >= growth_ctrl.cooldown_until_action
+                        )
+                        prune_due = (
+                            args.enable_equal_prune
+                            and not calib_active
+                            and prune_cd_ready
+                            and cur_action + 1e-12 >= next_prune_action
+                        )
+                    else:
+                        prune_due = (
+                            args.enable_equal_prune
+                            and not calib_active
+                            and eval_counter % max(1, int(args.prune_every_evals)) == 0
+                            and evals_since_growth >= int(args.prune_grace_evals)
+                            and growth_ctrl.cooldown_rem == 0
+                        )
+                    if prune_due:
                         model, optimizer, pruned_this_eval = _try_equal_standing_prune_v7(
                             model=model,
                             optimizer=optimizer,
@@ -1820,21 +2351,43 @@ def main() -> None:
                             prune_receipts_path=prune_receipts_path,
                             trigger="periodic",
                         )
+                        _sync_calib_tracked_axes()
+                        if bool(args.opt_action_mode):
+                            if pruned_this_eval:
+                                prune_backoff_mult = 1
+                            else:
+                                prune_backoff_mult = min(
+                                    max(1, int(args.prune_backoff_max_mult)),
+                                    prune_backoff_mult * 2,
+                                )
+                            next_prune_action = cur_action + prune_every_action * float(
+                                prune_backoff_mult
+                            )
+
+                run_ctrl_eval = is_scheduled_eval if bool(args.opt_action_mode) else (local_idx > 1)
+                force_grow_due = bool(
+                    args.force_grow
+                    and not force_grow_applied
+                    and int(args.force_grow_at) > 0
+                    and step >= int(args.force_grow_at)
+                )
 
                 if (
                     calib_ctrl is not None
-                    and local_idx > 1
+                    and run_ctrl_eval
                     and not pruned_this_eval
                     and not hit_wall_limit
                     and calib_ctrl.has_active_calibration()
                 ):
                     pre_cal_named = list(model.named_parameters())
                     cal_res = calib_ctrl.step_training_calibration(
-                        model, step=step, eval_fn=_eval_joint_for_calibration
+                        model,
+                        step=step,
+                        eval_fn=_eval_joint_for_calibration,
+                        opt_action=cur_action,
                     )
                     for exc_ev in cal_res.get("excisions", []):
                         calibrated_excised_this_eval = True
-                        warmup_mgr.clear()
                         optimizer = _rebuild_adamw_preserving_state_v7(
                             optimizer,
                             pre_cal_named,
@@ -1843,6 +2396,9 @@ def main() -> None:
                             weight_decay=args.weight_decay,
                             keep_bus_indices=exc_ev.get("keep_bus_indices"),
                             keep_head_indices=exc_ev.get("keep_heads"),
+                        )
+                        warmup_mgr.prune_invalid(
+                            {id(p) for p in model.parameters()}, optimizer=optimizer
                         )
                         pre_cal_named = list(model.named_parameters())
                         print(
@@ -1858,10 +2414,11 @@ def main() -> None:
                     if cal_res.get("transitions") or cal_res.get("completed_tasks"):
                         with calibration_receipts_path.open("a", encoding="utf-8") as ch:
                             ch.write(json.dumps(cal_res, ensure_ascii=False) + "\n")
+                    _sync_calib_tracked_axes()
 
                 if (
                     not args.no_auto_grow
-                    and local_idx > 1
+                    and (run_ctrl_eval or force_grow_due)
                     and not pruned_this_eval
                     and not calibrated_excised_this_eval
                     and not hit_wall_limit
@@ -1887,7 +2444,7 @@ def main() -> None:
                     # on the SAME deterministic stream - live vs the in-place
                     # merged probe (functionally identical to the true merged
                     # network, no irreversible compaction until the verdict).
-                    for due_item in growth_ctrl.twin_pairs_due(model, step):
+                    for due_item in growth_ctrl.twin_pairs_due(model, step, cur_action=cur_action):
                         g_set = int(due_item["group"])
                         live_losses = _per_batch_val_losses_v8(
                             model,
@@ -1914,7 +2471,9 @@ def main() -> None:
                         )
                         d_b = [lv - mv for lv, mv in zip(live_losses, merged_losses, strict=True)]
                         pre_settle_named = list(model.named_parameters())
-                        verdict = growth_ctrl.settle_pair(model, probe, d_b, step=step)
+                        verdict = growth_ctrl.settle_pair(
+                            model, probe, d_b, step=step, cur_action=cur_action
+                        )
                         print(
                             f"[v8_stage1] TWIN_SETTLE step={step} g={g_set} "
                             f"verdict={verdict['verdict']} merge_dval={verdict['merge_dval']:.2e} "
@@ -1943,6 +2502,7 @@ def main() -> None:
                         peak_lr=eff_peak_lr,
                         fallback_train_ce=float(losses["ce_loss"].item()),
                         step=step,
+                        cur_action=cur_action,
                     )
                     # stage-A instrumentation (preregistered): force a twin birth
                     # at a set step - the natural scheduler can go 4-6k steps
@@ -1979,6 +2539,7 @@ def main() -> None:
                     )
                     diag_rec = {
                         "step": step,
+                        "opt_action": round(cur_action, 6),
                         "ctrl_val_loss": round(ctrl_val_loss, 4),
                         "should_grow": bool(decision.should_grow),
                         "axis": decision.axis,
@@ -2037,7 +2598,14 @@ def main() -> None:
                                 rebounded = True
                                 growth_ctrl.val_window.clear()
                                 growth_ctrl.train_window.clear()
-                                growth_ctrl.cooldown_rem = growth_ctrl.cfg.cooldown_evals
+                                growth_ctrl.action_window.clear()
+                                if growth_ctrl.cfg.opt_action_mode:
+                                    growth_ctrl.cooldown_rem = 0
+                                    growth_ctrl.cooldown_until_action = cur_action + float(
+                                        growth_ctrl.cfg.cooldown_action_budget
+                                    )
+                                else:
+                                    growth_ctrl.cooldown_rem = growth_ctrl.cfg.cooldown_evals
                                 grew_this_eval = True
                                 print(
                                     f"[v8_stage1] CALIBRATION_REBOUND step={step} "
@@ -2047,11 +2615,16 @@ def main() -> None:
                                 )
                                 with calibration_receipts_path.open("a", encoding="utf-8") as ch:
                                     ch.write(json.dumps(reb_res, ensure_ascii=False) + "\n")
+                                _sync_calib_tracked_axes()
                         if not rebounded:
                             old_named_params = list(model.named_parameters())
                             old_shapes = {n: tuple(p.shape) for n, p in old_named_params}
                             applied = growth_ctrl.apply_growth_plan(
-                                model, decision, seed=args.seed + step, step=step
+                                model,
+                                decision,
+                                seed=args.seed + step,
+                                step=step,
+                                cur_action=cur_action,
                             )
                             if str(decision.reason) == "forced_stage_a":
                                 # the lineage stamp that makes force-once resume-safe
@@ -2093,6 +2666,11 @@ def main() -> None:
                                 optimizer=optimizer,
                                 cur_lr=cur_lr,
                                 peak_lr=eff_peak_lr,
+                                warmup_action=(
+                                    float(args.growth_warmup_action)
+                                    if bool(args.opt_action_mode)
+                                    else 0.0
+                                ),
                             )
                             if decision.axis == "units":
                                 # the Theorem-1 birth semantics, in order: the
@@ -2115,6 +2693,11 @@ def main() -> None:
                                         pairs_ev,
                                         boost_mult=float(growth_ctrl.cfg.twin_boost_mult),
                                         boost_steps=int(growth_ctrl.cfg.twin_boost_steps),
+                                        boost_action=(
+                                            float(growth_ctrl.cfg.twin_boost_action_budget)
+                                            if bool(args.opt_action_mode)
+                                            else 0.0
+                                        ),
                                     )
                                     print(
                                         f"[v8_stage1] TWIN_BIRTH step={step} g={gi_ev} "
@@ -2147,11 +2730,14 @@ def main() -> None:
                                     applied,
                                     step=step,
                                     pre_growth_val=ctrl_val_loss,
+                                    opt_action=cur_action,
                                 )
+                                _sync_calib_tracked_axes()
                             evals_since_growth = 0
                             grew_this_eval = True
                             g_rec = {
                                 "step": step,
+                                "opt_action": round(cur_action, 6),
                                 "val_loss": round(val_loss, 4),
                                 "val_bpb": round(val_bpb, 4),
                                 **applied,
@@ -2174,13 +2760,14 @@ def main() -> None:
                     pruned_this_eval
                     or grew_this_eval
                     or calibrated_excised_this_eval
-                    or (settled_structural)
+                    or settled_structural
+                    or compiled_lm.model is not model
                 ):
                     compiled_lm.rebuild(model)
-                    _atomic_torch_save(
-                        _build_ckpt_payload(step, sched_step, val_loss, val_bpb),
-                        args.out_dir / "latest_v8.pt",
-                    )
+                _atomic_torch_save(
+                    _build_ckpt_payload(step, sched_step, val_loss, val_bpb),
+                    args.out_dir / "latest_v8.pt",
+                )
                 _sync_out_dir()
                 if hit_wall_limit:
                     print(

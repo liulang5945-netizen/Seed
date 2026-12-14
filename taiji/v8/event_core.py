@@ -29,7 +29,16 @@ __all__ = [
     "V7ByteTextOrgan",
     "V7AdditiveResidualGroup",
     "V7EventGraphCore",
+    "compute_event_core_p_decorr_loss",
 ]
+
+
+def _safe_lerp(start: torch.Tensor, end: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:
+    """Mixed-dtype-safe linear interpolation `(1 - weight) * start + weight * end`."""
+    if start.dtype == end.dtype == weight.dtype:
+        return torch.lerp(start, end, weight)
+    dt = torch.promote_types(start.dtype, torch.promote_types(end.dtype, weight.dtype))
+    return torch.lerp(start.to(dt), end.to(dt), weight.to(dt))
 
 
 @torch.no_grad()
@@ -479,13 +488,13 @@ class V7EventGraphCore(nn.Module):
             V_st = V_st * bus_gate_vec
             q_all = q_all * bus_gate_vec
 
-        # Multi-head cross-group attention with fixed head_dim = 32
-        k_mh = K_st.transpose(0, 1).reshape(bsz, G, nh, hd).permute(0, 2, 1, 3)
-        v_mh = V_st.transpose(0, 1).reshape(bsz, G, nh, hd).permute(0, 2, 1, 3)
-        q_mh = q_all.transpose(0, 1).reshape(bsz, G, nh, hd).permute(0, 2, 1, 3)
-        scores = torch.matmul(q_mh, k_mh.transpose(-1, -2)) * attn_scale
+        # Multi-head cross-group attention with fixed head_dim = 32 via 3D bmm
+        k_b = K_st.reshape(G, bsz * nh, hd).transpose(0, 1)
+        v_b = V_st.reshape(G, bsz * nh, hd).transpose(0, 1)
+        q_b = q_all.reshape(G, bsz * nh, hd).transpose(0, 1)
+        scores = torch.bmm(q_b, k_b.transpose(1, 2)) * attn_scale
         attn = F.softmax(scores, dim=-1)
-        m_all = torch.matmul(attn, v_mh).permute(0, 2, 1, 3).reshape(bsz, G, d_a).transpose(0, 1)
+        m_all = torch.bmm(attn, v_b).transpose(0, 1).reshape(G, bsz, d_a)
 
         xb = ph + torch.bmm(m_all, Pm_w) + x_static_p
         if bus_gate_vec is not None:
@@ -499,10 +508,10 @@ class V7EventGraphCore(nn.Module):
             z_lat = z_lat * r_mask
         v_all = r_proj + torch.bmm(z_lat, W_in_w) - b_s * A
         c_g = torch.sigmoid(c_proj + c_b)
-        Z_next = c_g * Z + (1.0 - c_g) * torch.tanh(v_all)
+        Z_next = _safe_lerp(torch.tanh(v_all), Z, c_g)
         if u_mask is not None:
             Z_next = Z_next * u_mask
-        A_next = (1.0 - eta_s) * A + eta_s * Z_next
+        A_next = _safe_lerp(A, Z_next, eta_s)
         if u_mask is not None:
             A_next = A_next * u_mask
 
@@ -512,7 +521,7 @@ class V7EventGraphCore(nn.Module):
             cand_pre = cand_pre + res_delta.unsqueeze(0)
         if bus_gate_vec is not None:
             cand_pre = cand_pre * bus_gate_vec
-        H_next = (1.0 - ell) * H_in + ell * torch.tanh(cand_pre)
+        H_next = _safe_lerp(H_in, torch.tanh(cand_pre), ell)
         if dead_mask is not None:
             H_next = H_next * dead_mask
         return H_next, Z_next, A_next
@@ -614,27 +623,24 @@ class V7EventGraphCore(nn.Module):
         else:
             A = torch.zeros(G, bsz, u_m, device=dev, dtype=dt)
 
-        # Hoist static projections outside loop: u_patches is (B, N_p, d_a)
-        u_flat = u_patches.reshape(bsz * n_patches, d_a)
-        u_gb = u_flat.unsqueeze(0).expand(G, -1, -1)
-        q_static = (
-            torch.bmm(u_gb, self.W_qu[:, :d_a, :d_a])
-            .reshape(G, bsz, n_patches, d_a)
-            .permute(2, 0, 1, 3)
+        # Hoist static projections outside loop as a single 2D GEMM over u_patches (B, N_p, d_a)
+        w_qp_2d = (
+            torch.cat([self.W_qu[:, :d_a, :d_a], self.W_pu[:, :d_a, :d_a]], dim=0)
+            .transpose(1, 2)
+            .reshape(2 * G * d_a, d_a)
         )
-        x_static = (
-            torch.bmm(u_gb, self.W_pu[:, :d_a, :d_a])
-            .reshape(G, bsz, n_patches, d_a)
-            .permute(2, 0, 1, 3)
-        )
+        qp_all = F.linear(u_patches, w_qp_2d).view(bsz, n_patches, 2, G, d_a)
+        q_static = qp_all[:, :, 0].permute(1, 2, 0, 3)
+        x_static = qp_all[:, :, 1].permute(1, 2, 0, 3)
         if goal_seq is not None:
-            g_gb = goal_seq.reshape(bsz * n_patches, d_a).unsqueeze(0).expand(G, -1, -1)
-            q_static = q_static + torch.bmm(g_gb, self.W_qg[:, :d_a, :d_a]).reshape(
-                G, bsz, n_patches, d_a
-            ).permute(2, 0, 1, 3)
-            x_static = x_static + torch.bmm(g_gb, self.W_pg[:, :d_a, :d_a]).reshape(
-                G, bsz, n_patches, d_a
-            ).permute(2, 0, 1, 3)
+            w_qgpg_2d = (
+                torch.cat([self.W_qg[:, :d_a, :d_a], self.W_pg[:, :d_a, :d_a]], dim=0)
+                .transpose(1, 2)
+                .reshape(2 * G * d_a, d_a)
+            )
+            qgpg_all = F.linear(goal_seq, w_qgpg_2d).view(bsz, n_patches, 2, G, d_a)
+            q_static = q_static + qgpg_all[:, :, 0].permute(1, 2, 0, 3)
+            x_static = x_static + qgpg_all[:, :, 1].permute(1, 2, 0, 3)
 
         if aux_inputs:
             cog_ports = {
@@ -694,6 +700,8 @@ class V7EventGraphCore(nn.Module):
         res_seq_steps: list[torch.Tensor] = []
         h_steps: list[torch.Tensor] = []
 
+        q_steps = q_static.contiguous().unbind(0)
+        x_steps = x_static.contiguous().unbind(0)
         step_fn = getattr(self, "_compiled_step_patch_fn", None) or self.step_patch_batched
         for p_idx in range(n_patches):
             res_delta: torch.Tensor | None = None
@@ -724,8 +732,8 @@ class V7EventGraphCore(nn.Module):
                 H,
                 Z,
                 A,
-                q_static[p_idx],
-                x_static[p_idx],
+                q_steps[p_idx],
+                x_steps[p_idx],
                 KVQP_w=KVQP_w,
                 Pm_w=Pm_w,
                 RCLW_w=RCLW_w,
@@ -1464,3 +1472,35 @@ class V7EventGraphCore(nn.Module):
                 )
             setattr(self, attr, nn.Parameter(out))
         self.d_cog = c_new
+
+
+def compute_event_core_p_decorr_loss(
+    core: V7EventGraphCore,
+    *,
+    margin: float = 0.25,
+    d_active: int | None = None,
+) -> torch.Tensor:
+    """Margin-hinge cosine decorrelation loss over active event-core readout rows `P`.
+
+    Penalizes only unit pairs whose unit-normalized bus readout directions exceed
+    `|cos(p_i, p_j)| > margin` per group, slicing strictly `[:u_counts[g], :d_a]`
+    so zero-padded slots never pollute the Gram matrix.
+    """
+    d_a = int(core.d_model) if d_active is None else min(int(d_active), int(core.d_model))
+    if d_a <= 0:
+        return core.P.new_zeros((), dtype=torch.float32)
+    m = max(0.0, float(margin))
+    group_losses: list[torch.Tensor] = []
+    for gi in range(core.n_groups):
+        u_g = int(core.u_counts[gi])
+        if u_g < 2:
+            continue
+        pg = core.P[gi, :u_g, :d_a].float()
+        p_hat = pg / pg.norm(dim=-1, keepdim=True).clamp_min(1e-6)
+        gram = p_hat @ p_hat.transpose(0, 1)
+        off_mask = 1.0 - torch.eye(u_g, device=gram.device, dtype=gram.dtype)
+        excess = gram * off_mask if m <= 0.0 else F.relu(gram.abs() * off_mask - m)
+        group_losses.append(excess.pow(2).sum() / float(u_g * (u_g - 1)))
+    if not group_losses:
+        return core.P.new_zeros((), dtype=torch.float32)
+    return torch.stack(group_losses).mean()
