@@ -622,3 +622,136 @@ html[lang="en"] .kernel-detail h3 { font-size: clamp(22px, 2.4vw, 31px); }
 .lens-leaders { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .lens-leaders line { stroke: rgba(183, 216, 120, .34); stroke-width: 1; }
 .lens-leaders circle { fill: rgba(183, 216, 120, .8); }
+
+/* ---------- 移动端优化（360–760px） ---------- */
+
+@media (max-width: 760px) {
+  /* 网格项默认 min-width:auto，长串（nowrap 标题、代码串）会把整列撑破并顶宽整页 */
+  .hero-grid > *,
+  .positioning-heading > *,
+  .schematic-heading > *,
+  .kernel-heading > *,
+  .progress-heading > *,
+  .contracts-heading > *,
+  .architecture-heading > *,
+  .memory-heading > *,
+  .runtime-heading > *,
+  .boundary-card > *,
+  .current-target > *,
+  .call-chain > *,
+  .equation-grid > * { min-width: 0; }
+
+  /* 首屏标题：按容器宽度收字号，并允许换行，避免 nowrap 把列撑宽 */
+  .hero h1 { font-size: clamp(32px, 10vw, 44px); }
+  .hero h1 em { white-space: normal; }
+  .hero-note { overflow-wrap: break-word; }
+  .hero-note code { overflow-wrap: break-word; }
+
+  /* 示意图里的说明文字：9–10px 在手机上不可读 */
+  .system-top { font-size: 11px; letter-spacing: .12em; }
+  .feed-row { font-size: 12px; grid-template-columns: 30px 1fr auto; gap: 10px; }
+  .feed-row time { font-size: 11px; }
+
+  /* 点击热区：最小 40px */
+  .lang-toggle { min-height: 40px; min-width: 52px; padding: 0 14px; }
+  .menu-toggle { min-width: 44px; min-height: 44px; }
+  .nav-cta { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  .schematic-tab,
+  .lens-step { min-height: 40px; padding: 0 14px; }
+  .repo-inline { min-height: 40px; padding: 12px 0; }
+  .copy-button { min-height: 40px; padding: 0 14px; font-size: 12px; }
+  .kernel-step { min-height: 72px; }
+
+  /* 进度时间线与合同在窄屏下收紧行距 */
+  .milestone { padding: 24px 0; }
+  .rule-list li { padding: 14px 0; }
+}
+
+/* ---------- 移动端优化 · 第二轮（实测溢出与可读性） ---------- */
+
+@media (max-width: 760px) {
+  /* 源码地图：长路径不允许把网格项撑破 */
+  .source-link { min-width: 0; padding: 18px; gap: 12px; }
+  .source-link > div { min-width: 0; }
+  .source-link code { overflow-wrap: anywhere; font-size: 11px; }
+
+  /* 跑马灯：移动端去掉放大，避免倾斜后的盒超出视口 */
+  .word-stream { transform: rotate(-1.2deg); }
+
+  /* 标签类小字统一抬到 11px */
+  .layer > span,
+  .question > span,
+  .memory-number,
+  .runtime-card-top span,
+  .equation-card > span,
+  .kernel-step-number,
+  .kernel-stage { font-size: 11px; }
+  .lens-label { font-size: 11px; }
+
+  /* 页脚与面板内链接：点击热区 */
+  .footer-links a { min-height: 40px; display: inline-flex; align-items: center; }
+  .footer-brand { min-height: 40px; }
+  .kernel-source { min-height: 40px; display: inline-flex; align-items: center; }
+  .source-link > span { align-self: start; }
+}
+
+@media (max-width: 760px) {
+  /* 英雄区装饰圆：right:-200px 会把整页撑宽 200px（实测横向可滚动 199px） */
+  .hero::after { width: 280px; height: 280px; top: 24px; right: 0; }
+}
+
+@media (max-width: 760px) {
+  /* 内核工作台里的小字（9–10px）在手机上不可读 */
+  .implementation-badge { font-size: 11px; }
+  .kernel-step small { font-size: 11px; }
+  .kernel-method { font-size: 11px; }
+  .kernel-source { font-size: 11px; }
+  .kernel-facts li { font-size: 11px; padding: 8px 11px; }
+  .kernel-code { font-size: 11px; }
+  .kernel-stage { font-size: 11px; }
+  .equation-card code { font-size: 11px; }
+  .call-route code { font-size: 11px; }
+}
+
+@media (max-width: 760px) {
+  /* 标签类小字（日期 / 规则编号 / 状态）抬到 11px */
+  .call-route > span,
+  .current-target span,
+  .milestone-date span,
+  .rule-cluster h3 span,
+  .rule-no,
+  .rule-no.is-redline,
+  .source-link > span,
+  .tab-index,
+  .memory-en { font-size: 11px; }
+}
+
+@media (max-width: 760px) {
+  /* 认知架构面板的小字 */
+  .panel-kicker,
+  .process-step small,
+  .panel-caption,
+  .tab-plus,
+  .runtime-badge,
+  .memory-number,
+  .source-map-head p,
+  .equation-heading p { font-size: 11px; }
+}
+
+@media (max-width: 760px) {
+  /* 边界编号、代码卡片标题与页脚 */
+  .boundary-list li > span,
+  .code-top,
+  .code-top span,
+  .code-note,
+  .footer-inner > span,
+  .footer-links a,
+  .site-footer span { font-size: 11px; }
+}
+
+/* ---------- 根级横向裁剪 ---------- */
+
+/* 英雄区装饰圆（right:-200px）与倾斜跑马灯都会把文档撑宽，body 的 overflow-x:hidden
+   在本布局下不会传导到视口（实测仍可横向滚动 199px）。在根上用 clip 一次性截断，
+   clip 不创建滚动容器，也不影响 position:fixed 的页头。 */
+html { overflow-x: clip; }

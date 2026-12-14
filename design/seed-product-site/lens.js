@@ -443,6 +443,7 @@ void main() {
     let width = 1;
     let height = 1;
     let pixelRatio = 1;
+    let aspectScale = 1;
     const camera = {
       yaw: 0.6,
       pitch: 0.18,
@@ -598,10 +599,11 @@ void main() {
 
       const aspect = width / Math.max(1, height);
       perspective(projection, (52 * Math.PI) / 180, aspect, 0.1, 100);
+      const distance = camera.distance * aspectScale;
       const eye = [
-        camera.target[0] + camera.distance * Math.cos(camera.pitch) * Math.sin(camera.yaw),
-        camera.target[1] + camera.distance * Math.sin(camera.pitch),
-        camera.target[2] + camera.distance * Math.cos(camera.pitch) * Math.cos(camera.yaw),
+        camera.target[0] + distance * Math.cos(camera.pitch) * Math.sin(camera.yaw),
+        camera.target[1] + distance * Math.sin(camera.pitch),
+        camera.target[2] + distance * Math.cos(camera.pitch) * Math.cos(camera.yaw),
       ];
       lookAt(view, eye, camera.target, [0, 1, 0]);
       multiply(viewProjection, projection, view);
@@ -695,6 +697,8 @@ void main() {
         width = Math.max(1, nextWidth);
         height = Math.max(1, nextHeight);
         pixelRatio = ratio || 1;
+        // 窄画布（手机竖屏）按宽高比把相机拉远，保证整座结构完整可见
+        aspectScale = Math.max(1, Math.min(1.7, 1.25 / (width / Math.max(1, height))));
         canvas.width = Math.round(width * pixelRatio);
         canvas.height = Math.round(height * pixelRatio);
         canvas.style.width = `${width}px`;
