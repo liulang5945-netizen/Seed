@@ -30,7 +30,7 @@ window.SITE_CONTENT = {
       "aria.schematic": "态极 V6 事件图原理图",
       "aria.tabs": "原理图视图",
       "aria.rail": "讲解阶段",
-      "aria.lens": "态极 V6 事件图的三维示意动画",
+      "aria.lens": "态极底座内核的三维示意动画",
     },
     en: {
       "aria.living":
@@ -40,7 +40,7 @@ window.SITE_CONTENT = {
       "aria.schematic": "Schematic of the Taiji V6 event graph",
       "aria.tabs": "Schematic views",
       "aria.rail": "Guided stages",
-      "aria.lens": "3D illustrative animation of the Taiji V6 event graph",
+      "aria.lens": "3D illustrative animation of the Taiji substrate kernel",
     },
   },
 
@@ -198,12 +198,12 @@ window.SITE_CONTENT = {
 
     /* ---- 02 原理图 ---- */
     "sch.h2": {
-      zh: "一张图看懂，字节如何变成动作。",
-      en: "One picture:<br>how bytes become actions.",
+      zh: "一张图看懂，一次 tick 的九个阶段。",
+      en: "One picture:<br>the nine stages of one tick.",
     },
     "sch.lead": {
-      zh: "从左往右读：字节成为事件，事件流过一条共享的加法总线，总线被三个读出头消费，而只有真实回执才能闭合回路。下方五个生长轴可以随时加宽其中任何一部分，且出生瞬间不改变输出。",
-      en: "Read it left to right. Bytes become events, events flow through a shared additive bus, three read-out heads consume that bus, and only real receipts close the loop. The five growth axes below can widen any part of it without changing the output at the moment of birth.",
+      zh: "这是产品默认基座（底座内核 TSK-v8）的一拍：257 维 one-hot 感知进入三个皮层区（R0/R1/R2），逐区做稀疏快预测、误差反投影、递归与侧向竞争，再由情节场共振读出，最后经受体折叠的 48 个通道出下一个字节的概率。「结构图」标签页画的是当前研究主线的事件图（V6/V8），两者是同一项目的两代结构。",
+      en: "This is one tick of the product's default base (the TSK-v8 substrate kernel): a 257-wide one-hot enters three cortical regions (R0/R1/R2), each doing fast sparse prediction, error backprojection, recurrence and lateral competition, then the episodic field resonates, and finally 48 folded receptor channels produce the probability of the next byte. The “Structure map” tab draws the event-graph mainline (V6/V8) instead — two generations of the same project.",
     },
     "sch.caption": {
       zh: "实线是一次事件的必经路径；绿色块是按需触发的生长轴。灰色虚线是只有收到外部回执才会发生的结算回路。",
@@ -213,54 +213,68 @@ window.SITE_CONTENT = {
       zh: "← 左右滑动查看完整原理图 →",
       en: "← Swipe horizontally for the full schematic →",
     },
-    "sch.tab.lens": { zh: "3D 交互视图", en: "3D interactive view" },
-    "sch.tab.map": { zh: "结构图", en: "Structure map" },
-    "lens.bytes": { zh: "输入字节 · 259", en: "Input bytes · 259" },
-    "lens.organ": { zh: "字节器官 · 4 字节 patch", en: "Byte organ · 4-byte patch" },
-    "lens.bus": { zh: "共享加法事件总线", en: "Shared additive event bus" },
-    "lens.groups": { zh: "事件群 τ = 0.1 / 1 / 10 / 100", en: "Event groups τ = 0.1 / 1 / 10 / 100" },
-    "lens.buffer": { zh: "工作缓冲滑窗", en: "Working-buffer window" },
-    "lens.memory": { zh: "证据记忆 · 可按来源撤销", en: "Evidence memory · revocable per source" },
-    "lens.readout": { zh: "共同读出 · 三个头", en: "Common readout · three heads" },
-    "lens.action": { zh: "动作提案 · 回执", en: "Action proposal · receipt" },
+    "sch.tab.lens": { zh: "3D 交互视图 · 底座内核", en: "3D view · substrate kernel" },
+    "sch.tab.map": { zh: "结构图 · 事件图主线", en: "Structure map · event-graph mainline" },
+    "lens.receptor": { zh: "受体环 · 257 维 one-hot", en: "Receptor ring · 257-wide one-hot" },
+    "lens.region0": { zh: "R0 · 稀疏快预测", en: "R0 · fast sparse prediction" },
+    "lens.region1": { zh: "R1 · 递归 + 侧向竞争", en: "R1 · recurrent + lateral competition" },
+    "lens.region2": { zh: "R2 · 自上而下", en: "R2 · top-down" },
+    "lens.channels": { zh: "受体折叠 · 48 通道", en: "Receptor fold · 48 channels" },
+    "lens.memory": { zh: "情节场 · 192 单元", en: "Episodic field · 192 units" },
+    "lens.motor": { zh: "字节马达环 · 257 维分布", en: "Byte motor ring · 257-wide distribution" },
     "lens.stage.all": { zh: "全貌", en: "Overview" },
-    "lens.stage.input": { zh: "① 输入", en: "① Input" },
-    "lens.stage.bus": { zh: "② 总线", en: "② Bus" },
-    "lens.stage.groups": { zh: "③ 事件群", en: "③ Groups" },
-    "lens.stage.buffer": { zh: "④ 工作缓冲", en: "④ Buffer" },
-    "lens.stage.memory": { zh: "⑤ 证据记忆", en: "⑤ Memory" },
-    "lens.stage.action": { zh: "⑥ 读出与行动", en: "⑥ Readout & action" },
+    "lens.stage.sense": { zh: "① 感受器编码", en: "① Sensor encode" },
+    "lens.stage.predict": { zh: "② 稀疏快预测 + 慢巩固", en: "② Fast sparse + slow consolidation" },
+    "lens.stage.error": { zh: "③ 误差反投影", en: "③ Reciprocal error backprojection" },
+    "lens.stage.recurrent": { zh: "④ 递归下一状态预测", en: "④ Recurrent next-state prediction" },
+    "lens.stage.topdown": { zh: "⑤ 延迟自上而下输入", en: "⑤ Delayed top-down input" },
+    "lens.stage.membrane": { zh: "⑥ 膜电位/抑制/阈值/痕迹", en: "⑥ Membrane / inhibition / threshold / trace" },
+    "lens.stage.recall": { zh: "⑦ 情节场共振读出", en: "⑦ Episodic field recall" },
+    "lens.stage.motor": { zh: "⑧ 受体折叠 + 字节马达", en: "⑧ Receptor bank + byte motor" },
+    "lens.stage.install": { zh: "⑨ 原子安装下一状态", en: "⑨ Atomically install next state" },
     "lens.text.all": {
-      zh: "整条链路一次看完：字节进来，事件在总线上汇合，四个事件群按各自的时间常数推进，记忆被写入又被撤销，最后由读出给出动作提案。",
-      en: "The whole path at once: bytes arrive, events meet on the bus, the four event groups advance at their own time constants, memory is written and revoked, and the readout finally issues an action proposal.",
+      zh: "整拍一次看完：感知从下方进入，三个皮层区自下而上逐区推进，情节场在上方共振，折叠通道再把皮层状态交给字节马达出分布。",
+      en: "The whole tick at once: sensation enters from below, the three cortical regions advance bottom-up, the episodic field resonates above, and the folded channels hand the cortical state to the byte motor for a distribution.",
     },
-    "lens.text.input": {
-      zh: "0–255 原始 UTF-8 字节直接进入字节器官，按 4 字节 patch 聚合成事件向量 u_n——不经过 BPE，也不经过 Transformer。",
-      en: "Raw UTF-8 bytes 0–255 go straight into the byte organ and are aggregated into 4-byte patches that become the event vector u_n — no BPE, no Transformer.",
+    "lens.text.sense": {
+      zh: "257 维 one-hot：只有当前字节对应的受体被置 1，其余全为 0。",
+      en: "A 257-wide one-hot: only the receptor for the current byte is set.",
     },
-    "lens.text.bus": {
-      zh: "所有器官共享一条 d_model 加法总线：每个端口都是可加项，所以扩宽总线只需追加零通道，生长瞬间输出不变。",
-      en: "Every organ shares one d_model additive bus: each port is an additive term, so widening the bus only means appending zero channels and the output does not move at birth.",
+    "lens.text.predict": {
+      zh: "快译码器读上一拍痕迹做稀疏预测；慢译码器读「痕迹 − 痕迹基线」的符号方向。",
+      en: "The fast decoder predicts from the previous trace; the slow decoder reads the sign of trace − baseline.",
     },
-    "lens.text.groups": {
-      zh: "四个事件群按时间常数分层（τ = 0.1 / 1 / 10 / 100）：快群立刻跟上新事件，慢群几乎不动，各自保留跨事件的持久状态。",
-      en: "The four event groups are banded by time constant (τ = 0.1 / 1 / 10 / 100): the fast group follows new events immediately, the slow one barely moves, and each keeps state across events.",
+    "lens.text.error": {
+      zh: "预测误差沿同一批物理突触散射回皮层（scatter-add），同一批权重、两个方向。",
+      en: "The prediction error is scatter-added back through the same physical synapses: one weight, two directions.",
     },
-    "lens.text.buffer": {
-      zh: "工作缓冲滑窗保留近期上下文，窗口长度本身是一个可生长的轴。",
-      en: "The working-buffer sliding window keeps recent context, and the window length is itself a growable axis.",
+    "lens.text.recurrent": {
+      zh: "区自己的递归转移矩阵，用自己的痕迹预测自己的下一状态。",
+      en: "A region predicts its own next state from its own trace through its recurrent bank.",
     },
-    "lens.text.memory": {
-      zh: "每条记录以可减除的来源贡献进入岭回归充分统计，因此撤销、覆盖与删除都是精确运算，而不是再训练一遍。",
-      en: "Every record enters the ridge sufficient statistics as a removable per-source contribution, so revocation, supersession and deletion are exact operations rather than training again.",
+    "lens.text.topdown": {
+      zh: "上一拍上层区的译码结果，作为这一拍的下行输入进入驱动总和。",
+      en: "The region above decodes its own trace as this tick's descending input.",
     },
-    "lens.text.action": {
-      zh: "共同读出把状态交给世界预测、证据记忆与选项策略三个头；动作以类型化提案交付，只有外部真实回执才会结算信用。",
-      en: "The common readout hands state to three heads — world prediction, evidence memory and option policy; actions are delivered as typed proposals, and credit settles only on a real external receipt.",
+    "lens.text.membrane": {
+      zh: "膜电位泄漏累加 → 侧向竞争得逐单元抑制 → 自适应阈值 → 痕迹为活动的指数滑动平均。",
+      en: "Leaky accumulation → per-unit lateral inhibition → adaptive threshold → the trace is an EMA of activity.",
+    },
+    "lens.text.recall": {
+      zh: "分布式线索 → 递归补全 → 读出被熟悉度 × 共振 × 写入门控；反馈延迟一拍回到皮层。",
+      en: "Distributed cue → recurrent completion → gated readout (familiarity × resonance × write gate); the feedback returns one tick later.",
+    },
+    "lens.text.motor": {
+      zh: "皮层状态（各区 activity ‖ trace）经稀疏受体库折叠进共享通道，softmax 出下一个字节的概率。",
+      en: "The cortical state (each region's activity ‖ trace) folds into shared channels, then a softmax over the next byte.",
+    },
+    "lens.text.install": {
+      zh: "只有全部算完才安装新状态：一拍要么完整发生，要么完全不发生。",
+      en: "Nothing becomes state until the whole tick is computed: a tick happens completely or not at all.",
     },
     "lens.note": {
-      zh: "示意动画：由固定种子的演示序列驱动，用来讲清数据流方向，不是模型实时读数；真实读数见「研究进展」。",
-      en: "Illustrative animation: driven by a fixed-seed demo sequence to show the direction of data flow. It is not live model output; real readings are in “Research progress”.",
+      zh: "示意动画：由固定种子的演示序列按九阶段因果顺序推进，用来讲清数据流方向，不是模型实时读数；算子形状与顺序取自 taiji/ 源码（fabric.py / memory.py / organs.py）。",
+      en: "Illustrative animation: a fixed-seed demo sequence advances through the nine stages in causal order to show the direction of data flow. It is not live model output; operator shapes and ordering come from the taiji/ sources (fabric.py / memory.py / organs.py).",
     },
     "lens.fallback": {
       zh: "当前环境没有可用的 WebGL，3D 视图已跳过；请切换到「结构图」。",

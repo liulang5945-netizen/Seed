@@ -581,42 +581,44 @@
       <div class="schematic-heading">
         <div>
           <p class="eyebrow">02 · HOW THE MODEL WORKS</p>
-          <h2 data-i18n-html="sch.h2">一张图看懂，<br>字节如何变成动作。</h2>
+          <h2 data-i18n-html="sch.h2">一张图看懂，<br>一次 tick 的九个阶段。</h2>
         </div>
-        <p data-i18n="sch.lead">从左往右读：字节成为事件，事件流过一条共享的加法总线，总线被三个读出头消费，而只有真实回执才能闭合回路。下方五个生长轴可以随时加宽其中任何一部分，且出生瞬间不改变输出。</p>
+          <p data-i18n="sch.lead">这是产品默认基座（底座内核 TSK-v8）的一拍：257 维 one-hot 感知进入三个皮层区（R0/R1/R2），逐区做稀疏快预测、误差反投影、递归与侧向竞争，再由情节场共振读出，最后经受体折叠的 48 个通道出下一个字节的概率。「结构图」标签页画的是当前研究主线的事件图（V6/V8），两者是同一项目的两代结构。</p>
       </div>
 
       <figure class="schematic-figure">
         <div class="schematic-tabs" role="tablist" aria-label="原理图视图" data-i18n-aria="aria.tabs">
-          <button class="schematic-tab" type="button" role="tab" id="tab-lens" aria-selected="false" aria-controls="view-lens" data-view="lens" tabindex="-1" data-i18n="sch.tab.lens">3D 交互视图</button>
-          <button class="schematic-tab" type="button" role="tab" id="tab-map" aria-selected="true" aria-controls="view-map" data-view="map" data-i18n="sch.tab.map">结构图</button>
+          <button class="schematic-tab" type="button" role="tab" id="tab-lens" aria-selected="false" aria-controls="view-lens" data-view="lens" tabindex="-1" data-i18n="sch.tab.lens">3D 交互视图 · 底座内核</button>
+          <button class="schematic-tab" type="button" role="tab" id="tab-map" aria-selected="true" aria-controls="view-map" data-view="map" data-i18n="sch.tab.map">结构图 · 事件图主线</button>
         </div>
 
         <div class="lens-view" id="view-lens" role="tabpanel" aria-labelledby="tab-lens" hidden>
           <div class="lens-stage">
-            <canvas class="lens-canvas" id="lens-canvas" aria-label="态极 V6 事件图的三维示意动画" data-i18n-aria="aria.lens"></canvas>
+            <canvas class="lens-canvas" id="lens-canvas" aria-label="态极底座内核的三维示意动画" data-i18n-aria="aria.lens"></canvas>
             <div class="lens-labels" id="lens-labels" aria-hidden="true">
-              <span class="lens-label" data-anchor="bytes" data-side="right" data-i18n="lens.bytes">输入字节 · 259</span>
-              <span class="lens-label" data-anchor="organ" data-side="right" data-i18n="lens.organ">字节器官 · 4 字节 patch</span>
-              <span class="lens-label" data-anchor="bus" data-side="left" data-i18n="lens.bus">共享加法事件总线</span>
-              <span class="lens-label" data-anchor="groups" data-side="right" data-i18n="lens.groups">事件群 τ = 0.1 / 1 / 10 / 100</span>
-              <span class="lens-label" data-anchor="buffer" data-side="left" data-i18n="lens.buffer">工作缓冲滑窗</span>
-              <span class="lens-label" data-anchor="memory" data-side="left" data-i18n="lens.memory">证据记忆 · 可按来源撤销</span>
-              <span class="lens-label" data-anchor="readout" data-side="left" data-i18n="lens.readout">共同读出 · 三个头</span>
-              <span class="lens-label" data-anchor="action" data-side="right" data-i18n="lens.action">动作提案 · 回执</span>
+              <span class="lens-label" data-anchor="receptor" data-side="left" data-i18n="lens.receptor">受体环 · 257 维 one-hot</span>
+              <span class="lens-label" data-anchor="region0" data-side="left" data-i18n="lens.region0">R0 · 稀疏快预测</span>
+              <span class="lens-label" data-anchor="region1" data-side="right" data-i18n="lens.region1">R1 · 递归 + 侧向竞争</span>
+              <span class="lens-label" data-anchor="region2" data-side="right" data-i18n="lens.region2">R2 · 自上而下</span>
+              <span class="lens-label" data-anchor="channels" data-side="left" data-i18n="lens.channels">受体折叠 · 48 通道</span>
+              <span class="lens-label" data-anchor="memory" data-side="right" data-i18n="lens.memory">情节场 · 192 单元</span>
+              <span class="lens-label" data-anchor="motor" data-side="right" data-i18n="lens.motor">字节马达环 · 257 维分布</span>
             </div>
           </div>
           <div class="lens-rail" role="group" aria-label="讲解阶段" data-i18n-aria="aria.rail">
             <button class="lens-step" type="button" data-focus="all" aria-pressed="true" data-i18n="lens.stage.all">全貌</button>
-            <button class="lens-step" type="button" data-focus="input" aria-pressed="false" data-i18n="lens.stage.input">① 输入</button>
-            <button class="lens-step" type="button" data-focus="bus" aria-pressed="false" data-i18n="lens.stage.bus">② 总线</button>
-            <button class="lens-step" type="button" data-focus="groups" aria-pressed="false" data-i18n="lens.stage.groups">③ 事件群</button>
-            <button class="lens-step" type="button" data-focus="buffer" aria-pressed="false" data-i18n="lens.stage.buffer">④ 工作缓冲</button>
-            <button class="lens-step" type="button" data-focus="memory" aria-pressed="false" data-i18n="lens.stage.memory">⑤ 证据记忆</button>
-            <button class="lens-step" type="button" data-focus="action" aria-pressed="false" data-i18n="lens.stage.action">⑥ 读出与行动</button>
+            <button class="lens-step" type="button" data-focus="sense" aria-pressed="false" data-i18n="lens.stage.sense">① 感受器编码</button>
+            <button class="lens-step" type="button" data-focus="predict" aria-pressed="false" data-i18n="lens.stage.predict">② 稀疏快预测 + 慢巩固</button>
+            <button class="lens-step" type="button" data-focus="error" aria-pressed="false" data-i18n="lens.stage.error">③ 误差反投影</button>
+            <button class="lens-step" type="button" data-focus="recurrent" aria-pressed="false" data-i18n="lens.stage.recurrent">④ 递归下一状态预测</button>
+            <button class="lens-step" type="button" data-focus="topdown" aria-pressed="false" data-i18n="lens.stage.topdown">⑤ 延迟自上而下输入</button>
+            <button class="lens-step" type="button" data-focus="membrane" aria-pressed="false" data-i18n="lens.stage.membrane">⑥ 膜电位/抑制/阈值/痕迹</button>
+            <button class="lens-step" type="button" data-focus="recall" aria-pressed="false" data-i18n="lens.stage.recall">⑦ 情节场共振读出</button>
+            <button class="lens-step" type="button" data-focus="motor" aria-pressed="false" data-i18n="lens.stage.motor">⑧ 受体折叠 + 字节马达</button>
+            <button class="lens-step" type="button" data-focus="install" aria-pressed="false" data-i18n="lens.stage.install">⑨ 原子安装下一状态</button>
           </div>
-          <p class="lens-text" id="lens-text" data-i18n="lens.text.all">整条链路一次看完：字节进来，事件在总线上汇合，四个事件群按各自的时间常数推进，记忆被写入又被撤销，最后由读出给出动作提案。</p>
-          <p class="lens-note" data-i18n="lens.note">示意动画：由固定种子的演示序列驱动，用来讲清数据流方向，不是模型实时读数；真实读数见「研究进展」。</p>
+          <p class="lens-text" id="lens-text" data-i18n="lens.text.all">整拍一次看完：感知从下方进入，三个皮层区自下而上逐区推进，情节场在上方共振，折叠通道再把皮层状态交给字节马达出分布。</p>
+          <p class="lens-note" data-i18n="lens.note">示意动画：由固定种子的演示序列按九阶段因果顺序推进，用来讲清数据流方向，不是模型实时读数；算子形状与顺序取自 taiji/ 源码（fabric.py / memory.py / organs.py）。</p>
           <p class="lens-fallback" id="lens-fallback" hidden data-i18n="lens.fallback">当前环境没有可用的 WebGL，3D 视图已跳过；请切换到「结构图」。</p>
         </div>
 
