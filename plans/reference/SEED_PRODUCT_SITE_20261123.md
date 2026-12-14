@@ -32,12 +32,12 @@ read_when: 需要维护、重新部署或核对 Seed 中文产品官网时阅读
 |---|---|
 | Site 名称 | Seed-产品官网 |
 | Site ID | `37lghjpm5rwqclfynjb` |
-| 最新 Deployment ID | `dep_6b1fc6b539c929ef9a93d44a` |
+| 最新 Deployment ID | `dep_6b1fd08e1cb57a3875eece16` |
 | URL | https://taij-seed-liulang.traesite.cn |
-| 状态 | 2026-12-14 全量同步发布成功，截图已刷新 |
+| 状态 | 2026-12-14 移动端适配版发布成功，截图已刷新 |
 | 可见性 | 所有人可见 |
 
-历史 Deployment：首次展示版 `dep_6b03eb61e8b851344a8c7afd`；技术原理与 GitHub 源码版 `dep_6b03efba7d046a344f160e25`；当前 V6 事件图与 3D 示意图版 `dep_6b1fc6b539c929ef9a93d44a`（6 个文件 / 253,293 字节）。后续重新部署应复用上述 Site，并从当前源码重新准备静态发布文件；不得通过本记录推断训练或模型能力发生任何变化。
+历史 Deployment：首次展示版 `dep_6b03eb61e8b851344a8c7afd`；技术原理与 GitHub 源码版 `dep_6b03efba7d046a344f160e25`；V6 事件图与 3D 示意图版 `dep_6b1fc6b539c929ef9a93d44a`；移动端适配修复版 `dep_6b1fd08e1cb57a3875eece16`（对应当前源码提交 `4ddbcd7ff`，6 个文件 / 258,200 字节）。后续重新部署应复用上述 Site，并从当前源码重新准备静态发布文件；不得通过本记录推断训练或模型能力发生任何变化。
 
 ## 2026-12-10 内容升级
 
