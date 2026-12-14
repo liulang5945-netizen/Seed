@@ -73,7 +73,7 @@
     document.querySelectorAll("[data-i18n],[data-i18n-html]").forEach((element) => {
       const isHtml = element.getAttribute("data-i18n-html") !== null;
       const key = element.getAttribute("data-i18n") || element.getAttribute("data-i18n-html");
-      const value = lang === "zh" ? originals.get(key) : dict[key].en;
+      const value = lang === "zh" ? originals.get(key) ?? dict[key].zh : dict[key].en;
       if (isHtml) {
         element.innerHTML = value;
       } else {
@@ -236,6 +236,204 @@
     toggle.addEventListener("click", () => setLang(lang === "zh" ? "en" : "zh"));
   }
 
+  /* ---------- 原理图视图：3D 交互视图 / 结构图 ---------- */
+  const viewTabs = Array.from(document.querySelectorAll(".schematic-tab"));
+  const viewLens = document.getElementById("view-lens");
+  const viewMap = document.getElementById("view-map");
+  const lensCanvas = document.getElementById("lens-canvas");
+  const lensLabels = Array.from(document.querySelectorAll("#lens-labels .lens-label"));
+  const railButtons = Array.from(document.querySelectorAll(".lens-step"));
+  const stageText = document.getElementById("lens-text");
+  const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+
+  const leaderLines = new Map();
+  const leaderDots = new Map();
+
+  let lens = null;
+  let lensRunning = false;
+  let lensFrame = 0;
+  let lensOnScreen = true;
+
+  function placeLabels() {
+    if (!lens) return;
+    const anchors = lens.anchors();
+    const stage = lensCanvas.parentElement;
+    const stageWidth = stage.clientWidth;
+    const items = lensLabels
+      .map((label) => {
+        const anchor = anchors.find((item) => item.id === label.dataset.anchor);
+        if (!anchor) return null;
+        const width = label.offsetWidth;
+        const height = label.offsetHeight;
+        const left = label.dataset.side !== "right";
+        return {
+          label,
+          anchor,
+          left,
+          x: left ? 22 : stageWidth - 22 - width,
+          y: anchor.y - height / 2,
+          width,
+          height,
+        };
+      })
+      .filter(Boolean);
+
+    // 同侧标签纵向去重叠
+    [true, false].forEach((side) => {
+      const column = items.filter((item) => item.left === side).sort((a, b) => a.y - b.y);
+      for (let index = 1; index < column.length; index += 1) {
+        const previous = column[index - 1];
+        const current = column[index];
+        if (current.y < previous.y + previous.height + 10) {
+          current.y = previous.y + previous.height + 10;
+        }
+      }
+    });
+
+    lensLabels.forEach((label) => {
+      label.style.opacity = "0";
+    });
+    items.forEach((item) => {
+      item.label.style.opacity = "1";
+      item.label.style.transform = `translate(${item.x.toFixed(1)}px, ${item.y.toFixed(1)}px)`;
+      const line = leaderLines.get(item.label.dataset.anchor);
+      if (line) {
+        const fromX = item.left ? item.x + item.width : item.x;
+        const fromY = item.y + item.height / 2;
+        line.setAttribute("x1", fromX.toFixed(1));
+        line.setAttribute("y1", fromY.toFixed(1));
+        line.setAttribute("x2", item.anchor.x.toFixed(1));
+        line.setAttribute("y2", item.anchor.y.toFixed(1));
+        const dot = leaderDots.get(item.label.dataset.anchor);
+        if (dot) {
+          dot.setAttribute("cx", item.anchor.x.toFixed(1));
+          dot.setAttribute("cy", item.anchor.y.toFixed(1));
+        }
+      }
+    });
+  }
+
+  function renderLensOnce() {
+    if (!lens) return;
+    lens.update(0.6);
+    lens.render();
+    placeLabels();
+  }
+
+  function startLens() {
+    if (!lens || lensRunning || reduceMotion || !lensOnScreen) return;
+    lensRunning = true;
+    let last = performance.now();
+    const tick = (now) => {
+      if (!lensRunning) return;
+      const delta = Math.min(0.05, Math.max(0, (now - last) / 1000));
+      last = now;
+      lens.update(delta);
+      lens.render();
+      placeLabels();
+      lensFrame = window.requestAnimationFrame(tick);
+    };
+    lensFrame = window.requestAnimationFrame(tick);
+  }
+
+  function stopLens() {
+    lensRunning = false;
+    window.cancelAnimationFrame(lensFrame);
+  }
+
+  function resizeLens() {
+    if (!lens || !lensCanvas) return;
+    const stage = lensCanvas.parentElement;
+    const rect = stage.getBoundingClientRect();
+    const ratio = Math.min(2, window.devicePixelRatio || 1);
+    lens.resize(Math.max(320, rect.width), lensCanvas.clientHeight || 520, ratio);
+    renderLensOnce();
+  }
+
+  function activateView(name) {
+    viewTabs.forEach((tab) => {
+      const selected = tab.dataset.view === name;
+      tab.setAttribute("aria-selected", String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+    });
+    const showLens = name === "lens" && Boolean(lens);
+    if (viewLens) viewLens.hidden = !showLens;
+    if (viewMap) viewMap.hidden = showLens;
+    if (showLens) {
+      resizeLens();
+      startLens();
+    } else {
+      stopLens();
+    }
+  }
+
+  viewTabs.forEach((tab, index) => {
+    tab.addEventListener("click", () => activateView(tab.dataset.view));
+    tab.addEventListener("keydown", (event) => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      let nextIndex = index;
+      if (event.key === "Home") nextIndex = 0;
+      else if (event.key === "End") nextIndex = viewTabs.length - 1;
+      else nextIndex = (index + (event.key === "ArrowRight" ? 1 : viewTabs.length - 1)) % viewTabs.length;
+      activateView(viewTabs[nextIndex].dataset.view);
+      viewTabs[nextIndex].focus();
+    });
+  });
+
+  railButtons.forEach((button) => {
+    button.addEventListener("click", () => {
+      const focus = button.dataset.focus;
+      railButtons.forEach((item) => item.setAttribute("aria-pressed", String(item === button)));
+      if (lens) lens.setFocus(focus);
+      if (stageText) {
+        stageText.setAttribute("data-i18n", `lens.text.${focus}`);
+        applyStrings();
+      }
+      renderLensOnce();
+    });
+  });
+
+  function mountLens() {
+    if (!lensCanvas || !window.SiteLens) return false;
+    try {
+      lens = window.SiteLens.create(lensCanvas);
+    } catch (error) {
+      console.warn("[lens] WebGL 初始化失败", error);
+      lens = null;
+    }
+    if (!lens) {
+      const fallback = document.getElementById("lens-fallback");
+      if (fallback) fallback.hidden = false;
+      return false;
+    }
+    const svgNS = "http://www.w3.org/2000/svg";
+    const overlay = document.createElementNS(svgNS, "svg");
+    overlay.setAttribute("class", "lens-leaders");
+    overlay.setAttribute("aria-hidden", "true");
+    lensLabels.forEach((label) => {
+      const id = label.dataset.anchor;
+      const line = document.createElementNS(svgNS, "line");
+      const dot = document.createElementNS(svgNS, "circle");
+      dot.setAttribute("r", "2.6");
+      overlay.append(line, dot);
+      leaderLines.set(id, line);
+      leaderDots.set(id, dot);
+    });
+    lensCanvas.parentElement.append(overlay);
+
+    window.addEventListener("resize", resizeLens);
+    if (typeof IntersectionObserver === "function") {
+      const observer = new IntersectionObserver((entries) => {
+        lensOnScreen = entries.some((entry) => entry.isIntersecting);
+        if (lensOnScreen) startLens();
+        else stopLens();
+      }, { threshold: 0.05 });
+      observer.observe(viewLens);
+    }
+    return true;
+  }
+
   /* ---------- 启动 ---------- */
   captureOriginals();
   verifySourceText();
@@ -244,4 +442,7 @@
     activateKernelStep(0);
   }
   renderRules();
+  if (mountLens()) {
+    activateView("lens");
+  }
 })();

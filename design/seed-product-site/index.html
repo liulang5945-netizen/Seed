@@ -587,6 +587,40 @@
       </div>
 
       <figure class="schematic-figure">
+        <div class="schematic-tabs" role="tablist" aria-label="原理图视图" data-i18n-aria="aria.tabs">
+          <button class="schematic-tab" type="button" role="tab" id="tab-lens" aria-selected="false" aria-controls="view-lens" data-view="lens" tabindex="-1" data-i18n="sch.tab.lens">3D 交互视图</button>
+          <button class="schematic-tab" type="button" role="tab" id="tab-map" aria-selected="true" aria-controls="view-map" data-view="map" data-i18n="sch.tab.map">结构图</button>
+        </div>
+
+        <div class="lens-view" id="view-lens" role="tabpanel" aria-labelledby="tab-lens" hidden>
+          <div class="lens-stage">
+            <canvas class="lens-canvas" id="lens-canvas" aria-label="态极 V6 事件图的三维示意动画" data-i18n-aria="aria.lens"></canvas>
+            <div class="lens-labels" id="lens-labels" aria-hidden="true">
+              <span class="lens-label" data-anchor="bytes" data-side="right" data-i18n="lens.bytes">输入字节 · 259</span>
+              <span class="lens-label" data-anchor="organ" data-side="right" data-i18n="lens.organ">字节器官 · 4 字节 patch</span>
+              <span class="lens-label" data-anchor="bus" data-side="left" data-i18n="lens.bus">共享加法事件总线</span>
+              <span class="lens-label" data-anchor="groups" data-side="right" data-i18n="lens.groups">事件群 τ = 0.1 / 1 / 10 / 100</span>
+              <span class="lens-label" data-anchor="buffer" data-side="left" data-i18n="lens.buffer">工作缓冲滑窗</span>
+              <span class="lens-label" data-anchor="memory" data-side="left" data-i18n="lens.memory">证据记忆 · 可按来源撤销</span>
+              <span class="lens-label" data-anchor="readout" data-side="left" data-i18n="lens.readout">共同读出 · 三个头</span>
+              <span class="lens-label" data-anchor="action" data-side="right" data-i18n="lens.action">动作提案 · 回执</span>
+            </div>
+          </div>
+          <div class="lens-rail" role="group" aria-label="讲解阶段" data-i18n-aria="aria.rail">
+            <button class="lens-step" type="button" data-focus="all" aria-pressed="true" data-i18n="lens.stage.all">全貌</button>
+            <button class="lens-step" type="button" data-focus="input" aria-pressed="false" data-i18n="lens.stage.input">① 输入</button>
+            <button class="lens-step" type="button" data-focus="bus" aria-pressed="false" data-i18n="lens.stage.bus">② 总线</button>
+            <button class="lens-step" type="button" data-focus="groups" aria-pressed="false" data-i18n="lens.stage.groups">③ 事件群</button>
+            <button class="lens-step" type="button" data-focus="buffer" aria-pressed="false" data-i18n="lens.stage.buffer">④ 工作缓冲</button>
+            <button class="lens-step" type="button" data-focus="memory" aria-pressed="false" data-i18n="lens.stage.memory">⑤ 证据记忆</button>
+            <button class="lens-step" type="button" data-focus="action" aria-pressed="false" data-i18n="lens.stage.action">⑥ 读出与行动</button>
+          </div>
+          <p class="lens-text" id="lens-text" data-i18n="lens.text.all">整条链路一次看完：字节进来，事件在总线上汇合，四个事件群按各自的时间常数推进，记忆被写入又被撤销，最后由读出给出动作提案。</p>
+          <p class="lens-note" data-i18n="lens.note">示意动画：由固定种子的演示序列驱动，用来讲清数据流方向，不是模型实时读数；真实读数见「研究进展」。</p>
+          <p class="lens-fallback" id="lens-fallback" hidden data-i18n="lens.fallback">当前环境没有可用的 WebGL，3D 视图已跳过；请切换到「结构图」。</p>
+        </div>
+
+        <div class="map-view" id="view-map" role="tabpanel" aria-labelledby="tab-map">
         <p class="schematic-hint" aria-hidden="true" data-i18n="sch.hint">← 左右滑动查看完整原理图 →</p>
         <svg class="schematic-svg" viewBox="0 0 1200 760" role="img" aria-label="态极 V6 事件图原理图" data-i18n-aria="aria.schematic">
           <title id="schematic-title" data-i18n="sch.svgTitle">态极 V6 事件图原理图</title>
@@ -706,6 +740,7 @@
           <path class="sch-line-growth" d="M40 700 H20 V300 H38" marker-end="url(#sch-arrow-growth)"/>
         </svg>
         <figcaption data-i18n="sch.caption">实线是一次事件的必经路径；绿色块是按需触发的生长轴。灰色虚线是只有收到外部回执才会发生的结算回路。</figcaption>
+        </div>
       </figure>
     </section>
 
@@ -1083,6 +1118,7 @@ session.align_after_bus_growth_(<span class="code-orange">32</span>)</code></pre
     document.querySelectorAll('.reveal').forEach((element) => revealObserver.observe(element));
   </script>
   <script src="content.js"></script>
+  <script src="lens.js"></script>
   <script src="technical.js"></script>
 </body>
 </html>

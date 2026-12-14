@@ -28,6 +28,9 @@ window.SITE_CONTENT = {
       "aria.kernel": "态极 V6 事件图核心执行流程",
       "aria.arch": "认知架构环节",
       "aria.schematic": "态极 V6 事件图原理图",
+      "aria.tabs": "原理图视图",
+      "aria.rail": "讲解阶段",
+      "aria.lens": "态极 V6 事件图的三维示意动画",
     },
     en: {
       "aria.living":
@@ -35,6 +38,9 @@ window.SITE_CONTENT = {
       "aria.kernel": "Taiji V6 event graph core execution flow",
       "aria.arch": "Cognitive architecture stages",
       "aria.schematic": "Schematic of the Taiji V6 event graph",
+      "aria.tabs": "Schematic views",
+      "aria.rail": "Guided stages",
+      "aria.lens": "3D illustrative animation of the Taiji V6 event graph",
     },
   },
 
@@ -206,6 +212,59 @@ window.SITE_CONTENT = {
     "sch.hint": {
       zh: "← 左右滑动查看完整原理图 →",
       en: "← Swipe horizontally for the full schematic →",
+    },
+    "sch.tab.lens": { zh: "3D 交互视图", en: "3D interactive view" },
+    "sch.tab.map": { zh: "结构图", en: "Structure map" },
+    "lens.bytes": { zh: "输入字节 · 259", en: "Input bytes · 259" },
+    "lens.organ": { zh: "字节器官 · 4 字节 patch", en: "Byte organ · 4-byte patch" },
+    "lens.bus": { zh: "共享加法事件总线", en: "Shared additive event bus" },
+    "lens.groups": { zh: "事件群 τ = 0.1 / 1 / 10 / 100", en: "Event groups τ = 0.1 / 1 / 10 / 100" },
+    "lens.buffer": { zh: "工作缓冲滑窗", en: "Working-buffer window" },
+    "lens.memory": { zh: "证据记忆 · 可按来源撤销", en: "Evidence memory · revocable per source" },
+    "lens.readout": { zh: "共同读出 · 三个头", en: "Common readout · three heads" },
+    "lens.action": { zh: "动作提案 · 回执", en: "Action proposal · receipt" },
+    "lens.stage.all": { zh: "全貌", en: "Overview" },
+    "lens.stage.input": { zh: "① 输入", en: "① Input" },
+    "lens.stage.bus": { zh: "② 总线", en: "② Bus" },
+    "lens.stage.groups": { zh: "③ 事件群", en: "③ Groups" },
+    "lens.stage.buffer": { zh: "④ 工作缓冲", en: "④ Buffer" },
+    "lens.stage.memory": { zh: "⑤ 证据记忆", en: "⑤ Memory" },
+    "lens.stage.action": { zh: "⑥ 读出与行动", en: "⑥ Readout & action" },
+    "lens.text.all": {
+      zh: "整条链路一次看完：字节进来，事件在总线上汇合，四个事件群按各自的时间常数推进，记忆被写入又被撤销，最后由读出给出动作提案。",
+      en: "The whole path at once: bytes arrive, events meet on the bus, the four event groups advance at their own time constants, memory is written and revoked, and the readout finally issues an action proposal.",
+    },
+    "lens.text.input": {
+      zh: "0–255 原始 UTF-8 字节直接进入字节器官，按 4 字节 patch 聚合成事件向量 u_n——不经过 BPE，也不经过 Transformer。",
+      en: "Raw UTF-8 bytes 0–255 go straight into the byte organ and are aggregated into 4-byte patches that become the event vector u_n — no BPE, no Transformer.",
+    },
+    "lens.text.bus": {
+      zh: "所有器官共享一条 d_model 加法总线：每个端口都是可加项，所以扩宽总线只需追加零通道，生长瞬间输出不变。",
+      en: "Every organ shares one d_model additive bus: each port is an additive term, so widening the bus only means appending zero channels and the output does not move at birth.",
+    },
+    "lens.text.groups": {
+      zh: "四个事件群按时间常数分层（τ = 0.1 / 1 / 10 / 100）：快群立刻跟上新事件，慢群几乎不动，各自保留跨事件的持久状态。",
+      en: "The four event groups are banded by time constant (τ = 0.1 / 1 / 10 / 100): the fast group follows new events immediately, the slow one barely moves, and each keeps state across events.",
+    },
+    "lens.text.buffer": {
+      zh: "工作缓冲滑窗保留近期上下文，窗口长度本身是一个可生长的轴。",
+      en: "The working-buffer sliding window keeps recent context, and the window length is itself a growable axis.",
+    },
+    "lens.text.memory": {
+      zh: "每条记录以可减除的来源贡献进入岭回归充分统计，因此撤销、覆盖与删除都是精确运算，而不是再训练一遍。",
+      en: "Every record enters the ridge sufficient statistics as a removable per-source contribution, so revocation, supersession and deletion are exact operations rather than training again.",
+    },
+    "lens.text.action": {
+      zh: "共同读出把状态交给世界预测、证据记忆与选项策略三个头；动作以类型化提案交付，只有外部真实回执才会结算信用。",
+      en: "The common readout hands state to three heads — world prediction, evidence memory and option policy; actions are delivered as typed proposals, and credit settles only on a real external receipt.",
+    },
+    "lens.note": {
+      zh: "示意动画：由固定种子的演示序列驱动，用来讲清数据流方向，不是模型实时读数；真实读数见「研究进展」。",
+      en: "Illustrative animation: driven by a fixed-seed demo sequence to show the direction of data flow. It is not live model output; real readings are in “Research progress”.",
+    },
+    "lens.fallback": {
+      zh: "当前环境没有可用的 WebGL，3D 视图已跳过；请切换到「结构图」。",
+      en: "WebGL is unavailable here, so the 3D view is skipped; switch to “Structure map”.",
     },
     "sch.svgTitle": { zh: "态极 V6 事件图原理图", en: "Schematic of the Taiji V6 event graph" },
     "sch.svgDesc": {
