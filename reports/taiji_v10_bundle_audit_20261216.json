@@ -1,0 +1,116 @@
+{
+  "schema": "taiji-v10-bundle-audit",
+  "bundle_schema": "taiji-v10-curriculum-zh",
+  "bundle_meta": "data\\colab_l4_bundle_v10\\v10_curriculum_meta.json",
+  "schema_warning": null,
+  "train_bin": "data\\colab_l4_bundle_v10\\train_v10_curriculum_zh.bin",
+  "val_bin": "data\\colab_l4_bundle_v10\\val_v10_curriculum_zh.bin",
+  "size_bytes_match": true,
+  "max_chars_limit": 6000,
+  "eval_prompt_markers_checked": 8,
+  "train": {
+    "path": "data\\colab_l4_bundle_v10\\train_v10_curriculum_zh.bin",
+    "docs": 632060,
+    "docs_scanned": 632060,
+    "scan_stride": 1,
+    "tokens": 999998191,
+    "missing_final_eos": false,
+    "exact_duplicates": 0,
+    "prefix_duplicates": 0,
+    "duplicate_tokens": 0,
+    "bad_utf8_docs": 0,
+    "empty_docs": 0,
+    "replacement_char_docs": 0,
+    "over_max_chars_docs": 0,
+    "docs_at_max_chars": 119,
+    "max_doc_chars": 6000,
+    "doc_chars_percentiles": {
+      "p50": 416,
+      "p90": 1901,
+      "p99": 5847
+    },
+    "short_prefix_dup_proxy": {
+      "40": {
+        "docs": 64476,
+        "doc_rate_pct": 10.201,
+        "tokens": 63117228
+      },
+      "60": {
+        "docs": 19834,
+        "doc_rate_pct": 3.138,
+        "tokens": 24187799
+      },
+      "80": {
+        "docs": 4305,
+        "doc_rate_pct": 0.681,
+        "tokens": 9274734
+      },
+      "100": {
+        "docs": 1956,
+        "doc_rate_pct": 0.309,
+        "tokens": 5495188
+      },
+      "120": {
+        "docs": 0,
+        "doc_rate_pct": 0.0,
+        "tokens": 0
+      }
+    },
+    "eval_prompt_docs": 0,
+    "literal_newline_docs": 5653
+  },
+  "val": {
+    "path": "data\\colab_l4_bundle_v10\\val_v10_curriculum_zh.bin",
+    "docs": 1441,
+    "docs_scanned": 1441,
+    "scan_stride": 1,
+    "tokens": 1995765,
+    "missing_final_eos": false,
+    "exact_duplicates": 0,
+    "prefix_duplicates": 0,
+    "duplicate_tokens": 0,
+    "bad_utf8_docs": 0,
+    "empty_docs": 0,
+    "replacement_char_docs": 0,
+    "over_max_chars_docs": 0,
+    "docs_at_max_chars": 0,
+    "max_doc_chars": 5990,
+    "doc_chars_percentiles": {
+      "p50": 465,
+      "p90": 1916,
+      "p99": 5865
+    },
+    "short_prefix_dup_proxy": {
+      "40": {
+        "docs": 63,
+        "doc_rate_pct": 4.372,
+        "tokens": 75436
+      },
+      "60": {
+        "docs": 11,
+        "doc_rate_pct": 0.763,
+        "tokens": 13976
+      },
+      "80": {
+        "docs": 6,
+        "doc_rate_pct": 0.416,
+        "tokens": 7333
+      },
+      "100": {
+        "docs": 5,
+        "doc_rate_pct": 0.347,
+        "tokens": 6776
+      },
+      "120": {
+        "docs": 0,
+        "doc_rate_pct": 0.0,
+        "tokens": 0
+      }
+    },
+    "eval_prompt_docs": 0,
+    "literal_newline_docs": 27
+  },
+  "train_val_exact_overlap_docs": 0,
+  "train_val_prefix_overlap_docs": 0,
+  "ok": true
+}

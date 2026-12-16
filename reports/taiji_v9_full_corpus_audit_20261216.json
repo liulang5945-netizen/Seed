@@ -1,0 +1,4661 @@
+{
+ "generated_at_utc": "2026-12-15T16:58:34Z",
+ "scope": "All raw JSONL corpus files under E:/Seed/data (12 raw source dirs + data-root p3b*.jsonl); excludes bundles/checkpoints/experiments.",
+ "definitions": {
+  "text": "for each parsed record: non-empty text field, else content field, else concatenated messages[].content; empty otherwise",
+  "hash": "xxhash.xxh3_64 over extracted text (64-bit, collision negligible)",
+  "flags": "regex/substring indicators over extracted text, counted per non-empty text doc",
+  "language": "sampled every 50th non-empty text doc: cjk chars U+4E00..U+9FFF, ascii letters",
+  "percentiles": "length in chars, histogram capped at 20000 (bin 20000 = >= 20000)"
+ },
+ "global": {
+  "files_scanned": 55,
+  "total_file_bytes": 47099740138,
+  "total_GB": 47.1,
+  "total_lines": 12990565,
+  "bad_json": 0,
+  "empty_text": 6144,
+  "text_docs": 12984421,
+  "unique_texts": 11278971,
+  "text_chars_sum": 30759876342,
+  "text_bytes_sum": 44665813146,
+  "exact_dup_extra_docs": 1705450,
+  "exact_dup_extra_tokens_bytes": 3573707542,
+  "exact_dup_doc_rate_pct": 13.135,
+  "exact_dup_token_rate_pct": 8.001,
+  "repeated_groups": 1197358,
+  "docs_in_repeated_groups": 2902808,
+  "max_frequency": 68,
+  "freq_bins": {
+   "1": {
+    "groups": 10081613,
+    "docs": 10081613,
+    "text_bytes": 38404836320
+   },
+   "2": {
+    "groups": 785958,
+    "docs": 1571916,
+    "text_bytes": 3876533338
+   },
+   "3-5": {
+    "groups": 409887,
+    "docs": 1321194,
+    "text_bytes": 2368038291
+   },
+   "6-10": {
+    "groups": 1483,
+    "docs": 8937,
+    "text_bytes": 15777945
+   },
+   "11-100": {
+    "groups": 30,
+    "docs": 761,
+    "text_bytes": 627252
+   },
+   "101-1000000000": {
+    "groups": 0,
+    "docs": 0,
+    "text_bytes": 0
+   }
+  },
+  "intra_file_extra_docs": 2230,
+  "intra_file_extra_tokens_bytes": 745553,
+  "cross_file_shared_texts": 2316435,
+  "cross_file_shared_text_bytes": 4614807485,
+  "language_sample": {
+   "sampled_docs": 259589,
+   "cjk_char_ratio": 0.2065,
+   "ascii_alpha_char_ratio": 0.5435
+  },
+  "flags_docs": {
+   "promo": 361777,
+   "teacher_script": 37003,
+   "html_tag": 5716,
+   "entity": 456,
+   "chapter": 25138,
+   "agent_marker": 1597163,
+   "fffd": 80,
+   "ctrl": 13,
+   "eval_prompt_leak": 8586
+  },
+  "flags_pct_text_docs": {
+   "promo": 2.786,
+   "teacher_script": 0.285,
+   "html_tag": 0.044,
+   "entity": 0.004,
+   "chapter": 0.194,
+   "agent_marker": 12.301,
+   "fffd": 0.001,
+   "ctrl": 0.0,
+   "eval_prompt_leak": 0.066
+  },
+  "top_cross_file_pairs": [
+   {
+    "file_a": "clean_ultrafineweb/zh_v2/train.jsonl",
+    "file_b": "taiji_corpus_v7_1/zh_knowledge_train.jsonl",
+    "shared_texts": 266716,
+    "shared_text_bytes": 1033521232,
+    "pct_of_a_text_docs": 7.638,
+    "pct_of_b_text_docs": 63.218,
+    "pct_of_smaller": 63.218
+   },
+   {
+    "file_a": "taiji_curated_v1_clean/zh/train.jsonl",
+    "file_b": "simple_zh/simple_zh_texts.jsonl",
+    "shared_texts": 549731,
+    "shared_text_bytes": 886984947,
+    "pct_of_a_text_docs": 45.967,
+    "pct_of_b_text_docs": 69.816,
+    "pct_of_smaller": 69.816
+   },
+   {
+    "file_a": "simple_zh/simple_zh_texts.jsonl",
+    "file_b": "p3b_dialogue_subset.jsonl",
+    "shared_texts": 282581,
+    "shared_text_bytes": 548131437,
+    "pct_of_a_text_docs": 35.888,
+    "pct_of_b_text_docs": 100.0,
+    "pct_of_smaller": 100.0
+   },
+   {
+    "file_a": "taiji_corpus_v7_1/zh_knowledge_train.jsonl",
+    "file_b": "taiji_corpus_v7/zh_knowledge_train.jsonl",
+    "shared_texts": 111597,
+    "shared_text_bytes": 433016131,
+    "pct_of_a_text_docs": 26.451,
+    "pct_of_b_text_docs": 79.894,
+    "pct_of_smaller": 79.894
+   },
+   {
+    "file_a": "simple_zh/simple_zh_texts.jsonl",
+    "file_b": "simple_zh/shared_core.jsonl",
+    "shared_texts": 236219,
+    "shared_text_bytes": 410084798,
+    "pct_of_a_text_docs": 30.0,
+    "pct_of_b_text_docs": 100.0,
+    "pct_of_smaller": 100.0
+   },
+   {
+    "file_a": "taiji_curated_v1_clean/zh/train.jsonl",
+    "file_b": "simple_zh/shared_core.jsonl",
+    "shared_texts": 165415,
+    "shared_text_bytes": 268316197,
+    "pct_of_a_text_docs": 13.832,
+    "pct_of_b_text_docs": 70.026,
+    "pct_of_smaller": 70.026
+   },
+   {
+    "file_a": "taiji_curated_v1_clean/zh/train.jsonl",
+    "file_b": "p3b_dialogue_subset.jsonl",
+    "shared_texts": 160646,
+    "shared_text_bytes": 248373021,
+    "pct_of_a_text_docs": 13.433,
+    "pct_of_b_text_docs": 56.85,
+    "pct_of_smaller": 56.85
+   },
+   {
+    "file_a": "clean_ultrafineweb/zh_v2/train.jsonl",
+    "file_b": "taiji_corpus_v7/zh_knowledge_train.jsonl",
+    "shared_texts": 43654,
+    "shared_text_bytes": 165849846,
+    "pct_of_a_text_docs": 1.25,
+    "pct_of_b_text_docs": 31.253,
+    "pct_of_smaller": 31.253
+   },
+   {
+    "file_a": "p3b_dialogue_subset.jsonl",
+    "file_b": "simple_zh/shared_core.jsonl",
+    "shared_texts": 84900,
+    "shared_text_bytes": 164296548,
+    "pct_of_a_text_docs": 30.044,
+    "pct_of_b_text_docs": 35.941,
+    "pct_of_smaller": 35.941
+   },
+   {
+    "file_a": "taiji_curated_v1_clean/zh/train.jsonl",
+    "file_b": "simple_zh/dialogue_extended_clean.jsonl",
+    "shared_texts": 98393,
+    "shared_text_bytes": 92632632,
+    "pct_of_a_text_docs": 8.227,
+    "pct_of_b_text_docs": 79.936,
+    "pct_of_smaller": 79.936
+   },
+   {
+    "file_a": "simple_zh/simple_zh_texts.jsonl",
+    "file_b": "p3b_all_fresh.jsonl",
+    "shared_texts": 29876,
+    "shared_text_bytes": 52250274,
+    "pct_of_a_text_docs": 3.794,
+    "pct_of_b_text_docs": 100.0,
+    "pct_of_smaller": 100.0
+   },
+   {
+    "file_a": "simple_zh/simple_zh_texts.jsonl",
+    "file_b": "p3b_dialogue_fresh.jsonl",
+    "shared_texts": 44527,
+    "shared_text_bytes": 52236014,
+    "pct_of_a_text_docs": 5.655,
+    "pct_of_b_text_docs": 100.0,
+    "pct_of_smaller": 100.0
+   },
+   {
+    "file_a": "p3b_dialogue_subset.jsonl",
+    "file_b": "p3b_dialogue_fresh.jsonl",
+    "shared_texts": 44527,
+    "shared_text_bytes": 52236014,
+    "pct_of_a_text_docs": 15.757,
+    "pct_of_b_text_docs": 100.0,
+    "pct_of_smaller": 100.0
+   },
+   {
+    "file_a": "taiji_curated_v1_clean/zh/train.jsonl",
+    "file_b": "p3b_all_fresh.jsonl",
+    "shared_texts": 24516,
+    "shared_text_bytes": 41081046,
+    "pct_of_a_text_docs": 2.05,
+    "pct_of_b_text_docs": 82.059,
+    "pct_of_smaller": 82.059
+   },
+   {
+    "file_a": "simple_zh/simple_zh_texts.jsonl",
+    "file_b": "taiji_curated_v1_clean/zh/val.jsonl",
+    "shared_texts": 11349,
+    "shared_text_bytes": 18347241,
+    "pct_of_a_text_docs": 1.441,
+    "pct_of_b_text_docs": 46.142,
+    "pct_of_smaller": 46.142
+   },
+   {
+    "file_a": "taiji_curated_v1_clean/zh/train.jsonl",
+    "file_b": "p3b_dialogue_fresh.jsonl",
+    "shared_texts": 18711,
+    "shared_text_bytes": 18248068,
+    "pct_of_a_text_docs": 1.565,
+    "pct_of_b_text_docs": 42.022,
+    "pct_of_smaller": 42.022
+   },
+   {
+    "file_a": "p3b_dialogue_subset.jsonl",
+    "file_b": "p3b_all_fresh.jsonl",
+    "shared_texts": 7039,
+    "shared_text_bytes": 17139192,
+    "pct_of_a_text_docs": 2.491,
+    "pct_of_b_text_docs": 23.561,
+    "pct_of_smaller": 23.561
+   },
+   {
+    "file_a": "p3b_dialogue_fresh.jsonl",
+    "file_b": "p3b_all_fresh.jsonl",
+    "shared_texts": 7039,
+    "shared_text_bytes": 17139192,
+    "pct_of_a_text_docs": 15.808,
+    "pct_of_b_text_docs": 23.561,
+    "pct_of_smaller": 23.561
+   },
+   {
+    "file_a": "simple_zh/shared_core.jsonl",
+    "file_b": "p3b_dialogue_fresh.jsonl",
+    "shared_texts": 13476,
+    "shared_text_bytes": 15822948,
+    "pct_of_a_text_docs": 5.705,
+    "pct_of_b_text_docs": 30.265,
+    "pct_of_smaller": 30.265
+   },
+   {
+    "file_a": "simple_zh/shared_core.jsonl",
+    "file_b": "p3b_all_fresh.jsonl",
+    "shared_texts": 8985,
+    "shared_text_bytes": 15743028,
+    "pct_of_a_text_docs": 3.804,
+    "pct_of_b_text_docs": 30.074,
+    "pct_of_smaller": 30.074
+   },
+   {
+    "file_a": "curriculum_v2/train.jsonl",
+    "file_b": "curriculum_v2/classics.jsonl",
+    "shared_texts": 682,
+    "shared_text_bytes": 7933023,
+    "pct_of_a_text_docs": 4.241,
+    "pct_of_b_text_docs": 98.984,
+    "pct_of_smaller": 98.984
+   },
+   {
+    "file_a": "clean_ultrafineweb/zh_v2/val.jsonl",
+    "file_b": "taiji_corpus_v7_1/zh_knowledge_val.jsonl",
+    "shared_texts": 1590,
+    "shared_text_bytes": 6227109,
+    "pct_of_a_text_docs": 2.226,
+    "pct_of_b_text_docs": 61.916,
+    "pct_of_smaller": 61.916
+   },
+   {
+    "file_a": "simple_zh/shared_core.jsonl",
+    "file_b": "taiji_curated_v1_clean/zh/val.jsonl",
+    "shared_texts": 3420,
+    "shared_text_bytes": 5603063,
+    "pct_of_a_text_docs": 1.448,
+    "pct_of_b_text_docs": 13.905,
+    "pct_of_smaller": 13.905
+   },
+   {
+    "file_a": "p3b_dialogue_subset.jsonl",
+    "file_b": "taiji_curated_v1_clean/zh/val.jsonl",
+    "shared_texts": 3312,
+    "shared_text_bytes": 5158406,
+    "pct_of_a_text_docs": 1.172,
+    "pct_of_b_text_docs": 13.466,
+    "pct_of_smaller": 13.466
+   },
+   {
+    "file_a": "taiji_corpus_v7/zh_reasoning_code_train.jsonl",
+    "file_b": "taiji_corpus_v7_1/zh_code_train.jsonl",
+    "shared_texts": 10870,
+    "shared_text_bytes": 5050107,
+    "pct_of_a_text_docs": 11.64,
+    "pct_of_b_text_docs": 45.16,
+    "pct_of_smaller": 45.16
+   },
+   {
+    "file_a": "taiji_corpus_v7_1/zh_knowledge_val.jsonl",
+    "file_b": "taiji_corpus_v7/zh_knowledge_val.jsonl",
+    "shared_texts": 1223,
+    "shared_text_bytes": 4639081,
+    "pct_of_a_text_docs": 47.625,
+    "pct_of_b_text_docs": 78.297,
+    "pct_of_smaller": 78.297
+   },
+   {
+    "file_a": "curriculum_v2/train.jsonl",
+    "file_b": "curriculum_v1/train.jsonl",
+    "shared_texts": 15401,
+    "shared_text_bytes": 3080803,
+    "pct_of_a_text_docs": 95.759,
+    "pct_of_b_text_docs": 100.0,
+    "pct_of_smaller": 100.0
+   },
+   {
+    "file_a": "taiji_curated_v1_clean/mixed/train.jsonl",
+    "file_b": "simple_zh/dialogue_extended_clean.jsonl",
+    "shared_texts": 14227,
+    "shared_text_bytes": 2977308,
+    "pct_of_a_text_docs": 9.286,
+    "pct_of_b_text_docs": 11.558,
+    "pct_of_smaller": 11.558
+   },
+   {
+    "file_a": "curriculum_v2/train.jsonl",
+    "file_b": "curriculum_v1/curriculum_sources.jsonl",
+    "shared_texts": 264,
+    "shared_text_bytes": 1970462,
+    "pct_of_a_text_docs": 1.641,
+    "pct_of_b_text_docs": 96.35,
+    "pct_of_smaller": 96.35
+   },
+   {
+    "file_a": "curriculum_v1/train.jsonl",
+    "file_b": "curriculum_v1/curriculum_sources.jsonl",
+    "shared_texts": 264,
+    "shared_text_bytes": 1970462,
+    "pct_of_a_text_docs": 1.714,
+    "pct_of_b_text_docs": 96.35,
+    "pct_of_smaller": 96.35
+   },
+   {
+    "file_a": "simple_zh/dialogue_extended_clean.jsonl",
+    "file_b": "taiji_curated_v1_clean/zh/val.jsonl",
+    "shared_texts": 2003,
+    "shared_text_bytes": 1894353,
+    "pct_of_a_text_docs": 1.627,
+    "pct_of_b_text_docs": 8.144,
+    "pct_of_smaller": 8.144
+   },
+   {
+    "file_a": "taiji_curated_v1_clean/zh/train.jsonl",
+    "file_b": "taiji_corpus_v7/zh_reasoning_code_train.jsonl",
+    "shared_texts": 4149,
+    "shared_text_bytes": 1862146,
+    "pct_of_a_text_docs": 0.347,
+    "pct_of_b_text_docs": 4.443,
+    "pct_of_smaller": 4.443
+   },
+   {
+    "file_a": "clean_ultrafineweb/zh_v2/val.jsonl",
+    "file_b": "taiji_corpus_v7/zh_knowledge_val.jsonl",
+    "shared_texts": 463,
+    "shared_text_bytes": 1808838,
+    "pct_of_a_text_docs": 0.648,
+    "pct_of_b_text_docs": 29.641,
+    "pct_of_smaller": 29.641
+   },
+   {
+    "file_a": "simple_zh/simple_zh_texts.jsonl",
+    "file_b": "taiji_corpus_v7/zh_reasoning_code_train.jsonl",
+    "shared_texts": 3584,
+    "shared_text_bytes": 1547725,
+    "pct_of_a_text_docs": 0.455,
+    "pct_of_b_text_docs": 3.838,
+    "pct_of_smaller": 3.838
+   },
+   {
+    "file_a": "simple_zh/shared_core.jsonl",
+    "file_b": "taiji_corpus_v7/zh_reasoning_code_train.jsonl",
+    "shared_texts": 3584,
+    "shared_text_bytes": 1547725,
+    "pct_of_a_text_docs": 1.517,
+    "pct_of_b_text_docs": 3.838,
+    "pct_of_smaller": 3.838
+   },
+   {
+    "file_a": "taiji_curated_v1_clean/zh/val.jsonl",
+    "file_b": "taiji_corpus_v7/zh_reasoning_code_val.jsonl",
+    "shared_texts": 1247,
+    "shared_text_bytes": 1252798,
+    "pct_of_a_text_docs": 5.07,
+    "pct_of_b_text_docs": 60.593,
+    "pct_of_smaller": 60.593
+   },
+   {
+    "file_a": "simple_zh/dialogue_extended_clean.jsonl",
+    "file_b": "taiji_corpus_v7/zh_reasoning_code_val.jsonl",
+    "shared_texts": 1076,
+    "shared_text_bytes": 1113906,
+    "pct_of_a_text_docs": 0.874,
+    "pct_of_b_text_docs": 52.284,
+    "pct_of_smaller": 52.284
+   },
+   {
+    "file_a": "curriculum_v2/train.jsonl",
+    "file_b": "curriculum_v0/curriculum_seed.jsonl",
+    "shared_texts": 15137,
+    "shared_text_bytes": 1110341,
+    "pct_of_a_text_docs": 94.118,
+    "pct_of_b_text_docs": 88.895,
+    "pct_of_smaller": 94.118
+   },
+   {
+    "file_a": "curriculum_v1/train.jsonl",
+    "file_b": "curriculum_v0/curriculum_seed.jsonl",
+    "shared_texts": 15137,
+    "shared_text_bytes": 1110341,
+    "pct_of_a_text_docs": 98.286,
+    "pct_of_b_text_docs": 88.895,
+    "pct_of_smaller": 98.286
+   },
+   {
+    "file_a": "p3b_all_fresh.jsonl",
+    "file_b": "taiji_curated_v1_clean/zh/val.jsonl",
+    "shared_texts": 521,
+    "shared_text_bytes": 892902,
+    "pct_of_a_text_docs": 1.744,
+    "pct_of_b_text_docs": 2.118,
+    "pct_of_smaller": 2.118
+   }
+  ],
+  "all_cross_file_pairs_count": 99
+ },
+ "files": [
+  {
+   "file": "clean_ultrafineweb/zh_v2/train.jsonl",
+   "size_gb": 14.802,
+   "bytes": 14802388284,
+   "lines": 3491790,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 3491790,
+   "fields": {
+    "text": 3491790
+   },
+   "kinds_top": {
+    "prose": 3491790
+   },
+   "sources_top": {
+    "Tele": 2310808,
+    "CCI3": 467254,
+    "ChineseWebText": 221710,
+    "IndustryCorpus": 165064,
+    "SkyPile": 140401,
+    "WanJuan": 110928,
+    "WuDao": 65836,
+    "MiChao": 9789
+   },
+   "sources_unique": 8,
+   "langs": {
+    "zh": 3491790
+   },
+   "text_chars_sum": 5497167362,
+   "text_bytes_sum": 14234218400,
+   "len_chars": {
+    "mean": 1574.3,
+    "p50": 1076,
+    "p90": 3125,
+    "p99": 8390,
+    "max": 19999
+   },
+   "pct_len_gt6000": 2.275,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 317108,
+    "teacher_script": 3787,
+    "html_tag": 1852,
+    "entity": 160,
+    "chapter": 24567,
+    "agent_marker": 45,
+    "fffd": 3,
+    "ctrl": 0,
+    "eval_prompt_leak": 44
+   },
+   "flags_pct_text_docs": {
+    "promo": 9.082,
+    "teacher_script": 0.108,
+    "html_tag": 0.053,
+    "entity": 0.005,
+    "chapter": 0.704,
+    "agent_marker": 0.001,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.001
+   },
+   "lang_sample": {
+    "sampled_docs": 69809,
+    "cjk_char_ratio": 0.7454,
+    "ascii_alpha_char_ratio": 0.0672,
+    "cat_pct": {
+     "zh_dominant": 99.98,
+     "en_dominant": 0.01,
+     "other": 0.01
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 3491790,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 267855,
+    "pct_docs_whose_text_repeats_globally": 7.671
+   }
+  },
+  {
+   "file": "taiji_curated_v1_clean/agent/train.jsonl",
+   "size_gb": 11.659,
+   "bytes": 11658712570,
+   "lines": 1574342,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 1574342,
+   "fields": {
+    "text": 1574342
+   },
+   "kinds_top": {
+    "agent": 1574342
+   },
+   "sources_top": {
+    "UltraData-SFT-Agent-2609": 728914,
+    "codex-like-codex.jsonl": 285015,
+    "multi-env-mini-swe-agent.jsonl": 132863,
+    "multi-env-claude.jsonl": 119782,
+    "multi-env-cursor.jsonl": 97423,
+    "spider_bird_merged_traj": 49602,
+    "ThakiCloud/SKILLRET": 33480,
+    "areal_tau2": 25922,
+    "simia_retail": 14939,
+    "toolmind_graphsyn": 12404,
+    "wenhu/hybrid_qa": 11576,
+    "inclusionAI/ASearcher-train-data": 11067
+   },
+   "sources_unique": 21,
+   "langs": {
+    "en": 1573855,
+    "zh": 487
+   },
+   "text_chars_sum": 10437905452,
+   "text_bytes_sum": 10863493869,
+   "len_chars": {
+    "mean": 6630.0,
+    "p50": 7282,
+    "p90": 7927,
+    "p99": 8000,
+    "max": 19922
+   },
+   "pct_len_gt6000": 80.517,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 601,
+    "teacher_script": 12,
+    "html_tag": 2581,
+    "entity": 182,
+    "chapter": 8,
+    "agent_marker": 1564704,
+    "fffd": 40,
+    "ctrl": 0,
+    "eval_prompt_leak": 130
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.038,
+    "teacher_script": 0.001,
+    "html_tag": 0.164,
+    "entity": 0.012,
+    "chapter": 0.001,
+    "agent_marker": 99.388,
+    "fffd": 0.003,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.008
+   },
+   "lang_sample": {
+    "sampled_docs": 31467,
+    "cjk_char_ratio": 0.0133,
+    "ascii_alpha_char_ratio": 0.63,
+    "cat_pct": {
+     "zh_dominant": 1.36,
+     "en_dominant": 98.62,
+     "other": 0.02
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 1574342,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 0,
+    "pct_docs_whose_text_repeats_globally": 0.0
+   }
+  },
+  {
+   "file": "clean_ultrafineweb/en_v2/train.jsonl",
+   "size_gb": 10.912,
+   "bytes": 10911572685,
+   "lines": 3495433,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 3495433,
+   "fields": {
+    "text": 3495433
+   },
+   "kinds_top": {
+    "prose": 3495433
+   },
+   "sources_top": {
+    "FineWeb": 3495433
+   },
+   "sources_unique": 1,
+   "langs": {
+    "en": 3495433
+   },
+   "text_chars_sum": 10432428785,
+   "text_bytes_sum": 10474660290,
+   "len_chars": {
+    "mean": 2984.6,
+    "p50": 1995,
+    "p90": 6303,
+    "p99": 15155,
+    "max": 20000
+   },
+   "pct_len_gt6000": 11.017,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 20,
+    "teacher_script": 0,
+    "html_tag": 533,
+    "entity": 38,
+    "chapter": 1,
+    "agent_marker": 6,
+    "fffd": 5,
+    "ctrl": 0,
+    "eval_prompt_leak": 89
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.001,
+    "teacher_script": 0.0,
+    "html_tag": 0.015,
+    "entity": 0.001,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.003
+   },
+   "lang_sample": {
+    "sampled_docs": 69887,
+    "cjk_char_ratio": 0.0,
+    "ascii_alpha_char_ratio": 0.8058,
+    "cat_pct": {
+     "zh_dominant": 0.0,
+     "en_dominant": 100.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 3495433,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 0,
+    "pct_docs_whose_text_repeats_globally": 0.0
+   }
+  },
+  {
+   "file": "taiji_curated_v1_clean/zh/train.jsonl",
+   "size_gb": 2.152,
+   "bytes": 2152083386,
+   "lines": 1195927,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 1195927,
+   "fields": {
+    "text": 858694,
+    "messages": 337233
+   },
+   "kinds_top": {
+    "prose": 858694,
+    "chat": 337233
+   },
+   "sources_top": {
+    "data/simple_zh/simple_zh_texts.jsonl": 476512,
+    "data/simple_zh/shared_core.jsonl": 207714,
+    "data/simple_zh/dialogue_extended_clean.jsonl": 105987,
+    "data/p3b_dialogue_fresh.jsonl": 35991,
+    "data/p3b_all_fresh.jsonl": 28325,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-05-of-50.jsonl": 6670,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-36-of-50.jsonl": 6635,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-38-of-50.jsonl": 6613,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-16-of-50.jsonl": 6612,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-43-of-50.jsonl": 6605,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-19-of-50.jsonl": 6603,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-03-of-50.jsonl": 6602
+   },
+   "sources_unique": 91,
+   "langs": {
+    "zh": 1195927
+   },
+   "text_chars_sum": 695603436,
+   "text_bytes_sum": 1941431067,
+   "len_chars": {
+    "mean": 581.6,
+    "p50": 519,
+    "p90": 1021,
+    "p99": 1745,
+    "max": 385429
+   },
+   "pct_len_gt6000": 0.099,
+   "pct_len_ge20000": 0.003,
+   "flags_docs": {
+    "promo": 3022,
+    "teacher_script": 7144,
+    "html_tag": 62,
+    "entity": 3,
+    "chapter": 45,
+    "agent_marker": 1,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 957
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.253,
+    "teacher_script": 0.597,
+    "html_tag": 0.005,
+    "entity": 0.0,
+    "chapter": 0.004,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.08
+   },
+   "lang_sample": {
+    "sampled_docs": 23913,
+    "cjk_char_ratio": 0.7983,
+    "ascii_alpha_char_ratio": 0.019,
+    "cat_pct": {
+     "zh_dominant": 100.0,
+     "en_dominant": 0.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 1195927,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 648730,
+    "pct_docs_whose_text_repeats_globally": 54.245
+   }
+  },
+  {
+   "file": "taiji_corpus_v7_1/zh_knowledge_train.jsonl",
+   "size_gb": 1.731,
+   "bytes": 1730572979,
+   "lines": 421899,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 421899,
+   "fields": {
+    "text": 421899
+   },
+   "kinds_top": {
+    "knowledge": 421899
+   },
+   "sources_top": {
+    "Tele": 131870,
+    "CCI3": 111022,
+    "ChineseWebText": 49130,
+    "SkyPile": 47045,
+    "IndustryCorpus": 36533,
+    "WanJuan": 26374,
+    "WuDao": 16719,
+    "MiChao": 3206
+   },
+   "sources_unique": 8,
+   "langs": {
+    "zh": 421899
+   },
+   "text_chars_sum": 613834283,
+   "text_bytes_sum": 1673927500,
+   "len_chars": {
+    "mean": 1454.9,
+    "p50": 1040,
+    "p90": 2992,
+    "p99": 6251,
+    "max": 7999
+   },
+   "pct_len_gt6000": 1.22,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 19400,
+    "teacher_script": 260,
+    "html_tag": 67,
+    "entity": 38,
+    "chapter": 0,
+    "agent_marker": 4,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 4
+   },
+   "flags_pct_text_docs": {
+    "promo": 4.598,
+    "teacher_script": 0.062,
+    "html_tag": 0.016,
+    "entity": 0.009,
+    "chapter": 0.0,
+    "agent_marker": 0.001,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.001
+   },
+   "lang_sample": {
+    "sampled_docs": 8435,
+    "cjk_char_ratio": 0.8003,
+    "ascii_alpha_char_ratio": 0.0452,
+    "cat_pct": {
+     "zh_dominant": 100.0,
+     "en_dominant": 0.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 421899,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 335798,
+    "pct_docs_whose_text_repeats_globally": 79.592
+   }
+  },
+  {
+   "file": "simple_zh/simple_zh_texts.jsonl",
+   "size_gb": 1.395,
+   "bytes": 1394775610,
+   "lines": 787399,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 787399,
+   "fields": {
+    "text": 787399
+   },
+   "kinds_top": {
+    "?": 787399
+   },
+   "sources_top": {
+    "?": 787399
+   },
+   "sources_unique": 1,
+   "langs": {
+    "?": 787399
+   },
+   "text_chars_sum": 478661165,
+   "text_bytes_sum": 1367791066,
+   "len_chars": {
+    "mean": 607.9,
+    "p50": 525,
+    "p90": 1133,
+    "p99": 1724,
+    "max": 5122
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 2039,
+    "teacher_script": 8407,
+    "html_tag": 79,
+    "entity": 6,
+    "chapter": 15,
+    "agent_marker": 0,
+    "fffd": 19,
+    "ctrl": 8,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.259,
+    "teacher_script": 1.068,
+    "html_tag": 0.01,
+    "entity": 0.001,
+    "chapter": 0.002,
+    "agent_marker": 0.0,
+    "fffd": 0.002,
+    "ctrl": 0.001,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 15746,
+    "cjk_char_ratio": 0.8213,
+    "ascii_alpha_char_ratio": 0.0062,
+    "cat_pct": {
+     "zh_dominant": 99.99,
+     "en_dominant": 0.0,
+     "other": 0.01
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 787399,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 713833,
+    "pct_docs_whose_text_repeats_globally": 90.657
+   }
+  },
+  {
+   "file": "taiji_curated_v1_clean/en/train.jsonl",
+   "size_gb": 1.363,
+   "bytes": 1362589001,
+   "lines": 614301,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 614301,
+   "fields": {
+    "text": 15381,
+    "messages": 598920
+   },
+   "kinds_top": {
+    "chat": 598920,
+    "prose": 15381
+   },
+   "sources_top": {
+    "data/ultradata/derived/ultradata_sft_nothink_simplezh.jsonl": 13401,
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-01-of-80.jsonl": 9684,
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-02-of-80.jsonl": 9455,
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-03-of-80.jsonl": 9275,
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-04-of-80.jsonl": 9158,
+    "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-01-of-20.jsonl": 9028,
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-05-of-80.jsonl": 8975,
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-06-of-80.jsonl": 8847,
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-07-of-80.jsonl": 8656,
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-08-of-80.jsonl": 8540,
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-09-of-80.jsonl": 8371,
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-10-of-80.jsonl": 8163
+   },
+   "sources_unique": 171,
+   "langs": {
+    "en": 614301
+   },
+   "text_chars_sum": 1193304242,
+   "text_bytes_sum": 1195417342,
+   "len_chars": {
+    "mean": 1942.5,
+    "p50": 1730,
+    "p90": 3095,
+    "p99": 6291,
+    "max": 5137960
+   },
+   "pct_len_gt6000": 1.13,
+   "pct_len_ge20000": 0.035,
+   "flags_docs": {
+    "promo": 2,
+    "teacher_script": 0,
+    "html_tag": 56,
+    "entity": 6,
+    "chapter": 0,
+    "agent_marker": 12,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 107
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.009,
+    "entity": 0.001,
+    "chapter": 0.0,
+    "agent_marker": 0.002,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.017
+   },
+   "lang_sample": {
+    "sampled_docs": 12283,
+    "cjk_char_ratio": 0.0001,
+    "ascii_alpha_char_ratio": 0.7726,
+    "cat_pct": {
+     "zh_dominant": 0.0,
+     "en_dominant": 99.89,
+     "other": 0.11
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 614301,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 17,
+    "pct_docs_whose_text_repeats_globally": 0.003
+   }
+  },
+  {
+   "file": "taiji_corpus_v7/zh_knowledge_train.jsonl",
+   "size_gb": 0.566,
+   "bytes": 566370860,
+   "lines": 139681,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 139681,
+   "fields": {
+    "text": 139681
+   },
+   "kinds_top": {
+    "knowledge": 139681
+   },
+   "sources_top": {
+    "Tele": 92459,
+    "CCI3": 19033,
+    "ChineseWebText": 8133,
+    "SkyPile": 7575,
+    "IndustryCorpus": 5878,
+    "WanJuan": 3839,
+    "WuDao": 2474,
+    "MiChao": 290
+   },
+   "sources_unique": 8,
+   "langs": {
+    "zh": 139681
+   },
+   "text_chars_sum": 200979458,
+   "text_bytes_sum": 546726833,
+   "len_chars": {
+    "mean": 1438.8,
+    "p50": 1077,
+    "p90": 2846,
+    "p99": 5927,
+    "max": 7997
+   },
+   "pct_len_gt6000": 0.944,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 11074,
+    "teacher_script": 75,
+    "html_tag": 18,
+    "entity": 8,
+    "chapter": 0,
+    "agent_marker": 2,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 7.928,
+    "teacher_script": 0.054,
+    "html_tag": 0.013,
+    "entity": 0.006,
+    "chapter": 0.0,
+    "agent_marker": 0.001,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 2792,
+    "cjk_char_ratio": 0.8118,
+    "ascii_alpha_char_ratio": 0.0355,
+    "cat_pct": {
+     "zh_dominant": 100.0,
+     "en_dominant": 0.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 139681,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 112736,
+    "pct_docs_whose_text_repeats_globally": 80.71
+   }
+  },
+  {
+   "file": "p3b_dialogue_subset.jsonl",
+   "size_gb": 0.56,
+   "bytes": 560210562,
+   "lines": 282581,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 282581,
+   "fields": {
+    "text": 282581
+   },
+   "kinds_top": {
+    "?": 282581
+   },
+   "sources_top": {
+    "?": 282581
+   },
+   "sources_unique": 1,
+   "langs": {
+    "?": 282581
+   },
+   "text_chars_sum": 195112611,
+   "text_bytes_sum": 548131437,
+   "len_chars": {
+    "mean": 690.5,
+    "p50": 540,
+    "p90": 1394,
+    "p99": 1800,
+    "max": 5122
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 522,
+    "teacher_script": 7455,
+    "html_tag": 26,
+    "entity": 0,
+    "chapter": 10,
+    "agent_marker": 0,
+    "fffd": 5,
+    "ctrl": 2,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.185,
+    "teacher_script": 2.638,
+    "html_tag": 0.009,
+    "entity": 0.0,
+    "chapter": 0.004,
+    "agent_marker": 0.0,
+    "fffd": 0.002,
+    "ctrl": 0.001,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 5650,
+    "cjk_char_ratio": 0.7959,
+    "ascii_alpha_char_ratio": 0.0125,
+    "cat_pct": {
+     "zh_dominant": 100.0,
+     "en_dominant": 0.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 282581,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 282581,
+    "pct_docs_whose_text_repeats_globally": 100.0
+   }
+  },
+  {
+   "file": "simple_zh/shared_core.jsonl",
+   "size_gb": 0.418,
+   "bytes": 418175814,
+   "lines": 236219,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 236219,
+   "fields": {
+    "text": 236219
+   },
+   "kinds_top": {
+    "?": 236219
+   },
+   "sources_top": {
+    "?": 236219
+   },
+   "sources_unique": 1,
+   "langs": {
+    "?": 236219
+   },
+   "text_chars_sum": 143511726,
+   "text_bytes_sum": 410084798,
+   "len_chars": {
+    "mean": 607.5,
+    "p50": 525,
+    "p90": 1133,
+    "p99": 1721,
+    "max": 5122
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 625,
+    "teacher_script": 2543,
+    "html_tag": 31,
+    "entity": 2,
+    "chapter": 6,
+    "agent_marker": 0,
+    "fffd": 6,
+    "ctrl": 1,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.265,
+    "teacher_script": 1.077,
+    "html_tag": 0.013,
+    "entity": 0.001,
+    "chapter": 0.003,
+    "agent_marker": 0.0,
+    "fffd": 0.003,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 4724,
+    "cjk_char_ratio": 0.8221,
+    "ascii_alpha_char_ratio": 0.006,
+    "cat_pct": {
+     "zh_dominant": 99.98,
+     "en_dominant": 0.0,
+     "other": 0.02
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 236219,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 236219,
+    "pct_docs_whose_text_repeats_globally": 100.0
+   }
+  },
+  {
+   "file": "clean_ultrafineweb/zh_v2/val.jsonl",
+   "size_gb": 0.302,
+   "bytes": 301882763,
+   "lines": 71432,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 71432,
+   "fields": {
+    "text": 71432
+   },
+   "kinds_top": {
+    "prose": 71432
+   },
+   "sources_top": {
+    "Tele": 47322,
+    "CCI3": 9698,
+    "ChineseWebText": 4421,
+    "IndustryCorpus": 3337,
+    "SkyPile": 2865,
+    "WanJuan": 2339,
+    "WuDao": 1246,
+    "MiChao": 204
+   },
+   "sources_unique": 8,
+   "langs": {
+    "zh": 71432
+   },
+   "text_chars_sum": 112048265,
+   "text_bytes_sum": 290242983,
+   "len_chars": {
+    "mean": 1568.6,
+    "p50": 1071,
+    "p90": 3108,
+    "p99": 8457,
+    "max": 19945
+   },
+   "pct_len_gt6000": 2.293,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 6477,
+    "teacher_script": 89,
+    "html_tag": 32,
+    "entity": 4,
+    "chapter": 474,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 9.067,
+    "teacher_script": 0.125,
+    "html_tag": 0.045,
+    "entity": 0.006,
+    "chapter": 0.664,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 1427,
+    "cjk_char_ratio": 0.747,
+    "ascii_alpha_char_ratio": 0.0703,
+    "cat_pct": {
+     "zh_dominant": 100.0,
+     "en_dominant": 0.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 71432,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 1604,
+    "pct_docs_whose_text_repeats_globally": 2.245
+   }
+  },
+  {
+   "file": "taiji_curated_v1_clean/agent/val.jsonl",
+   "size_gb": 0.24,
+   "bytes": 239564913,
+   "lines": 32369,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 32369,
+   "fields": {
+    "text": 32369
+   },
+   "kinds_top": {
+    "agent": 32369
+   },
+   "sources_top": {
+    "UltraData-SFT-Agent-2609": 14947,
+    "codex-like-codex.jsonl": 5864,
+    "multi-env-mini-swe-agent.jsonl": 2741,
+    "multi-env-claude.jsonl": 2436,
+    "multi-env-cursor.jsonl": 2062,
+    "spider_bird_merged_traj": 1065,
+    "ThakiCloud/SKILLRET": 663,
+    "areal_tau2": 525,
+    "simia_retail": 341,
+    "toolmind_graphsyn": 266,
+    "wenhu/hybrid_qa": 249,
+    "inclusionAI/ASearcher-train-data": 225
+   },
+   "sources_unique": 21,
+   "langs": {
+    "en": 32359,
+    "zh": 10
+   },
+   "text_chars_sum": 214475114,
+   "text_bytes_sum": 223193731,
+   "len_chars": {
+    "mean": 6625.9,
+    "p50": 7275,
+    "p90": 7925,
+    "p99": 8001,
+    "max": 8010
+   },
+   "pct_len_gt6000": 80.608,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 11,
+    "teacher_script": 0,
+    "html_tag": 54,
+    "entity": 1,
+    "chapter": 0,
+    "agent_marker": 32159,
+    "fffd": 1,
+    "ctrl": 0,
+    "eval_prompt_leak": 2
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.034,
+    "teacher_script": 0.0,
+    "html_tag": 0.167,
+    "entity": 0.003,
+    "chapter": 0.0,
+    "agent_marker": 99.351,
+    "fffd": 0.003,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.006
+   },
+   "lang_sample": {
+    "sampled_docs": 647,
+    "cjk_char_ratio": 0.0123,
+    "ascii_alpha_char_ratio": 0.6262,
+    "cat_pct": {
+     "zh_dominant": 1.39,
+     "en_dominant": 98.61,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 32369,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 0,
+    "pct_docs_whose_text_repeats_globally": 0.0
+   }
+  },
+  {
+   "file": "taiji_curated_v1_clean/mixed/train.jsonl",
+   "size_gb": 0.231,
+   "bytes": 230648199,
+   "lines": 153213,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 153213,
+   "fields": {
+    "text": 18307,
+    "messages": 134906
+   },
+   "kinds_top": {
+    "chat": 134906,
+    "prose": 18307
+   },
+   "sources_top": {
+    "data/simple_zh/dialogue_extended_clean.jsonl": 14625,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-17-of-50.jsonl": 2719,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-08-of-50.jsonl": 2695,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-20-of-50.jsonl": 2695,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-15-of-50.jsonl": 2694,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-33-of-50.jsonl": 2683,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-14-of-50.jsonl": 2682,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-27-of-50.jsonl": 2667,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-13-of-50.jsonl": 2666,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-46-of-50.jsonl": 2666,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-50-of-50.jsonl": 2663,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-04-of-50.jsonl": 2660
+   },
+   "sources_unique": 135,
+   "langs": {
+    "mixed": 153213
+   },
+   "text_chars_sum": 118669463,
+   "text_bytes_sum": 185484647,
+   "len_chars": {
+    "mean": 774.5,
+    "p50": 675,
+    "p90": 1375,
+    "p99": 2861,
+    "max": 173177
+   },
+   "pct_len_gt6000": 0.205,
+   "pct_len_ge20000": 0.023,
+   "flags_docs": {
+    "promo": 56,
+    "teacher_script": 2,
+    "html_tag": 249,
+    "entity": 0,
+    "chapter": 4,
+    "agent_marker": 1,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 3068
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.037,
+    "teacher_script": 0.001,
+    "html_tag": 0.163,
+    "entity": 0.0,
+    "chapter": 0.003,
+    "agent_marker": 0.001,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 2.002
+   },
+   "lang_sample": {
+    "sampled_docs": 3064,
+    "cjk_char_ratio": 0.245,
+    "ascii_alpha_char_ratio": 0.2567,
+    "cat_pct": {
+     "zh_dominant": 69.75,
+     "en_dominant": 13.22,
+     "other": 17.04
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 153213,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 15613,
+    "pct_docs_whose_text_repeats_globally": 10.19
+   }
+  },
+  {
+   "file": "clean_ultrafineweb/en_v2/val.jsonl",
+   "size_gb": 0.225,
+   "bytes": 224949589,
+   "lines": 71878,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 71878,
+   "fields": {
+    "text": 71878
+   },
+   "kinds_top": {
+    "prose": 71878
+   },
+   "sources_top": {
+    "FineWeb": 71878
+   },
+   "sources_unique": 1,
+   "langs": {
+    "en": 71878
+   },
+   "text_chars_sum": 215103867,
+   "text_bytes_sum": 215965945,
+   "len_chars": {
+    "mean": 2992.6,
+    "p50": 2017,
+    "p90": 6275,
+    "p99": 15214,
+    "max": 19992
+   },
+   "pct_len_gt6000": 10.906,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 1,
+    "teacher_script": 0,
+    "html_tag": 13,
+    "entity": 2,
+    "chapter": 0,
+    "agent_marker": 1,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 5
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.001,
+    "teacher_script": 0.0,
+    "html_tag": 0.018,
+    "entity": 0.003,
+    "chapter": 0.0,
+    "agent_marker": 0.001,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.007
+   },
+   "lang_sample": {
+    "sampled_docs": 1437,
+    "cjk_char_ratio": 0.0,
+    "ascii_alpha_char_ratio": 0.8053,
+    "cat_pct": {
+     "zh_dominant": 0.0,
+     "en_dominant": 100.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 71878,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 0,
+    "pct_docs_whose_text_repeats_globally": 0.0
+   }
+  },
+  {
+   "file": "taiji_corpus_v7/zh_reasoning_code_train.jsonl",
+   "size_gb": 0.17,
+   "bytes": 169845878,
+   "lines": 93388,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 93388,
+   "fields": {
+    "text": 93388
+   },
+   "kinds_top": {
+    "knowledge": 75764,
+    "code": 17624
+   },
+   "sources_top": {
+    "simple_zh": 75764,
+    "multi-env-claude.jsonl": 7600,
+    "multi-env-mini-swe-agent.jsonl": 5081,
+    "codex-like-codex.jsonl": 2978,
+    "UltraData-SFT-Agent-2609": 1294,
+    "ThakiCloud/SKILLRET": 395,
+    "nebius/SWE-rebench": 180,
+    "toolmind_graphsyn": 89,
+    "spider_bird_merged_traj": 6,
+    "multi-env-cursor.jsonl": 1
+   },
+   "sources_unique": 10,
+   "langs": {
+    "zh": 93388
+   },
+   "text_chars_sum": 63744064,
+   "text_bytes_sum": 158125923,
+   "len_chars": {
+    "mean": 682.6,
+    "p50": 537,
+    "p90": 1246,
+    "p99": 2340,
+    "max": 3005
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 241,
+    "teacher_script": 12,
+    "html_tag": 12,
+    "entity": 2,
+    "chapter": 0,
+    "agent_marker": 75,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 2
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.258,
+    "teacher_script": 0.013,
+    "html_tag": 0.013,
+    "entity": 0.002,
+    "chapter": 0.0,
+    "agent_marker": 0.08,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.002
+   },
+   "lang_sample": {
+    "sampled_docs": 1867,
+    "cjk_char_ratio": 0.669,
+    "ascii_alpha_char_ratio": 0.1758,
+    "cat_pct": {
+     "zh_dominant": 81.15,
+     "en_dominant": 18.85,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 93388,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 15113,
+    "pct_docs_whose_text_repeats_globally": 16.183
+   }
+  },
+  {
+   "file": "simple_zh/dialogue_extended_clean.jsonl",
+   "size_gb": 0.108,
+   "bytes": 108327171,
+   "lines": 123090,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 123090,
+   "fields": {
+    "text": 123090
+   },
+   "kinds_top": {
+    "?": 123090
+   },
+   "sources_top": {
+    "?": 123090
+   },
+   "sources_unique": 1,
+   "langs": {
+    "?": 123090
+   },
+   "text_chars_sum": 38220045,
+   "text_bytes_sum": 105882109,
+   "len_chars": {
+    "mean": 310.5,
+    "p50": 244,
+    "p90": 650,
+    "p99": 978,
+    "max": 5420
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 229,
+    "teacher_script": 2,
+    "html_tag": 17,
+    "entity": 3,
+    "chapter": 8,
+    "agent_marker": 0,
+    "fffd": 1,
+    "ctrl": 0,
+    "eval_prompt_leak": 4095
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.186,
+    "teacher_script": 0.002,
+    "html_tag": 0.014,
+    "entity": 0.002,
+    "chapter": 0.006,
+    "agent_marker": 0.0,
+    "fffd": 0.001,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 3.327
+   },
+   "lang_sample": {
+    "sampled_docs": 2461,
+    "cjk_char_ratio": 0.8024,
+    "ascii_alpha_char_ratio": 0.0384,
+    "cat_pct": {
+     "zh_dominant": 99.11,
+     "en_dominant": 0.85,
+     "other": 0.04
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 123090,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 114898,
+    "pct_docs_whose_text_repeats_globally": 93.345
+   }
+  },
+  {
+   "file": "p3b_dialogue_fresh.jsonl",
+   "size_gb": 0.054,
+   "bytes": 53956269,
+   "lines": 44527,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 44527,
+   "fields": {
+    "text": 44527
+   },
+   "kinds_top": {
+    "?": 44527
+   },
+   "sources_top": {
+    "?": 44527
+   },
+   "sources_unique": 1,
+   "langs": {
+    "?": 44527
+   },
+   "text_chars_sum": 19577487,
+   "text_bytes_sum": 52236014,
+   "len_chars": {
+    "mean": 439.7,
+    "p50": 454,
+    "p90": 703,
+    "p99": 2010,
+    "max": 5122
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 11,
+    "teacher_script": 3502,
+    "html_tag": 8,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 1,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.025,
+    "teacher_script": 7.865,
+    "html_tag": 0.018,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.002,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 890,
+    "cjk_char_ratio": 0.7193,
+    "ascii_alpha_char_ratio": 0.0343,
+    "cat_pct": {
+     "zh_dominant": 100.0,
+     "en_dominant": 0.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 44527,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 44527,
+    "pct_docs_whose_text_repeats_globally": 100.0
+   }
+  },
+  {
+   "file": "p3b_all_fresh.jsonl",
+   "size_gb": 0.053,
+   "bytes": 53153991,
+   "lines": 29876,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 29876,
+   "fields": {
+    "text": 29876
+   },
+   "kinds_top": {
+    "?": 29876
+   },
+   "sources_top": {
+    "?": 29876
+   },
+   "sources_unique": 1,
+   "langs": {
+    "?": 29876
+   },
+   "text_chars_sum": 18102586,
+   "text_bytes_sum": 52250274,
+   "len_chars": {
+    "mean": 605.9,
+    "p50": 599,
+    "p90": 1122,
+    "p99": 2222,
+    "max": 5122
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 43,
+    "teacher_script": 3564,
+    "html_tag": 6,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 1,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.144,
+    "teacher_script": 11.929,
+    "html_tag": 0.02,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.003,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 597,
+    "cjk_char_ratio": 0.8299,
+    "ascii_alpha_char_ratio": 0.004,
+    "cat_pct": {
+     "zh_dominant": 99.83,
+     "en_dominant": 0.0,
+     "other": 0.17
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 29876,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 29876,
+    "pct_docs_whose_text_repeats_globally": 100.0
+   }
+  },
+  {
+   "file": "taiji_curated_v1_clean/zh/val.jsonl",
+   "size_gb": 0.044,
+   "bytes": 44152881,
+   "lines": 24596,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 24596,
+   "fields": {
+    "text": 17730,
+    "messages": 6866
+   },
+   "kinds_top": {
+    "prose": 17730,
+    "chat": 6866
+   },
+   "sources_top": {
+    "data/simple_zh/simple_zh_texts.jsonl": 9829,
+    "data/simple_zh/shared_core.jsonl": 4291,
+    "data/simple_zh/dialogue_extended_clean.jsonl": 2180,
+    "data/p3b_dialogue_fresh.jsonl": 734,
+    "data/p3b_all_fresh.jsonl": 610,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-17-of-50.jsonl": 153,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-44-of-50.jsonl": 151,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-08-of-50.jsonl": 150,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-32-of-50.jsonl": 150,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-50-of-50.jsonl": 149,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-02-of-50.jsonl": 144,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-07-of-50.jsonl": 144
+   },
+   "sources_unique": 73,
+   "langs": {
+    "zh": 24596
+   },
+   "text_chars_sum": 14230452,
+   "text_bytes_sum": 39832744,
+   "len_chars": {
+    "mean": 578.6,
+    "p50": 518,
+    "p90": 1025,
+    "p99": 1741,
+    "max": 15777
+   },
+   "pct_len_gt6000": 0.053,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 58,
+    "teacher_script": 142,
+    "html_tag": 1,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 15
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.236,
+    "teacher_script": 0.577,
+    "html_tag": 0.004,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.061
+   },
+   "lang_sample": {
+    "sampled_docs": 491,
+    "cjk_char_ratio": 0.8093,
+    "ascii_alpha_char_ratio": 0.0162,
+    "cat_pct": {
+     "zh_dominant": 100.0,
+     "en_dominant": 0.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 24596,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 13468,
+    "pct_docs_whose_text_repeats_globally": 54.757
+   }
+  },
+  {
+   "file": "taiji_curated_v1_clean/en/val.jsonl",
+   "size_gb": 0.027,
+   "bytes": 27105421,
+   "lines": 12422,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 12422,
+   "fields": {
+    "text": 298,
+    "messages": 12124
+   },
+   "kinds_top": {
+    "chat": 12124,
+    "prose": 298
+   },
+   "sources_top": {
+    "data/ultradata/derived/ultradata_sft_nothink_simplezh.jsonl": 262,
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-01-of-80.jsonl": 213,
+    "data/ultradata/SFT-2605/data/no_think/IF/IF_no_think_part-01-of-20.jsonl": 208,
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-07-of-80.jsonl": 198,
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-05-of-80.jsonl": 197,
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-06-of-80.jsonl": 190,
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-03-of-80.jsonl": 186,
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-02-of-80.jsonl": 183,
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-04-of-80.jsonl": 179,
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-14-of-80.jsonl": 175,
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-15-of-80.jsonl": 169,
+    "data/ultradata/SFT-2605/data/no_think/Knowledge/Knowledge_no_think_part-09-of-80.jsonl": 168
+   },
+   "sources_unique": 142,
+   "langs": {
+    "en": 12422
+   },
+   "text_chars_sum": 23680056,
+   "text_bytes_sum": 23722507,
+   "len_chars": {
+    "mean": 1906.3,
+    "p50": 1718,
+    "p90": 3066,
+    "p99": 6138,
+    "max": 35360
+   },
+   "pct_len_gt6000": 1.127,
+   "pct_len_ge20000": 0.024,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 1,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 3
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.008,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.024
+   },
+   "lang_sample": {
+    "sampled_docs": 248,
+    "cjk_char_ratio": 0.0001,
+    "ascii_alpha_char_ratio": 0.7663,
+    "cat_pct": {
+     "zh_dominant": 0.0,
+     "en_dominant": 99.6,
+     "other": 0.4
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 12422,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 0,
+    "pct_docs_whose_text_repeats_globally": 0.0
+   }
+  },
+  {
+   "file": "curriculum_v2/train.jsonl",
+   "size_gb": 0.015,
+   "bytes": 14804001,
+   "lines": 16083,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 16083,
+   "fields": {
+    "text": 16083
+   },
+   "kinds_top": {
+    "exercise": 15137,
+    "classic": 682,
+    "reading": 264
+   },
+   "sources_top": {
+    "?": 15137,
+    "https://zh.wikipedia.org/wiki/%E6%B2%99%E6%BC%A0": 1,
+    "https://simple.wikipedia.org/wiki/Water%20cycle": 1,
+    "https://simple.wikipedia.org/wiki/Photosynthesis": 1,
+    "https://simple.wikipedia.org/wiki/Solar%20System": 1,
+    "https://simple.wikipedia.org/wiki/Earth": 1,
+    "https://simple.wikipedia.org/wiki/Moon": 1,
+    "https://simple.wikipedia.org/wiki/Plant": 1,
+    "https://simple.wikipedia.org/wiki/Animal": 1,
+    "https://simple.wikipedia.org/wiki/Insect": 1,
+    "https://simple.wikipedia.org/wiki/Dinosaur": 1,
+    "https://simple.wikipedia.org/wiki/Season": 1
+   },
+   "sources_unique": 947,
+   "langs": {
+    "zh": 16004,
+    "en": 79
+   },
+   "text_chars_sum": 4244748,
+   "text_bytes_sum": 11013826,
+   "len_chars": {
+    "mean": 263.9,
+    "p50": 45,
+    "p90": 70,
+    "p99": 7003,
+    "max": 55070
+   },
+   "pct_len_gt6000": 1.542,
+   "pct_len_ge20000": 0.093,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 321,
+    "cjk_char_ratio": 0.662,
+    "ascii_alpha_char_ratio": 0.0262,
+    "cat_pct": {
+     "zh_dominant": 28.35,
+     "en_dominant": 0.0,
+     "other": 71.65
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 16083,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 16083,
+    "pct_docs_whose_text_repeats_globally": 100.0
+   }
+  },
+  {
+   "file": "taiji_corpus_v7_1/zh_code_train.jsonl",
+   "size_gb": 0.014,
+   "bytes": 14462967,
+   "lines": 24070,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 24070,
+   "fields": {
+    "text": 24070
+   },
+   "kinds_top": {
+    "code": 24070
+   },
+   "sources_top": {
+    "multi-env-claude.jsonl": 14821,
+    "codex-like-codex.jsonl": 6995,
+    "UltraData-SFT-Agent-2609": 1266,
+    "multi-env-mini-swe-agent.jsonl": 278,
+    "ThakiCloud/SKILLRET": 274,
+    "toolmind_graphsyn": 269,
+    "nebius/SWE-rebench": 165,
+    "spider_bird_merged_traj": 2
+   },
+   "sources_unique": 8,
+   "langs": {
+    "zh": 24070
+   },
+   "text_chars_sum": 10760307,
+   "text_bytes_sum": 11109113,
+   "len_chars": {
+    "mean": 447.0,
+    "p50": 394,
+    "p90": 741,
+    "p99": 1390,
+    "max": 3745
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 10,
+    "entity": 1,
+    "chapter": 0,
+    "agent_marker": 34,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 3
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.042,
+    "entity": 0.004,
+    "chapter": 0.0,
+    "agent_marker": 0.141,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.012
+   },
+   "lang_sample": {
+    "sampled_docs": 481,
+    "cjk_char_ratio": 0.0137,
+    "ascii_alpha_char_ratio": 0.66,
+    "cat_pct": {
+     "zh_dominant": 0.0,
+     "en_dominant": 99.58,
+     "other": 0.42
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 24070,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 10870,
+    "pct_docs_whose_text_repeats_globally": 45.16
+   }
+  },
+  {
+   "file": "taiji_corpus_v7_1/zh_knowledge_val.jsonl",
+   "size_gb": 0.01,
+   "bytes": 10488840,
+   "lines": 2568,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 2568,
+   "fields": {
+    "text": 2568
+   },
+   "kinds_top": {
+    "knowledge": 2568
+   },
+   "sources_top": {
+    "Tele": 823,
+    "CCI3": 661,
+    "SkyPile": 330,
+    "ChineseWebText": 302,
+    "IndustryCorpus": 204,
+    "WanJuan": 149,
+    "WuDao": 79,
+    "MiChao": 20
+   },
+   "sources_unique": 8,
+   "langs": {
+    "zh": 2568
+   },
+   "text_chars_sum": 3719572,
+   "text_bytes_sum": 10144412,
+   "len_chars": {
+    "mean": 1448.4,
+    "p50": 1028,
+    "p90": 2954,
+    "p99": 6424,
+    "max": 7856
+   },
+   "pct_len_gt6000": 1.441,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 114,
+    "teacher_script": 3,
+    "html_tag": 1,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 4.439,
+    "teacher_script": 0.117,
+    "html_tag": 0.039,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 51,
+    "cjk_char_ratio": 0.7909,
+    "ascii_alpha_char_ratio": 0.0552,
+    "cat_pct": {
+     "zh_dominant": 100.0,
+     "en_dominant": 0.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 2568,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 2364,
+    "pct_docs_whose_text_repeats_globally": 92.056
+   }
+  },
+  {
+   "file": "curriculum_v2/classics.jsonl",
+   "size_gb": 0.008,
+   "bytes": 8409370,
+   "lines": 689,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 689,
+   "fields": {
+    "text": 689
+   },
+   "kinds_top": {
+    "classic": 689
+   },
+   "sources_top": {
+    "https://zh.wikisource.org/wiki/%E9%87%8D%E8%A8%82%E4%B8%89%E5%AD%97%E7%B6%93": 1,
+    "https://zh.wikisource.org/wiki/%E5%8D%83%E5%AD%97%E6%96%87": 1,
+    "https://zh.wikisource.org/wiki/%E7%99%BE%E5%AE%B6%E5%A7%93": 1,
+    "https://zh.wikisource.org/wiki/%E5%BC%9F%E5%AD%90%E8%A6%8F": 1,
+    "https://zh.wikisource.org/wiki/%E8%81%B2%E5%BE%8B%E5%95%9F%E8%92%99": 1,
+    "https://zh.wikisource.org/wiki/%E7%AC%A0%E7%BF%81%E5%B0%8D%E9%9F%BB": 1,
+    "https://zh.wikisource.org/wiki/%E5%B9%BC%E5%AD%B8%E7%93%8A%E6%9E%97/%E5%8D%B7%E4%B8%80": 1,
+    "https://zh.wikisource.org/wiki/%E5%B9%BC%E5%AD%B8%E7%93%8A%E6%9E%97/%E5%8D%B7%E4%B8%89": 1,
+    "https://zh.wikisource.org/wiki/%E5%B9%BC%E5%AD%B8%E7%93%8A%E6%9E%97/%E5%8D%B7%E4%BA%8C": 1,
+    "https://zh.wikisource.org/wiki/%E5%B9%BC%E5%AD%B8%E7%93%8A%E6%9E%97/%E5%8D%B7%E5%9B%9B": 1,
+    "https://zh.wikisource.org/wiki/%E5%A2%9E%E5%BB%A3%E8%B3%A2%E6%96%87": 1,
+    "https://zh.wikisource.org/wiki/%E5%8D%83%E5%AE%B6%E8%A9%A9/%E5%8D%B7%E4%B8%80": 1
+   },
+   "sources_unique": 689,
+   "langs": {
+    "zh": 689
+   },
+   "text_chars_sum": 2708998,
+   "text_bytes_sum": 8072742,
+   "len_chars": {
+    "mean": 3931.8,
+    "p50": 4094,
+    "p90": 7926,
+    "p99": ">=20000",
+    "max": 27707
+   },
+   "pct_len_gt6000": 31.93,
+   "pct_len_ge20000": 1.887,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 13,
+    "cjk_char_ratio": 0.8238,
+    "ascii_alpha_char_ratio": 0.0,
+    "cat_pct": {
+     "zh_dominant": 100.0,
+     "en_dominant": 0.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 689,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 689,
+    "pct_docs_whose_text_repeats_globally": 100.0
+   }
+  },
+  {
+   "file": "curriculum_v1/train.jsonl",
+   "size_gb": 0.007,
+   "bytes": 6537739,
+   "lines": 15401,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 15401,
+   "fields": {
+    "text": 15401
+   },
+   "kinds_top": {
+    "exercise": 15137,
+    "reading": 264
+   },
+   "sources_top": {
+    "?": 15137,
+    "https://zh.wikipedia.org/wiki/%E6%B2%99%E6%BC%A0": 1,
+    "https://simple.wikipedia.org/wiki/Water%20cycle": 1,
+    "https://simple.wikipedia.org/wiki/Photosynthesis": 1,
+    "https://simple.wikipedia.org/wiki/Solar%20System": 1,
+    "https://simple.wikipedia.org/wiki/Earth": 1,
+    "https://simple.wikipedia.org/wiki/Moon": 1,
+    "https://simple.wikipedia.org/wiki/Plant": 1,
+    "https://simple.wikipedia.org/wiki/Animal": 1,
+    "https://simple.wikipedia.org/wiki/Insect": 1,
+    "https://simple.wikipedia.org/wiki/Dinosaur": 1,
+    "https://simple.wikipedia.org/wiki/Season": 1
+   },
+   "sources_unique": 265,
+   "langs": {
+    "zh": 15322,
+    "en": 79
+   },
+   "text_chars_sum": 1582581,
+   "text_bytes_sum": 3080803,
+   "len_chars": {
+    "mean": 102.8,
+    "p50": 45,
+    "p90": 68,
+    "p99": 1588,
+    "max": 55070
+   },
+   "pct_len_gt6000": 0.201,
+   "pct_len_ge20000": 0.019,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 308,
+    "cjk_char_ratio": 0.396,
+    "ascii_alpha_char_ratio": 0.0691,
+    "cat_pct": {
+     "zh_dominant": 25.32,
+     "en_dominant": 0.0,
+     "other": 74.68
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 15401,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 15401,
+    "pct_docs_whose_text_repeats_globally": 100.0
+   }
+  },
+  {
+   "file": "taiji_corpus_v7/zh_knowledge_val.jsonl",
+   "size_gb": 0.006,
+   "bytes": 6293876,
+   "lines": 1562,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 1562,
+   "fields": {
+    "text": 1562
+   },
+   "kinds_top": {
+    "knowledge": 1562
+   },
+   "sources_top": {
+    "Tele": 1061,
+    "CCI3": 191,
+    "SkyPile": 87,
+    "ChineseWebText": 85,
+    "IndustryCorpus": 62,
+    "WanJuan": 43,
+    "WuDao": 29,
+    "MiChao": 4
+   },
+   "sources_unique": 8,
+   "langs": {
+    "zh": 1562
+   },
+   "text_chars_sum": 2232385,
+   "text_bytes_sum": 6074291,
+   "len_chars": {
+    "mean": 1429.2,
+    "p50": 1080,
+    "p90": 2801,
+    "p99": 5860,
+    "max": 7856
+   },
+   "pct_len_gt6000": 0.96,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 117,
+    "teacher_script": 3,
+    "html_tag": 2,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 7.49,
+    "teacher_script": 0.192,
+    "html_tag": 0.128,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 31,
+    "cjk_char_ratio": 0.8063,
+    "ascii_alpha_char_ratio": 0.0373,
+    "cat_pct": {
+     "zh_dominant": 100.0,
+     "en_dominant": 0.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 1562,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 1237,
+    "pct_docs_whose_text_repeats_globally": 79.193
+   }
+  },
+  {
+   "file": "conversation/OASST2/taiji_r2_dialogue_full_turn_pretraining_episodes.jsonl",
+   "size_gb": 0.005,
+   "bytes": 4804319,
+   "lines": 3762,
+   "bad_json": 0,
+   "empty_text": 3762,
+   "text_docs": 0,
+   "fields": {
+    "other": 3762
+   },
+   "kinds_top": {
+    "?": 3762
+   },
+   "sources_top": {
+    "?": 3762
+   },
+   "sources_unique": 1,
+   "langs": {
+    "?": 3762
+   },
+   "text_chars_sum": 0,
+   "text_bytes_sum": 0,
+   "len_chars": {
+    "mean": 0.0,
+    "p50": null,
+    "p90": null,
+    "p99": null,
+    "max": 0
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 0,
+    "cjk_char_ratio": 0.0,
+    "ascii_alpha_char_ratio": 0.0,
+    "cat_pct": {
+     "zh_dominant": 0.0,
+     "en_dominant": 0.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 0,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 0,
+    "pct_docs_whose_text_repeats_globally": 0.0
+   }
+  },
+  {
+   "file": "taiji_curated_v1_clean/mixed/val.jsonl",
+   "size_gb": 0.005,
+   "bytes": 4761107,
+   "lines": 3128,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 3128,
+   "fields": {
+    "text": 357,
+    "messages": 2771
+   },
+   "kinds_top": {
+    "chat": 2771,
+    "prose": 357
+   },
+   "sources_top": {
+    "data/simple_zh/dialogue_extended_clean.jsonl": 276,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-39-of-50.jsonl": 69,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-47-of-50.jsonl": 69,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-34-of-50.jsonl": 67,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-28-of-50.jsonl": 66,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-14-of-50.jsonl": 63,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-31-of-50.jsonl": 62,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-07-of-50.jsonl": 60,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-06-of-50.jsonl": 59,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-18-of-50.jsonl": 59,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-03-of-50.jsonl": 58,
+    "data/ultradata/SFT-2605/data/no_think/Chinese-general/Chinese-general_no_think_part-12-of-50.jsonl": 58
+   },
+   "sources_unique": 76,
+   "langs": {
+    "mixed": 3128
+   },
+   "text_chars_sum": 2430040,
+   "text_bytes_sum": 3837435,
+   "len_chars": {
+    "mean": 776.9,
+    "p50": 678,
+    "p90": 1404,
+    "p99": 2605,
+    "max": 18927
+   },
+   "pct_len_gt6000": 0.288,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 2,
+    "teacher_script": 0,
+    "html_tag": 5,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 56
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.064,
+    "teacher_script": 0.0,
+    "html_tag": 0.16,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 1.79
+   },
+   "lang_sample": {
+    "sampled_docs": 62,
+    "cjk_char_ratio": 0.2176,
+    "ascii_alpha_char_ratio": 0.263,
+    "cat_pct": {
+     "zh_dominant": 59.68,
+     "en_dominant": 25.81,
+     "other": 14.52
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 3128,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 304,
+    "pct_docs_whose_text_repeats_globally": 9.719
+   }
+  },
+  {
+   "file": "curriculum_v0/curriculum_seed.jsonl",
+   "size_gb": 0.004,
+   "bytes": 4447074,
+   "lines": 17028,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 17028,
+   "fields": {
+    "text": 17028
+   },
+   "kinds_top": {
+    "exercise": 17028
+   },
+   "sources_top": {
+    "?": 17028
+   },
+   "sources_unique": 1,
+   "langs": {
+    "zh": 16860,
+    "en": 168
+   },
+   "text_chars_sum": 844072,
+   "text_bytes_sum": 1335156,
+   "len_chars": {
+    "mean": 49.6,
+    "p50": 45,
+    "p90": 68,
+    "p99": 74,
+    "max": 148
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 340,
+    "cjk_char_ratio": 0.2233,
+    "ascii_alpha_char_ratio": 0.0129,
+    "cat_pct": {
+     "zh_dominant": 30.88,
+     "en_dominant": 0.0,
+     "other": 69.12
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 15451,
+    "intra_file_extra_docs": 1577,
+    "intra_file_extra_text_bytes": 201886,
+    "docs_whose_text_repeats_globally": 17028,
+    "pct_docs_whose_text_repeats_globally": 100.0
+   }
+  },
+  {
+   "file": "taiji_corpus_v7/zh_reasoning_code_val.jsonl",
+   "size_gb": 0.003,
+   "bytes": 3149888,
+   "lines": 2058,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 2058,
+   "fields": {
+    "text": 2058
+   },
+   "kinds_top": {
+    "knowledge": 2058
+   },
+   "sources_top": {
+    "data/simple_zh/dialogue_extended_clean.jsonl": 1182,
+    "data/simple_zh/shared_core.jsonl": 558,
+    "data/p3b_all_fresh.jsonl": 296,
+    "data/p3b_dialogue_fresh.jsonl": 22
+   },
+   "sources_unique": 4,
+   "langs": {
+    "zh": 2058
+   },
+   "text_chars_sum": 973128,
+   "text_bytes_sum": 2844420,
+   "len_chars": {
+    "mean": 472.9,
+    "p50": 420,
+    "p90": 856,
+    "p99": 1380,
+    "max": 2262
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 4,
+    "teacher_script": 1,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 6
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.194,
+    "teacher_script": 0.049,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.292
+   },
+   "lang_sample": {
+    "sampled_docs": 41,
+    "cjk_char_ratio": 0.8676,
+    "ascii_alpha_char_ratio": 0.0165,
+    "cat_pct": {
+     "zh_dominant": 100.0,
+     "en_dominant": 0.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 2058,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 1247,
+    "pct_docs_whose_text_repeats_globally": 60.593
+   }
+  },
+  {
+   "file": "memory/entries.jsonl",
+   "size_gb": 0.002,
+   "bytes": 2346601,
+   "lines": 1808,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 1808,
+   "fields": {
+    "text": 1808
+   },
+   "kinds_top": {
+    "interaction": 1808
+   },
+   "sources_top": {
+    "taiji-harness": 1808
+   },
+   "sources_unique": 1,
+   "langs": {
+    "?": 1808
+   },
+   "text_chars_sum": 1221575,
+   "text_bytes_sum": 1290458,
+   "len_chars": {
+    "mean": 675.6,
+    "p50": 535,
+    "p90": 1075,
+    "p99": 2507,
+    "max": 3790
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 36,
+    "cjk_char_ratio": 0.0185,
+    "ascii_alpha_char_ratio": 0.7482,
+    "cat_pct": {
+     "zh_dominant": 0.0,
+     "en_dominant": 100.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 1255,
+    "intra_file_extra_docs": 553,
+    "intra_file_extra_text_bytes": 337733,
+    "docs_whose_text_repeats_globally": 1808,
+    "pct_docs_whose_text_repeats_globally": 100.0
+   }
+  },
+  {
+   "file": "curriculum_v1/curriculum_sources.jsonl",
+   "size_gb": 0.002,
+   "bytes": 2168034,
+   "lines": 274,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 274,
+   "fields": {
+    "text": 274
+   },
+   "kinds_top": {
+    "reading": 274
+   },
+   "sources_top": {
+    "https://zh.wikipedia.org/wiki/%E6%B2%99%E6%BC%A0": 1,
+    "https://simple.wikipedia.org/wiki/Water%20cycle": 1,
+    "https://simple.wikipedia.org/wiki/Photosynthesis": 1,
+    "https://simple.wikipedia.org/wiki/Solar%20System": 1,
+    "https://simple.wikipedia.org/wiki/Earth": 1,
+    "https://simple.wikipedia.org/wiki/Moon": 1,
+    "https://simple.wikipedia.org/wiki/Plant": 1,
+    "https://simple.wikipedia.org/wiki/Animal": 1,
+    "https://simple.wikipedia.org/wiki/Insect": 1,
+    "https://simple.wikipedia.org/wiki/Dinosaur": 1,
+    "https://simple.wikipedia.org/wiki/Weather": 1,
+    "https://simple.wikipedia.org/wiki/Season": 1
+   },
+   "sources_unique": 274,
+   "langs": {
+    "zh": 251,
+    "en": 23
+   },
+   "text_chars_sum": 882114,
+   "text_bytes_sum": 2011768,
+   "len_chars": {
+    "mean": 3219.4,
+    "p50": 1899,
+    "p90": 6372,
+    "p99": ">=20000",
+    "max": 55070
+   },
+   "pct_len_gt6000": 11.314,
+   "pct_len_ge20000": 1.095,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 5,
+    "cjk_char_ratio": 0.7053,
+    "ascii_alpha_char_ratio": 0.0803,
+    "cat_pct": {
+     "zh_dominant": 100.0,
+     "en_dominant": 0.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 274,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 270,
+    "pct_docs_whose_text_repeats_globally": 98.54
+   }
+  },
+  {
+   "file": "course/n1_plan177_e1_20261029/train.jsonl",
+   "size_gb": 0.002,
+   "bytes": 1582205,
+   "lines": 128,
+   "bad_json": 0,
+   "empty_text": 128,
+   "text_docs": 0,
+   "fields": {
+    "other": 128
+   },
+   "kinds_top": {
+    "?": 128
+   },
+   "sources_top": {
+    "?": 128
+   },
+   "sources_unique": 1,
+   "langs": {
+    "?": 128
+   },
+   "text_chars_sum": 0,
+   "text_bytes_sum": 0,
+   "len_chars": {
+    "mean": 0.0,
+    "p50": null,
+    "p90": null,
+    "p99": null,
+    "max": 0
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 0,
+    "cjk_char_ratio": 0.0,
+    "ascii_alpha_char_ratio": 0.0,
+    "cat_pct": {
+     "zh_dominant": 0.0,
+     "en_dominant": 0.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 0,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 0,
+    "pct_docs_whose_text_repeats_globally": 0.0
+   }
+  },
+  {
+   "file": "conversation/taiji_n1_plan176_foundation_20261026/train.jsonl",
+   "size_gb": 0.001,
+   "bytes": 729440,
+   "lines": 960,
+   "bad_json": 0,
+   "empty_text": 960,
+   "text_docs": 0,
+   "fields": {
+    "other": 960
+   },
+   "kinds_top": {
+    "?": 960
+   },
+   "sources_top": {
+    "?": 960
+   },
+   "sources_unique": 1,
+   "langs": {
+    "?": 960
+   },
+   "text_chars_sum": 0,
+   "text_bytes_sum": 0,
+   "len_chars": {
+    "mean": 0.0,
+    "p50": null,
+    "p90": null,
+    "p99": null,
+    "max": 0
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 0,
+    "cjk_char_ratio": 0.0,
+    "ascii_alpha_char_ratio": 0.0,
+    "cat_pct": {
+     "zh_dominant": 0.0,
+     "en_dominant": 0.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 0,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 0,
+    "pct_docs_whose_text_repeats_globally": 0.0
+   }
+  },
+  {
+   "file": "conversation/OASST2/taiji_r2_daily_dialogue_episodes.jsonl",
+   "size_gb": 0.001,
+   "bytes": 678999,
+   "lines": 710,
+   "bad_json": 0,
+   "empty_text": 710,
+   "text_docs": 0,
+   "fields": {
+    "other": 710
+   },
+   "kinds_top": {
+    "?": 710
+   },
+   "sources_top": {
+    "?": 710
+   },
+   "sources_unique": 1,
+   "langs": {
+    "?": 710
+   },
+   "text_chars_sum": 0,
+   "text_bytes_sum": 0,
+   "len_chars": {
+    "mean": 0.0,
+    "p50": null,
+    "p90": null,
+    "p99": null,
+    "max": 0
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 0,
+    "cjk_char_ratio": 0.0,
+    "ascii_alpha_char_ratio": 0.0,
+    "cat_pct": {
+     "zh_dominant": 0.0,
+     "en_dominant": 0.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 0,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 0,
+    "pct_docs_whose_text_repeats_globally": 0.0
+   }
+  },
+  {
+   "file": "taiji_corpus_v7_1/zh_code_val.jsonl",
+   "size_gb": 0.0,
+   "bytes": 336017,
+   "lines": 569,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 569,
+   "fields": {
+    "text": 569
+   },
+   "kinds_top": {
+    "code": 569
+   },
+   "sources_top": {
+    "multi-env-claude.jsonl": 360,
+    "codex-like-codex.jsonl": 145,
+    "multi-env-mini-swe-agent.jsonl": 25,
+    "UltraData-SFT-Agent-2609": 22,
+    "ThakiCloud/SKILLRET": 7,
+    "nebius/SWE-rebench": 6,
+    "toolmind_graphsyn": 4
+   },
+   "sources_unique": 7,
+   "langs": {
+    "zh": 569
+   },
+   "text_chars_sum": 248770,
+   "text_bytes_sum": 256807,
+   "len_chars": {
+    "mean": 437.2,
+    "p50": 392,
+    "p90": 766,
+    "p99": 1150,
+    "max": 1537
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 1,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.176,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 11,
+    "cjk_char_ratio": 0.0189,
+    "ascii_alpha_char_ratio": 0.6778,
+    "cat_pct": {
+     "zh_dominant": 0.0,
+     "en_dominant": 100.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 569,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 50,
+    "pct_docs_whose_text_repeats_globally": 8.787
+   }
+  },
+  {
+   "file": "conversation/taiji_n1_plan176_foundation_20261026/sealed.jsonl",
+   "size_gb": 0.0,
+   "bytes": 294080,
+   "lines": 384,
+   "bad_json": 0,
+   "empty_text": 384,
+   "text_docs": 0,
+   "fields": {
+    "other": 384
+   },
+   "kinds_top": {
+    "?": 384
+   },
+   "sources_top": {
+    "?": 384
+   },
+   "sources_unique": 1,
+   "langs": {
+    "?": 384
+   },
+   "text_chars_sum": 0,
+   "text_bytes_sum": 0,
+   "len_chars": {
+    "mean": 0.0,
+    "p50": null,
+    "p90": null,
+    "p99": null,
+    "max": 0
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 0,
+    "cjk_char_ratio": 0.0,
+    "ascii_alpha_char_ratio": 0.0,
+    "cat_pct": {
+     "zh_dominant": 0.0,
+     "en_dominant": 0.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 0,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 0,
+    "pct_docs_whose_text_repeats_globally": 0.0
+   }
+  },
+  {
+   "file": "curriculum_v2/val.jsonl",
+   "size_gb": 0.0,
+   "bytes": 265174,
+   "lines": 327,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 327,
+   "fields": {
+    "text": 327
+   },
+   "kinds_top": {
+    "exercise": 314,
+    "classic": 7,
+    "reading": 6
+   },
+   "sources_top": {
+    "?": 314,
+    "https://zh.wikipedia.org/wiki/%E6%AF%94": 1,
+    "https://zh.wikipedia.org/wiki/%E7%94%9F%E7%89%A9%E9%92%9F": 1,
+    "https://zh.wikipedia.org/wiki/%E5%90%88%E6%88%90%E8%AF%8D": 1,
+    "https://zh.wikipedia.org/wiki/%E5%9B%9B%E8%81%B2": 1,
+    "https://zh.wikipedia.org/wiki/%E5%AB%A6%E5%A8%A5%E5%A5%94%E6%9C%88": 1,
+    "https://zh.wikipedia.org/wiki/%E6%B0%B4%E7%94%B0": 1,
+    "https://zh.wikisource.org/wiki/%E5%88%A5%E6%88%BF%E5%A4%AA%E5%B0%89%E5%A2%93": 1,
+    "https://zh.wikisource.org/wiki/%E8%AB%96%E8%AA%9E/%E6%B3%B0%E4%BC%AF%E7%AC%AC%E5%85%AB": 1,
+    "https://zh.wikisource.org/wiki/%E8%A9%A9%E7%B6%93/%E5%8F%94%E4%BA%8E%E7%94%B0": 1,
+    "https://zh.wikisource.org/wiki/%E5%8F%A4%E6%96%87%E8%A7%80%E6%AD%A2/%E5%8D%B76": 1,
+    "https://zh.wikisource.org/wiki/%E8%A5%BF%E9%81%8A%E8%A8%98/%E7%AC%AC078%E5%9B%9E": 1
+   },
+   "sources_unique": 14,
+   "langs": {
+    "zh": 325,
+    "en": 2
+   },
+   "text_chars_sum": 72348,
+   "text_bytes_sum": 189863,
+   "len_chars": {
+    "mean": 221.2,
+    "p50": 45,
+    "p90": 68,
+    "p99": 4370,
+    "max": 27707
+   },
+   "pct_len_gt6000": 0.917,
+   "pct_len_ge20000": 0.306,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 6,
+    "cjk_char_ratio": 0.1886,
+    "ascii_alpha_char_ratio": 0.0,
+    "cat_pct": {
+     "zh_dominant": 33.33,
+     "en_dominant": 0.0,
+     "other": 66.67
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 327,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 327,
+    "pct_docs_whose_text_repeats_globally": 100.0
+   }
+  },
+  {
+   "file": "consolidated/corpus-20261018T041313Z-13ea3de89a1a.jsonl",
+   "size_gb": 0.0,
+   "bytes": 208625,
+   "lines": 200,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 200,
+   "fields": {
+    "text": 200
+   },
+   "kinds_top": {
+    "?": 200
+   },
+   "sources_top": {
+    "?": 200
+   },
+   "sources_unique": 1,
+   "langs": {
+    "?": 200
+   },
+   "text_chars_sum": 199111,
+   "text_bytes_sum": 202071,
+   "len_chars": {
+    "mean": 995.6,
+    "p50": 581,
+    "p90": 2020,
+    "p99": 2507,
+    "max": 2507
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 31,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 15.5,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 4,
+    "cjk_char_ratio": 0.0146,
+    "ascii_alpha_char_ratio": 0.7537,
+    "cat_pct": {
+     "zh_dominant": 0.0,
+     "en_dominant": 100.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 173,
+    "intra_file_extra_docs": 27,
+    "intra_file_extra_text_bytes": 55603,
+    "docs_whose_text_repeats_globally": 200,
+    "pct_docs_whose_text_repeats_globally": 100.0
+   }
+  },
+  {
+   "file": "consolidated/corpus-20261018T023653Z-c844a76be870.jsonl",
+   "size_gb": 0.0,
+   "bytes": 189627,
+   "lines": 200,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 200,
+   "fields": {
+    "text": 200
+   },
+   "kinds_top": {
+    "?": 200
+   },
+   "sources_top": {
+    "?": 200
+   },
+   "sources_unique": 1,
+   "langs": {
+    "?": 200
+   },
+   "text_chars_sum": 176365,
+   "text_bytes_sum": 183113,
+   "len_chars": {
+    "mean": 881.8,
+    "p50": 550,
+    "p90": 2019,
+    "p99": 2507,
+    "max": 3790
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 31,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 15.5,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 4,
+    "cjk_char_ratio": 0.0037,
+    "ascii_alpha_char_ratio": 0.7919,
+    "cat_pct": {
+     "zh_dominant": 0.0,
+     "en_dominant": 100.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 173,
+    "intra_file_extra_docs": 27,
+    "intra_file_extra_text_bytes": 55603,
+    "docs_whose_text_repeats_globally": 200,
+    "pct_docs_whose_text_repeats_globally": 100.0
+   }
+  },
+  {
+   "file": "consolidated/corpus-20261018T030415Z-9aff0ac73480.jsonl",
+   "size_gb": 0.0,
+   "bytes": 189627,
+   "lines": 200,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 200,
+   "fields": {
+    "text": 200
+   },
+   "kinds_top": {
+    "?": 200
+   },
+   "sources_top": {
+    "?": 200
+   },
+   "sources_unique": 1,
+   "langs": {
+    "?": 200
+   },
+   "text_chars_sum": 176365,
+   "text_bytes_sum": 183113,
+   "len_chars": {
+    "mean": 881.8,
+    "p50": 550,
+    "p90": 2019,
+    "p99": 2507,
+    "max": 3790
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 31,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 15.5,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 4,
+    "cjk_char_ratio": 0.0037,
+    "ascii_alpha_char_ratio": 0.7919,
+    "cat_pct": {
+     "zh_dominant": 0.0,
+     "en_dominant": 100.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 173,
+    "intra_file_extra_docs": 27,
+    "intra_file_extra_text_bytes": 55603,
+    "docs_whose_text_repeats_globally": 200,
+    "pct_docs_whose_text_repeats_globally": 100.0
+   }
+  },
+  {
+   "file": "consolidated/corpus-20261008T025054Z-77fba237d69b.jsonl",
+   "size_gb": 0.0,
+   "bytes": 178905,
+   "lines": 200,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 200,
+   "fields": {
+    "text": 200
+   },
+   "kinds_top": {
+    "?": 200
+   },
+   "sources_top": {
+    "?": 200
+   },
+   "sources_unique": 1,
+   "langs": {
+    "?": 200
+   },
+   "text_chars_sum": 156034,
+   "text_bytes_sum": 171681,
+   "len_chars": {
+    "mean": 780.2,
+    "p50": 550,
+    "p90": 1751,
+    "p99": 2507,
+    "max": 3790
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 7,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 3.5,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 4,
+    "cjk_char_ratio": 0.0037,
+    "ascii_alpha_char_ratio": 0.8012,
+    "cat_pct": {
+     "zh_dominant": 0.0,
+     "en_dominant": 100.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 195,
+    "intra_file_extra_docs": 5,
+    "intra_file_extra_text_bytes": 10295,
+    "docs_whose_text_repeats_globally": 200,
+    "pct_docs_whose_text_repeats_globally": 100.0
+   }
+  },
+  {
+   "file": "consolidated/corpus-20261009T035904Z-8e1c02165ec4.jsonl",
+   "size_gb": 0.0,
+   "bytes": 174912,
+   "lines": 200,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 200,
+   "fields": {
+    "text": 200
+   },
+   "kinds_top": {
+    "?": 200
+   },
+   "sources_top": {
+    "?": 200
+   },
+   "sources_unique": 1,
+   "langs": {
+    "?": 200
+   },
+   "text_chars_sum": 165535,
+   "text_bytes_sum": 168446,
+   "len_chars": {
+    "mean": 827.7,
+    "p50": 549,
+    "p90": 2506,
+    "p99": 2507,
+    "max": 2507
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 4,
+    "cjk_char_ratio": 0.0018,
+    "ascii_alpha_char_ratio": 0.8136,
+    "cat_pct": {
+     "zh_dominant": 0.0,
+     "en_dominant": 100.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 200,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 200,
+    "pct_docs_whose_text_repeats_globally": 100.0
+   }
+  },
+  {
+   "file": "consolidated/corpus-20261008T025129Z-27a34233e581.jsonl",
+   "size_gb": 0.0,
+   "bytes": 166897,
+   "lines": 200,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 200,
+   "fields": {
+    "text": 200
+   },
+   "kinds_top": {
+    "?": 200
+   },
+   "sources_top": {
+    "?": 200
+   },
+   "sources_unique": 1,
+   "langs": {
+    "?": 200
+   },
+   "text_chars_sum": 142297,
+   "text_bytes_sum": 159428,
+   "len_chars": {
+    "mean": 711.5,
+    "p50": 550,
+    "p90": 1075,
+    "p99": 2507,
+    "max": 2507
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 4,
+    "cjk_char_ratio": 0.0037,
+    "ascii_alpha_char_ratio": 0.7958,
+    "cat_pct": {
+     "zh_dominant": 0.0,
+     "en_dominant": 100.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 200,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 200,
+    "pct_docs_whose_text_repeats_globally": 100.0
+   }
+  },
+  {
+   "file": "consolidated/corpus-20261009T035900Z-d320f24def65.jsonl",
+   "size_gb": 0.0,
+   "bytes": 160150,
+   "lines": 200,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 200,
+   "fields": {
+    "text": 200
+   },
+   "kinds_top": {
+    "?": 200
+   },
+   "sources_top": {
+    "?": 200
+   },
+   "sources_unique": 1,
+   "langs": {
+    "?": 200
+   },
+   "text_chars_sum": 148078,
+   "text_bytes_sum": 153221,
+   "len_chars": {
+    "mean": 740.4,
+    "p50": 539,
+    "p90": 1075,
+    "p99": 2507,
+    "max": 2507
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 4,
+    "cjk_char_ratio": 0.0038,
+    "ascii_alpha_char_ratio": 0.7918,
+    "cat_pct": {
+     "zh_dominant": 0.0,
+     "en_dominant": 100.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 200,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 200,
+    "pct_docs_whose_text_repeats_globally": 100.0
+   }
+  },
+  {
+   "file": "consolidated/corpus-20261008T051408Z-31b054c0fffc.jsonl",
+   "size_gb": 0.0,
+   "bytes": 147731,
+   "lines": 200,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 200,
+   "fields": {
+    "text": 200
+   },
+   "kinds_top": {
+    "?": 200
+   },
+   "sources_top": {
+    "?": 200
+   },
+   "sources_unique": 1,
+   "langs": {
+    "?": 200
+   },
+   "text_chars_sum": 135862,
+   "text_bytes_sum": 140823,
+   "len_chars": {
+    "mean": 679.3,
+    "p50": 539,
+    "p90": 831,
+    "p99": 2507,
+    "max": 2507
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 4,
+    "cjk_char_ratio": 0.0172,
+    "ascii_alpha_char_ratio": 0.7674,
+    "cat_pct": {
+     "zh_dominant": 0.0,
+     "en_dominant": 100.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 200,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 200,
+    "pct_docs_whose_text_repeats_globally": 100.0
+   }
+  },
+  {
+   "file": "conversation/taiji_n1_plan176_foundation_20261026/calibration.jsonl",
+   "size_gb": 0.0,
+   "bytes": 147232,
+   "lines": 192,
+   "bad_json": 0,
+   "empty_text": 192,
+   "text_docs": 0,
+   "fields": {
+    "other": 192
+   },
+   "kinds_top": {
+    "?": 192
+   },
+   "sources_top": {
+    "?": 192
+   },
+   "sources_unique": 1,
+   "langs": {
+    "?": 192
+   },
+   "text_chars_sum": 0,
+   "text_bytes_sum": 0,
+   "len_chars": {
+    "mean": 0.0,
+    "p50": null,
+    "p90": null,
+    "p99": null,
+    "max": 0
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 0,
+    "cjk_char_ratio": 0.0,
+    "ascii_alpha_char_ratio": 0.0,
+    "cat_pct": {
+     "zh_dominant": 0.0,
+     "en_dominant": 0.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 0,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 0,
+    "pct_docs_whose_text_repeats_globally": 0.0
+   }
+  },
+  {
+   "file": "consolidated/corpus-20261008T051437Z-b46178d4b110.jsonl",
+   "size_gb": 0.0,
+   "bytes": 140213,
+   "lines": 200,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 200,
+   "fields": {
+    "text": 200
+   },
+   "kinds_top": {
+    "?": 200
+   },
+   "sources_top": {
+    "?": 200
+   },
+   "sources_unique": 1,
+   "langs": {
+    "?": 200
+   },
+   "text_chars_sum": 127845,
+   "text_bytes_sum": 133345,
+   "len_chars": {
+    "mean": 639.2,
+    "p50": 536,
+    "p90": 831,
+    "p99": 2507,
+    "max": 2507
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 4,
+    "cjk_char_ratio": 0.0752,
+    "ascii_alpha_char_ratio": 0.717,
+    "cat_pct": {
+     "zh_dominant": 25.0,
+     "en_dominant": 75.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 200,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 200,
+    "pct_docs_whose_text_repeats_globally": 100.0
+   }
+  },
+  {
+   "file": "curriculum_v1/val.jsonl",
+   "size_gb": 0.0,
+   "bytes": 122066,
+   "lines": 320,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 320,
+   "fields": {
+    "text": 320
+   },
+   "kinds_top": {
+    "exercise": 314,
+    "reading": 6
+   },
+   "sources_top": {
+    "?": 314,
+    "https://zh.wikipedia.org/wiki/%E6%AF%94": 1,
+    "https://zh.wikipedia.org/wiki/%E7%94%9F%E7%89%A9%E9%92%9F": 1,
+    "https://zh.wikipedia.org/wiki/%E5%90%88%E6%88%90%E8%AF%8D": 1,
+    "https://zh.wikipedia.org/wiki/%E5%9B%9B%E8%81%B2": 1,
+    "https://zh.wikipedia.org/wiki/%E5%AB%A6%E5%A8%A5%E5%A5%94%E6%9C%88": 1,
+    "https://zh.wikipedia.org/wiki/%E6%B0%B4%E7%94%B0": 1
+   },
+   "sources_unique": 7,
+   "langs": {
+    "zh": 318,
+    "en": 2
+   },
+   "text_chars_sum": 25517,
+   "text_bytes_sum": 50144,
+   "len_chars": {
+    "mean": 79.7,
+    "p50": 45,
+    "p90": 66,
+    "p99": 1818,
+    "max": 2388
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 6,
+    "cjk_char_ratio": 0.1886,
+    "ascii_alpha_char_ratio": 0.0,
+    "cat_pct": {
+     "zh_dominant": 33.33,
+     "en_dominant": 0.0,
+     "other": 66.67
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 320,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 320,
+    "pct_docs_whose_text_repeats_globally": 100.0
+   }
+  },
+  {
+   "file": "course/n1_plan177_e1_20261029/fixture.jsonl",
+   "size_gb": 0.0,
+   "bytes": 98768,
+   "lines": 8,
+   "bad_json": 0,
+   "empty_text": 8,
+   "text_docs": 0,
+   "fields": {
+    "other": 8
+   },
+   "kinds_top": {
+    "?": 8
+   },
+   "sources_top": {
+    "?": 8
+   },
+   "sources_unique": 1,
+   "langs": {
+    "?": 8
+   },
+   "text_chars_sum": 0,
+   "text_bytes_sum": 0,
+   "len_chars": {
+    "mean": 0.0,
+    "p50": null,
+    "p90": null,
+    "p99": null,
+    "max": 0
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 0,
+    "cjk_char_ratio": 0.0,
+    "ascii_alpha_char_ratio": 0.0,
+    "cat_pct": {
+     "zh_dominant": 0.0,
+     "en_dominant": 0.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 0,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 0,
+    "pct_docs_whose_text_repeats_globally": 0.0
+   }
+  },
+  {
+   "file": "taiji_corpus_v7/authored_core_zh.jsonl",
+   "size_gb": 0.0,
+   "bytes": 92260,
+   "lines": 215,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 215,
+   "fields": {
+    "text": 215
+   },
+   "kinds_top": {
+    "core_knowledge": 215
+   },
+   "sources_top": {
+    "taiji_authored_core_v7": 215
+   },
+   "sources_unique": 1,
+   "langs": {
+    "zh": 215
+   },
+   "text_chars_sum": 27224,
+   "text_bytes_sum": 67666,
+   "len_chars": {
+    "mean": 126.6,
+    "p50": 100,
+    "p90": 208,
+    "p99": 447,
+    "max": 597
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 4,
+    "cjk_char_ratio": 0.8073,
+    "ascii_alpha_char_ratio": 0.0,
+    "cat_pct": {
+     "zh_dominant": 100.0,
+     "en_dominant": 0.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 215,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 0,
+    "pct_docs_whose_text_repeats_globally": 0.0
+   }
+  },
+  {
+   "file": "consolidated/corpus-20260927T063834Z-4d06ae325af2.jsonl",
+   "size_gb": 0.0,
+   "bytes": 60018,
+   "lines": 70,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 70,
+   "fields": {
+    "text": 70
+   },
+   "kinds_top": {
+    "?": 70
+   },
+   "sources_top": {
+    "?": 70
+   },
+   "sources_unique": 1,
+   "langs": {
+    "?": 70
+   },
+   "text_chars_sum": 56502,
+   "text_bytes_sum": 57650,
+   "len_chars": {
+    "mean": 807.2,
+    "p50": 555,
+    "p90": 2019,
+    "p99": 2020,
+    "max": 2020
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 9,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 12.857,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 1,
+    "cjk_char_ratio": 0.0038,
+    "ascii_alpha_char_ratio": 0.7931,
+    "cat_pct": {
+     "zh_dominant": 0.0,
+     "en_dominant": 100.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 63,
+    "intra_file_extra_docs": 7,
+    "intra_file_extra_text_bytes": 14415,
+    "docs_whose_text_repeats_globally": 70,
+    "pct_docs_whose_text_repeats_globally": 100.0
+   }
+  },
+  {
+   "file": "consolidated/corpus-20260927T063937Z-2ab42e48b761.jsonl",
+   "size_gb": 0.0,
+   "bytes": 60018,
+   "lines": 70,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 70,
+   "fields": {
+    "text": 70
+   },
+   "kinds_top": {
+    "?": 70
+   },
+   "sources_top": {
+    "?": 70
+   },
+   "sources_unique": 1,
+   "langs": {
+    "?": 70
+   },
+   "text_chars_sum": 56502,
+   "text_bytes_sum": 57650,
+   "len_chars": {
+    "mean": 807.2,
+    "p50": 555,
+    "p90": 2019,
+    "p99": 2020,
+    "max": 2020
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 9,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 12.857,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 1,
+    "cjk_char_ratio": 0.0038,
+    "ascii_alpha_char_ratio": 0.7931,
+    "cat_pct": {
+     "zh_dominant": 0.0,
+     "en_dominant": 100.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 63,
+    "intra_file_extra_docs": 7,
+    "intra_file_extra_text_bytes": 14415,
+    "docs_whose_text_repeats_globally": 70,
+    "pct_docs_whose_text_repeats_globally": 100.0
+   }
+  },
+  {
+   "file": "consolidated/corpus-20260927T064031Z-a102e8f0bab5.jsonl",
+   "size_gb": 0.0,
+   "bytes": 3230,
+   "lines": 16,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 16,
+   "fields": {
+    "text": 16
+   },
+   "kinds_top": {
+    "?": 16
+   },
+   "sources_top": {
+    "?": 16
+   },
+   "sources_unique": 1,
+   "langs": {
+    "?": 16
+   },
+   "text_chars_sum": 1390,
+   "text_bytes_sum": 2990,
+   "len_chars": {
+    "mean": 86.9,
+    "p50": 86,
+    "p90": 93,
+    "p99": 108,
+    "max": 108
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 0,
+    "cjk_char_ratio": 0.0,
+    "ascii_alpha_char_ratio": 0.0,
+    "cat_pct": {
+     "zh_dominant": 0.0,
+     "en_dominant": 0.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 16,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 0,
+    "pct_docs_whose_text_repeats_globally": 0.0
+   }
+  },
+  {
+   "file": "consolidated/corpus-20261018T010755Z-6b0442bf67a2.jsonl",
+   "size_gb": 0.0,
+   "bytes": 1302,
+   "lines": 2,
+   "bad_json": 0,
+   "empty_text": 0,
+   "text_docs": 2,
+   "fields": {
+    "text": 2
+   },
+   "kinds_top": {
+    "?": 2
+   },
+   "sources_top": {
+    "?": 2
+   },
+   "sources_unique": 1,
+   "langs": {
+    "?": 2
+   },
+   "text_chars_sum": 1158,
+   "text_bytes_sum": 1232,
+   "len_chars": {
+    "mean": 579.0,
+    "p50": 555,
+    "p90": 603,
+    "p99": 603,
+    "max": 603
+   },
+   "pct_len_gt6000": 0.0,
+   "pct_len_ge20000": 0.0,
+   "flags_docs": {
+    "promo": 0,
+    "teacher_script": 0,
+    "html_tag": 0,
+    "entity": 0,
+    "chapter": 0,
+    "agent_marker": 0,
+    "fffd": 0,
+    "ctrl": 0,
+    "eval_prompt_leak": 0
+   },
+   "flags_pct_text_docs": {
+    "promo": 0.0,
+    "teacher_script": 0.0,
+    "html_tag": 0.0,
+    "entity": 0.0,
+    "chapter": 0.0,
+    "agent_marker": 0.0,
+    "fffd": 0.0,
+    "ctrl": 0.0,
+    "eval_prompt_leak": 0.0
+   },
+   "lang_sample": {
+    "sampled_docs": 0,
+    "cjk_char_ratio": 0.0,
+    "ascii_alpha_char_ratio": 0.0,
+    "cat_pct": {
+     "zh_dominant": 0.0,
+     "en_dominant": 0.0,
+     "other": 0.0
+    }
+   },
+   "dedup": {
+    "unique_texts_in_file": 2,
+    "intra_file_extra_docs": 0,
+    "intra_file_extra_text_bytes": 0,
+    "docs_whose_text_repeats_globally": 2,
+    "pct_docs_whose_text_repeats_globally": 100.0
+   }
+  }
+ ]
+}

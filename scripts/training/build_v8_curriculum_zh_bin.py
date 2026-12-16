@@ -142,15 +142,21 @@ def clean_curriculum_text(raw: str, *, min_bytes: int = 20, max_chars: int = 600
     return cleaned
 
 
-def generate_synthetic_cognitive_doc(rng: np.random.Generator, task_idx: int) -> tuple[str, str]:
-    """Generate a verifiable Chinese drill across recall, update, arithmetic, or exact span copy."""
+def generate_synthetic_cognitive_doc(
+    rng: np.random.Generator, task_idx: int, *, wide: bool = False
+) -> tuple[str, str]:
+    """Generate a verifiable Chinese drill across recall, update, arithmetic, or exact span copy.
+
+    ``wide=True`` enlarges the numeric/string parameter spaces (used by the v9 rebuild) so
+    generated drills do not collide with each other at the rates of the original templates.
+    """
     kind_id = int(task_idx % 4)
     if kind_id == 0:
         # Multi-entity attribute recall across distractors
         picks = rng.choice(len(_NAMES), size=3, replace=False)
         cities = rng.choice(len(_CITIES), size=3, replace=False)
         objs = rng.choice(len(_OBJECTS), size=3, replace=False)
-        ages = rng.integers(8, 45, size=3)
+        ages = rng.integers(6 if wide else 8, 90 if wide else 45, size=3)
         facts: list[str] = []
         for k in range(3):
             facts.append(
@@ -186,8 +192,12 @@ def generate_synthetic_cognitive_doc(rng: np.random.Generator, task_idx: int) ->
                 f"问：{name}现在居住在哪个城市？\n答：根据最新更正，{name}现在居住在{_CITIES[c_new]}。"
             )
         else:
-            v_old = int(rng.integers(5, 30))
-            v_new = int(rng.integers(31, 90))
+            if wide:
+                v_old = int(rng.integers(2, 50))
+                v_new = int(rng.integers(51, 200))
+            else:
+                v_old = int(rng.integers(5, 30))
+                v_new = int(rng.integers(31, 90))
             doc = (
                 f"记录更新：{name}的{_COLORS[col_old]}文件夹编号原本是{v_old}。\n{d1}\n"
                 f"最新通知：旧文件夹已作废，现在改为{_COLORS[col_new]}文件夹，新编号是{v_new}。\n"
@@ -200,25 +210,50 @@ def generate_synthetic_cognitive_doc(rng: np.random.Generator, task_idx: int) ->
         # Exact arithmetic word problem or bare calculation
         op_mode = int(rng.integers(0, 3))
         if op_mode == 0:
-            lhs, rhs = int(rng.integers(10, 250)), int(rng.integers(10, 250))
+            if wide:
+                lhs = int(rng.integers(2, 2000))
+                rhs = int(rng.integers(2, 2000))
+            else:
+                lhs = int(rng.integers(10, 250))
+                rhs = int(rng.integers(10, 250))
             ans_sum = lhs + rhs
             return "arithmetic", f"计算：{lhs} + {rhs} = {ans_sum}"
         if op_mode == 1:
-            start = int(rng.integers(20, 80))
-            gave = int(rng.integers(3, min(19, start - 1)))
-            bought = int(rng.integers(4, 35))
+            if wide:
+                start = int(rng.integers(10, 100))
+                gave = int(rng.integers(1, start - 1))
+                bought = int(rng.integers(5, 60))
+            else:
+                start = int(rng.integers(20, 80))
+                gave = int(rng.integers(3, min(19, start - 1)))
+                bought = int(rng.integers(4, 35))
             left = start - gave
             ans = left + bought
-            item = ("苹果", "铅笔", "故事书", "橘子")[int(rng.integers(0, 4))]
+            items = (("苹果", "个"), ("铅笔", "支"), ("故事书", "本"), ("橘子", "个"))
+            item, unit = items[int(rng.integers(0, len(items)))]
             name = _NAMES[int(rng.integers(0, len(_NAMES)))]
+            if wide:
+                return (
+                    "arithmetic_word",
+                    f"题目：{name}有{start}{unit}{item}，送给同学{gave}{unit}，又新买了{bought}{unit}，"
+                    f"现在一共有多少{unit}{item}？\n"
+                    f"解答：先算送出后剩余：{start} - {gave} = {left}；再加上新买的：{left} + {bought} = {ans}。\n"
+                    f"答：{name}现在一共有{ans}{unit}{item}。",
+                )
             return (
                 "arithmetic_word",
                 f"题目：{name}有{start}个{item}，送给同学{gave}个，又新买了{bought}个，现在一共有多少个{item}？\n"
                 f"解答：先算送出后剩余：{start} - {gave} = {left}；再加上新买的：{left} + {bought} = {ans}。\n"
                 f"答：{name}现在一共有{ans}个{item}。",
             )
-        p1, n1 = int(rng.integers(3, 15)), int(rng.integers(2, 9))
-        extra = int(rng.integers(5, 40))
+        if wide:
+            p1 = int(rng.integers(2, 100))
+            n1 = int(rng.integers(2, 20))
+            extra = int(rng.integers(1, 201))
+        else:
+            p1 = int(rng.integers(3, 15))
+            n1 = int(rng.integers(2, 9))
+            extra = int(rng.integers(5, 40))
         sub = p1 * n1
         ans = sub + extra
         return (
@@ -230,7 +265,7 @@ def generate_synthetic_cognitive_doc(rng: np.random.Generator, task_idx: int) ->
     # Exact span copy & code/ID echo across distractor text (diverse phrasings)
     code = (
         f"{('TJ', 'XK', 'BN', 'ZD')[int(rng.integers(0, 4))]}-"
-        f"{int(rng.integers(100, 999))}-"
+        f"{int(rng.integers(100, 10000 if wide else 999))}-"
         f"{chr(65 + int(rng.integers(0, 26)))}{chr(65 + int(rng.integers(0, 26)))}"
     )
     city = _CITIES[int(rng.integers(0, len(_CITIES)))]
