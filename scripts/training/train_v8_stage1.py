@@ -165,6 +165,86 @@ def _build_adamw_v8(
     return torch.optim.AdamW(params_or_groups, lr=lr, weight_decay=weight_decay)
 
 
+def _collect_optimizer_param_names(
+    model: TaijiEventGraphV8, optimizer: torch.optim.Optimizer
+) -> list[list[str]]:
+    """Map optimizer param groups to `model.named_parameters()` names for safe resume."""
+    id_to_name = {id(p): name for name, p in model.named_parameters()}
+    return [
+        [id_to_name.get(id(p), "") for p in pg.get("params", [])] for pg in optimizer.param_groups
+    ]
+
+
+def _load_optimizer_state_preserving_moments(
+    model: TaijiEventGraphV8,
+    optimizer: torch.optim.AdamW,
+    saved_opt_state: dict[str, Any],
+    saved_param_names: Any = None,
+) -> tuple[bool, int]:
+    """Restore AdamW moments on resume even after multi-group growth rebuilds."""
+    saved_pgs = saved_opt_state.get("param_groups", [])
+    saved_state = saved_opt_state.get("state", {})
+    if not isinstance(saved_pgs, list) or not isinstance(saved_state, dict):
+        return False, 0
+
+    if isinstance(saved_param_names, list) and len(saved_param_names) == len(saved_pgs):
+        saved_by_name: dict[str, dict[str, Any]] = {}
+        for pg_names, pg in zip(saved_param_names, saved_pgs, strict=True):
+            if not isinstance(pg_names, list) or not isinstance(pg, dict):
+                continue
+            pg_pids = pg.get("params", [])
+            if len(pg_names) != len(pg_pids):
+                continue
+            for p_name, pid in zip(pg_names, pg_pids, strict=True):
+                if not isinstance(p_name, str) or not p_name:
+                    continue
+                st = saved_state.get(pid)
+                if st is None:
+                    st = saved_state.get(str(pid))
+                if isinstance(st, dict) and st:
+                    saved_by_name[p_name] = st
+
+        named_params = list(model.named_parameters())
+        new_state: dict[int, dict[str, Any]] = {}
+        restored = 0
+        for idx, (name, p) in enumerate(named_params):
+            st = saved_by_name.get(name)
+            if not st:
+                continue
+            valid = True
+            cloned_st: dict[str, Any] = {}
+            for k, v in st.items():
+                if isinstance(v, torch.Tensor):
+                    if v.ndim > 0 and tuple(v.shape) != tuple(p.shape):
+                        valid = False
+                        break
+                    cloned_st[k] = v.clone()
+                else:
+                    cloned_st[k] = v
+            if valid:
+                new_state[idx] = cloned_st
+                restored += 1
+
+        cur_sd = optimizer.state_dict()
+        if not cur_sd.get("param_groups"):
+            return False, 0
+        base_pg = dict(cur_sd["param_groups"][0])
+        base_pg["params"] = list(range(len(named_params)))
+        try:
+            optimizer.load_state_dict({"state": new_state, "param_groups": [base_pg]})
+            return True, restored
+        except (ValueError, RuntimeError):
+            return False, 0
+
+    if len(saved_pgs) != len(optimizer.param_groups):
+        return False, 0
+    try:
+        optimizer.load_state_dict(saved_opt_state)
+        return True, len(saved_state)
+    except (ValueError, RuntimeError):
+        return False, 0
+
+
 @torch.inference_mode()
 def _eval_val_v7(
     model: TaijiEventGraphV8,
@@ -433,7 +513,7 @@ class _Stage1CompiledLM:
             self._swiglu_compiled = torch.compile(
                 V7SerialResidualBlock._swiglu_body, mode=self.mode
             )
-            self._set_hooks(True)
+            self._set_hooks(False)
         except Exception as exc:  # pragma: no cover
             print(
                 f"[v8_stage1] WARNING: torch.compile init failed ({exc}); falling back to eager",
@@ -454,15 +534,11 @@ class _Stage1CompiledLM:
         observe_energies: bool = False,
     ) -> torch.Tensor:
         if not self.enabled or self._step_patch_compiled is None or d_active is not None:
-            if self.enabled:
-                self._set_hooks(False)
-            try:
-                return self.model.forward_stage1_byte_lm(
-                    byte_ids, d_active=d_active, observe_energies=observe_energies
-                )
-            finally:
-                if self.enabled and self._step_patch_compiled is not None:
-                    self._set_hooks(True)
+            self._set_hooks(False)
+            return self.model.forward_stage1_byte_lm(
+                byte_ids, d_active=d_active, observe_energies=observe_energies
+            )
+        self._set_hooks(True)
         try:
             return self.model.forward_stage1_byte_lm(byte_ids, observe_energies=observe_energies)
         except Exception as exc:  # pragma: no cover
@@ -477,6 +553,8 @@ class _Stage1CompiledLM:
             self._swiglu_compiled = None
             self._set_hooks(False)
             return self.model.forward_stage1_byte_lm(byte_ids, observe_energies=observe_energies)
+        finally:
+            self._set_hooks(False)
 
 
 def _compute_cross_event_pair_loss_v7(
@@ -1588,6 +1666,11 @@ def main() -> None:
     parser.add_argument("--val-ctrl-batches", type=int, default=None)
     parser.add_argument("--continue-lr-schedule", action="store_true")
     parser.add_argument("--total-lr-steps", type=int, default=None)
+    parser.add_argument(
+        "--reset-corpus-state",
+        action="store_true",
+        help="Reset corpus-bound rolling val/train windows, pending growth eval, best_val carry-over, and data sampler on resume when switching corpora or seq_len.",
+    )
     parser.add_argument("--cross-event-every", type=int, default=20)
     parser.add_argument("--cross-event-every-bytes", type=int, default=0)
     parser.add_argument("--cross-event-pairs", type=int, default=0)
@@ -1828,11 +1911,20 @@ def main() -> None:
         model.parameters(), lr=args.lr, weight_decay=args.weight_decay, device=device
     )
     if resumed_ck is not None and isinstance(resumed_ck.get("optimizer_state_dict"), dict):
-        try:
-            optimizer.load_state_dict(resumed_ck["optimizer_state_dict"])
-        except (ValueError, RuntimeError):
+        opt_ok, opt_restored = _load_optimizer_state_preserving_moments(
+            model,
+            optimizer,
+            resumed_ck["optimizer_state_dict"],
+            resumed_ck.get("optimizer_param_names"),
+        )
+        if opt_ok:
             print(
-                "[v8_stage1] optimizer state skipped due to shape change; fresh AdamW initialized",
+                f"[v8_stage1] optimizer state restored (tensors={opt_restored})",
+                flush=True,
+            )
+        else:
+            print(
+                "[v8_stage1] optimizer state skipped due to group/shape mismatch; fresh AdamW initialized",
                 flush=True,
             )
 
@@ -1850,7 +1942,8 @@ def main() -> None:
         best_val = init_val_loss
         ckpt_best = resumed_ck.get("best_val_loss")
         if (
-            (args.out_dir / "best_v8.pt").is_file()
+            not bool(args.reset_corpus_state)
+            and (args.out_dir / "best_v8.pt").is_file()
             and isinstance(ckpt_best, (int, float))
             and math.isfinite(float(ckpt_best))
         ):
@@ -1863,7 +1956,11 @@ def main() -> None:
     sampler = _NonRepeatingWindowSampler(
         len(train_data), args.seq_len, seed=args.seed + start_step * 1_000_003
     )
-    if resumed_ck is not None and isinstance(resumed_ck.get("sampler_state"), dict):
+    if (
+        resumed_ck is not None
+        and not bool(args.reset_corpus_state)
+        and isinstance(resumed_ck.get("sampler_state"), dict)
+    ):
         sampler.load_state_dict(resumed_ck["sampler_state"])
     train_batch_buf = _HostBatchBuffer(int(args.batch_size), int(args.seq_len), device=device)
 
@@ -1921,7 +2018,22 @@ def main() -> None:
         # windows and the twin verdict log survive the resume - the v7
         # lineage-seeding hacks are retired
         growth_ctrl.load_state_dict(resumed_ck["growth_ctrl_state"])
-        warmstart_info["growth_ctrl_state"] = "restored"
+        if bool(args.reset_corpus_state):
+            growth_ctrl.val_window.clear()
+            growth_ctrl.train_window.clear()
+            growth_ctrl.action_window.clear()
+            growth_ctrl.pending_growth_eval = False
+            growth_ctrl.last_growth_val_loss = None
+            growth_ctrl.last_val_loss = None
+            warmstart_info["growth_ctrl_state"] = "restored_reset_corpus"
+            warmstart_info["reset_corpus_state"] = True
+            print(
+                "[v8_stage1] reset_corpus_state: cleared val/train/action windows, "
+                "pending_growth_eval, and sampler for new corpus",
+                flush=True,
+            )
+        else:
+            warmstart_info["growth_ctrl_state"] = "restored"
     else:
         warmstart_info["growth_ctrl_state"] = "fresh"
     warmup_mgr = V7ParamGroupWarmupManager(default_warmup_steps=int(args.growth_warmup_steps))
@@ -2105,6 +2217,7 @@ def main() -> None:
                 "prune_every_action": float(prune_every_action),
             },
             "optimizer_state_dict": optimizer.state_dict(),
+            "optimizer_param_names": _collect_optimizer_param_names(model, optimizer),
             "sampler_state": sampler.state_dict(),
             "lr_schedule_state": {
                 "sched_step": sched_step_val,
@@ -2131,7 +2244,14 @@ def main() -> None:
         ):
             src_f = args.out_dir / fname
             if src_f.is_file():
-                shutil.copy2(src_f, args.sync_dir / fname)
+                dst_f = args.sync_dir / fname
+                dst_tmp = args.sync_dir / f".{fname}.tmp"
+                try:
+                    shutil.copy2(src_f, dst_tmp)
+                    dst_tmp.replace(dst_f)
+                except OSError:
+                    dst_tmp.unlink(missing_ok=True)
+                    shutil.copy2(src_f, dst_f)
 
     t0 = time.perf_counter()
     bytes_done = 0
