@@ -1,4 +1,4 @@
-"""Taiji V8: endogenous dynamic growth from a clean cut (DESIGN-TAIJI-V8_20261212 v1.9).
+"""Taiji V8: endogenous dynamic growth from a clean cut (DESIGN-TAIJI-V8_20261212 v1.10).
 
 V8 is a self-contained package: the engines below are EXTRACTED copies of the
 lineage's proven machinery (owner ruling, 2026-12-13), not imports from the
@@ -28,13 +28,18 @@ Built new for V8 (landing in this package, not inherited):
   merge (M34), moment inheritance, active-slice margin-hinge P decorrelation
   loss (``compute_event_core_p_decorr_loss``), and the id-keyed twin registry.
 - ``growth_controller``: state-dependent pressure + Newey-West plateau (open
-  R2 thresholds & macro yield on merge/merge_undiff) + even/odd coherence +
-  float64 SVD with generalized Rayleigh anti-crowding d_p, persisted soft-
+  R2 thresholds, macro yield on merge/merge_undiff, balanced 6-axis tiering
+  across expr/serial/bus/window/evidence_head/cog_dim with excision tier
+  demotion, active-calibration skipping, calibration-guarded
+  ``pending_growth_eval``, and ``locked_axes`` visibility) + even/odd coherence
+  + float64 SVD with generalized Rayleigh anti-crowding d_p, persisted soft-
   backoff cooldown, twin lifecycle (`merge_dval` / `keep` / `defer` ->
   `graduate_neutral`), R2 Optimization Action (Lambda) clock, 1st-order dead-
   unit pruning & capacity-ceiling gate.
-- ``model``: capsule wrapper with full state persistence (INV-2) and twin-aware
-  equal-standing prune routing.
+- ``model``: capsule wrapper with full state persistence (INV-2), twin-aware
+  equal-standing prune routing, window-tail EMA thaw (`step_window_tail_thaw_`),
+  and per-event aligned cross-event prediction (`forward_cross_event_window`)
+  with bus/cognitive cosine + `world_up` wake-up anchor.
 """
 
 from taiji.v8.analytic_seed import (

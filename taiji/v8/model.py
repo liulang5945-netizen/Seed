@@ -211,6 +211,8 @@ class TaijiEventGraphV8(nn.Module):
         self.energy_tracker = PrefixEnergyTracker()
         self.device_profile: V7DeviceActivationProfile | None = None
         self.growth_lineage: list[dict[str, Any]] = []
+        self._window_thaw_start: int = int(c.work_buffer_cap)
+        self._window_thaw_remaining: int = 0
         self._last_enc_digest: str = self.encoder_param_digest()
 
     @property
@@ -267,6 +269,24 @@ class TaijiEventGraphV8(nn.Module):
         rate = max(0.0, min(1.0, float(ema_rate)))
         self.d_ref = (1.0 - rate) * self.d_ref + rate * float(self.cfg.d_model)
         return self.d_ref
+
+    @torch.no_grad()
+    def step_window_tail_thaw_(self, *, rate: float = 0.005, target_bias: float = -1.5) -> int:
+        """Smoothly thaw newly opened window tail biases toward `target_bias`."""
+        if self._window_thaw_remaining <= 0:
+            return 0
+        s = max(0, min(int(self._window_thaw_start), int(self.cfg.work_buffer_cap)))
+        if s >= int(self.cfg.work_buffer_cap):
+            self._window_thaw_remaining = 0
+            return 0
+        r = max(1e-5, min(0.2, float(rate)))
+        tgt = float(target_bias)
+        for bias in (self.wb_rel_bias, self.expr_plane.ctx_rel_bias):
+            if s < bias.shape[1]:
+                tail = bias[:, s:]
+                tail.copy_(torch.where(tail < tgt, (1.0 - r) * tail + r * tgt, tail))
+        self._window_thaw_remaining = max(0, int(self._window_thaw_remaining) - 1)
+        return self._window_thaw_remaining
 
     def _eff_group_units(self) -> list[int]:
         prof = self.device_profile
@@ -1642,10 +1662,16 @@ class TaijiEventGraphV8(nn.Module):
             src_n = cast(torch.Tensor, ev.get("source_n", zero_emb)).to(device=dev, dtype=dt)
             time_n = cast(torch.Tensor, ev.get("time_n", zero_emb)).to(device=dev, dtype=dt)
             drv = cast(torch.Tensor, ev.get("drives", zero_drv)).to(device=dev, dtype=dt)
+            ev_goal_raw = ev.get("goal")
+            ev_goal = (
+                ev_goal_raw.to(device=dev, dtype=dt)
+                if isinstance(ev_goal_raw, torch.Tensor)
+                else goal
+            )
             cur = self.op_event_jump(
                 cur,
                 u_n=u_n,
-                goal_n=goal,
+                goal_n=ev_goal,
                 action_n=act_n,
                 time_emb=time_n,
                 source_emb=src_n,
@@ -1656,14 +1682,15 @@ class TaijiEventGraphV8(nn.Module):
             if n_w > 0:
                 cur = self.op_work_step(
                     cur,
-                    goal=goal,
+                    goal=ev_goal,
                     source_mode=src_n,
                     n_microsteps=n_w,
                     allowed_scopes=allowed_scopes,
                     differentiable=True,
                 )
             if "target_u_next" in ev:
-                wp = self.predict_world(cur, goal, act_n, dt_ev, allowed_scopes=allowed_scopes)
+                pred_dt = max(0.0, float(ev.get("pred_horizon_dt", dt_ev)))
+                wp = self.predict_world(cur, ev_goal, act_n, pred_dt, allowed_scopes=allowed_scopes)
                 u_tgt = cast(torch.Tensor, ev["target_u_next"]).to(device=dev, dtype=dt)
                 z_tgt = (
                     u_tgt
@@ -1678,9 +1705,28 @@ class TaijiEventGraphV8(nn.Module):
                     ).mean()
                     + 3.0
                 )
-                loss_w = F.mse_loss(wp["z_next_mean"], z_tgt) + 0.25 * nll_pos
+                z_cos_loss = 1.0 - F.cosine_similarity(
+                    wp["z_next_mean"].unsqueeze(0), z_tgt.unsqueeze(0), eps=1e-6
+                ).squeeze(0)
+                loss_w = F.mse_loss(wp["z_next_mean"], z_tgt) + 0.25 * nll_pos + 0.5 * z_cos_loss
                 if u_tgt.shape[-1] == self.cfg.d_model:
-                    loss_w = loss_w + 0.5 * F.mse_loss(wp["u_next_mean"], u_tgt)
+                    d_a_w = self._eff_d_model()
+                    u_cos_loss = 1.0 - F.cosine_similarity(
+                        wp["u_next_mean"].unsqueeze(0), u_tgt.unsqueeze(0), eps=1e-6
+                    ).squeeze(0)
+                    u_recon = self.cognitive.world_up(z_tgt.detach(), out_dim=d_a_w)
+                    if d_a_w < self.cfg.d_model:
+                        u_recon = F.pad(u_recon, (0, self.cfg.d_model - d_a_w))
+                    recon_cos_loss = 1.0 - F.cosine_similarity(
+                        u_recon.unsqueeze(0), u_tgt.unsqueeze(0), eps=1e-6
+                    ).squeeze(0)
+                    loss_w = (
+                        loss_w
+                        + 0.5 * F.mse_loss(wp["u_next_mean"], u_tgt)
+                        + 0.5 * u_cos_loss
+                        + 0.25 * F.mse_loss(u_recon, u_tgt)
+                        + 0.25 * recon_cos_loss
+                    )
                 world_losses.append(loss_w)
                 if "true_duration_s" in ev:
                     _, d_l = world_duration_target_and_loss(
@@ -1704,7 +1750,7 @@ class TaijiEventGraphV8(nn.Module):
                 b_seq = [int(b) for b in ev["byte_ids"]]
                 for t_idx in range(max(0, len(b_seq) - 1)):
                     logits, expr_st = self.decode_next_byte_logits(
-                        cur, b_seq[t_idx], goal, allowed_scopes=allowed_scopes
+                        cur, b_seq[t_idx], ev_goal, allowed_scopes=allowed_scopes
                     )
                     cur.expr_state = expr_st
                     lang_losses.append(
@@ -2227,7 +2273,7 @@ class TaijiEventGraphV8(nn.Module):
 
     @torch.no_grad()
     def expand_window_neutral_(
-        self, add_patches: int, *, bias_init: float = -20.0
+        self, add_patches: int, *, bias_init: float = -14.0
     ) -> dict[str, Any]:
         add_patches = int(add_patches)
         if add_patches <= 0:
@@ -2246,6 +2292,8 @@ class TaijiEventGraphV8(nn.Module):
         self.expr_plane.expand_window_(add_patches, bias_init=bias_init)
         self.gates.window_tail_start = old_cap
         self.gates.window_tail_gate = 1.0
+        self._window_thaw_start = old_cap
+        self._window_thaw_remaining = 800
         cfg_d = self.cfg.to_dict()
         cfg_d["work_buffer_cap"] = new_cap
         self.cfg = V7GraphConfig.from_dict(cfg_d)
@@ -2278,6 +2326,8 @@ class TaijiEventGraphV8(nn.Module):
         self.expr_plane.shrink_window_(tgt)
         self.gates.window_tail_start = tgt
         self.gates.window_tail_gate = 1.0
+        self._window_thaw_start = tgt
+        self._window_thaw_remaining = 0
         self.device_profile = None
         cfg_d = self.cfg.to_dict()
         cfg_d["work_buffer_cap"] = tgt
@@ -2537,6 +2587,8 @@ class TaijiEventGraphV8(nn.Module):
             "homeostatic_gates": self.get_homeostatic_gates(),
             "energy_tracker": self.energy_tracker.state_dict(),
             "growth_lineage": copy.deepcopy(self.growth_lineage),
+            "window_thaw_start": int(self._window_thaw_start),
+            "window_thaw_remaining": int(self._window_thaw_remaining),
             "dtype": str(self.lambdas.dtype),
             "state_dict": {k: v.detach().cpu() for k, v in self.state_dict().items()},
         }
@@ -2624,6 +2676,10 @@ class TaijiEventGraphV8(nn.Module):
 
         model.load_state_dict(cap["state_dict"], strict=True)
         model.growth_lineage = copy.deepcopy(cap.get("growth_lineage", []))
+        model._window_thaw_start = max(
+            0, int(cap.get("window_thaw_start", model.cfg.work_buffer_cap))
+        )
+        model._window_thaw_remaining = max(0, int(cap.get("window_thaw_remaining", 0)))
         model.gates.load_dict(cap.get("homeostatic_gates"))
         model.energy_tracker.load_state_dict(cap.get("energy_tracker"))
         model._sync_gates_()

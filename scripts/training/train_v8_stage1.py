@@ -1885,7 +1885,13 @@ def main() -> None:
         bus_dim_step=int(args.grow_bus_step),
         max_serial_stages=int(args.grow_max_serial_stages),
         max_expr_layers=int(args.grow_max_expr_layers),
-        max_wb_cap=int(args.grow_max_wb_cap),
+        max_wb_cap=min(
+            int(args.grow_max_wb_cap),
+            max(
+                int(model.cfg.work_buffer_cap),
+                int(args.seq_len) // max(1, int(model.cfg.patch_size)),
+            ),
+        ),
         # V8 twin knobs (design v1.5/v1.6; defaults ARE the preregistration):
         twin_alpha_frac=float(args.twin_alpha_frac),
         twin_dp_crowding_beta=float(args.twin_dp_crowding_beta),
@@ -2240,6 +2246,8 @@ def main() -> None:
 
             if model.d_ref < float(model.cfg.d_model):
                 model.step_d_ref_anneal_(ema_rate=float(args.d_ref_ema_rate))
+            if getattr(model, "_window_thaw_remaining", 0) > 0:
+                model.step_window_tail_thaw_()
 
             last_step = step
             last_sched_step = sched_step
@@ -2503,6 +2511,9 @@ def main() -> None:
                         fallback_train_ce=float(losses["ce_loss"].item()),
                         step=step,
                         cur_action=cur_action,
+                        calibrating_axes=(
+                            calib_ctrl.active_calibration_axes() if calib_ctrl is not None else ()
+                        ),
                     )
                     # stage-A instrumentation (preregistered): force a twin birth
                     # at a set step - the natural scheduler can go 4-6k steps

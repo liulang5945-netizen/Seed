@@ -306,6 +306,15 @@ class V7HomeostasisController:
                     axes.add(str(comp.axis))
         return frozenset(axes)
 
+    def active_calibration_axes(self) -> frozenset[str]:
+        """Axes with an incomplete, actively settling/probing/homing calibration task."""
+        return frozenset(
+            str(task.axis)
+            for task in self.tasks
+            if not task.completed
+            and any(c.status in ("settling", "probing_down", "homing") for c in task.components)
+        )
+
     def sync_tracked_axes(self, model: Any) -> frozenset[str]:
         axes = self.active_tracked_axes()
         gates = getattr(model, "gates", None)

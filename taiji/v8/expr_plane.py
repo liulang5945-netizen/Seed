@@ -1050,7 +1050,7 @@ class V7ExpressionPlane(nn.Module):
         self.d_model = d_new
 
     @torch.no_grad()
-    def expand_window_(self, add_patches: int, *, bias_init: float = -20.0) -> None:
+    def expand_window_(self, add_patches: int, *, bias_init: float = -14.0) -> None:
         if add_patches <= 0:
             return
         old_cap = int(self.ctx_rel_bias.shape[1])

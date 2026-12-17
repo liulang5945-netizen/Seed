@@ -44,7 +44,7 @@ BUILT NEW for V8 (design v1.5/v1.6):
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, cast
 
@@ -63,6 +63,9 @@ __all__ = [
 
 def _normal_sf(z: float) -> float:
     return 0.5 * math.erfc(max(0.0, float(z)) / math.sqrt(2.0))
+
+
+_DEFAULT_EVIDENCE_DELTAS: tuple[float, ...] = (0.0, 0.05, 0.5, 0.01, 0.2, 1.0)
 
 
 def _inv_normal_sf(p: float) -> float:
@@ -1116,6 +1119,8 @@ class V7GrowthController:
             scale = max(0.25, prev * 0.5)
             cnt = self.axis_ineffective.get(axis, 0) + 1
             self.axis_ineffective[axis] = cnt
+            if self.last_grown_axis == axis:
+                self.pending_growth_eval = False
             if (
                 self.cfg.max_consecutive_ineffective_growths > 0
                 and cnt >= self.cfg.max_consecutive_ineffective_growths
@@ -1175,13 +1180,16 @@ class V7GrowthController:
         fallback_train_ce: float | None = None,
         step: int | None = None,
         cur_action: float | None = None,
+        calibrating_axes: Collection[str] = (),
     ) -> V7GrowthDecision:
         self.sync_device_stats()
         cfg = self.cfg
+        calibrating_set = frozenset(str(a) for a in calibrating_axes)
         now_action = float(self.cum_opt_action if cur_action is None else cur_action)
         self.last_val_loss = float(val_loss)
         self.last_cohort_verdicts = self._verify_cohorts(model, step)
         self._unlock_axes_on_val_shift(float(val_loss))
+        locked_snap = dict(self.axis_locked)
         interval_tr = (
             self._interval_train_sum / float(self._interval_train_count)
             if self._interval_train_count > 0
@@ -1201,6 +1209,7 @@ class V7GrowthController:
                     group_utils=utils,
                     group_coherences=cohs,
                     bus_coherence=bus_coh,
+                    locked_axes=locked_snap,
                 )
             self.cooldown_until_action = 0.0
         elif self.cooldown_rem > 0:
@@ -1212,6 +1221,7 @@ class V7GrowthController:
                 group_utils=utils,
                 group_coherences=cohs,
                 bus_coherence=bus_coh,
+                locked_axes=locked_snap,
             )
 
         self.val_window.append(float(val_loss))
@@ -1230,6 +1240,7 @@ class V7GrowthController:
                 group_utils=utils,
                 group_coherences=cohs,
                 bus_coherence=bus_coh,
+                locked_axes=locked_snap,
             )
 
         if cur_lr < cfg.min_lr_frac * max(peak_lr, 1e-12):
@@ -1240,6 +1251,7 @@ class V7GrowthController:
                 group_utils=utils,
                 group_coherences=cohs,
                 bus_coherence=bus_coh,
+                locked_axes=locked_snap,
             )
 
         use_action_x = (
@@ -1278,6 +1290,7 @@ class V7GrowthController:
         if (
             self.pending_growth_eval
             and self.last_growth_val_loss is not None
+            and self.last_grown_axis not in calibrating_set
             and (float(self.last_growth_val_loss) - rec_h) >= cfg.min_post_growth_gain
         ):
             self.pending_growth_eval = False
@@ -1302,6 +1315,7 @@ class V7GrowthController:
             "group_utils": utils,
             "group_coherences": cohs,
             "bus_coherence": bus_coh,
+            "locked_axes": locked_snap,
             "val_slope": vw["slope"],
             "val_t_ols": vw["t_ols"],
             "val_t_nw": vw["t_nw"],
@@ -1417,7 +1431,7 @@ class V7GrowthController:
             else max(cohs.values(), default=0.0)
         )
         if eff_bus_coh >= cfg.min_grad_coherence:
-            macro_dec = self._plan_macro_axis(model, base_kw)
+            macro_dec = self._plan_macro_axis(model, base_kw, calibrating_axes=calibrating_set)
             if macro_dec is not None:
                 return macro_dec
 
@@ -1451,28 +1465,74 @@ class V7GrowthController:
             cap = min(cap, rel_cap)
         return cap
 
-    def _plan_macro_axis(self, model: Any, base_kw: dict[str, Any]) -> V7GrowthDecision | None:
+    def _plan_macro_axis(
+        self,
+        model: Any,
+        base_kw: dict[str, Any],
+        *,
+        calibrating_axes: Collection[str] = (),
+    ) -> V7GrowthDecision | None:
         cfg = self.cfg
+        cal_set = frozenset(str(a) for a in calibrating_axes)
         candidates: list[tuple[int, int, str, int]] = []
         if (
             "expr_layer" not in self.axis_locked
+            and "expr_layer" not in cal_set
             and len(model.expr_plane.expr_layers) < cfg.max_expr_layers
         ):
-            candidates.append((len(model.expr_plane.expr_layers), 0, "expr_layer", 1))
+            expr_tier = len(model.expr_plane.expr_layers) + self.axis_ineffective.get(
+                "expr_layer", 0
+            )
+            candidates.append((expr_tier, 0, "expr_layer", 1))
         if (
             "serial_stage" not in self.axis_locked
+            and "serial_stage" not in cal_set
             and len(model.serial_stages) < cfg.max_serial_stages
         ):
-            candidates.append((len(model.serial_stages), 1, "serial_stage", 1))
+            serial_tier = len(model.serial_stages) + self.axis_ineffective.get("serial_stage", 0)
+            candidates.append((serial_tier, 1, "serial_stage", 1))
         hd = int(model.cfg.head_dim)
         b_step = max(
             hd,
             (int(round(cfg.bus_dim_step * self.axis_stride_scales.get("bus_dim", 1.0))) // hd) * hd,
         )
-        if "bus_dim" not in self.axis_locked and model.cfg.d_model + b_step <= cfg.max_d_model:
+        if (
+            "bus_dim" not in self.axis_locked
+            and "bus_dim" not in cal_set
+            and model.cfg.d_model + b_step <= cfg.max_d_model
+        ):
             n_heads = max(1, int(model.cfg.d_model) // max(1, hd))
             bus_tier = max(1 + self.axis_growth_counts.get("bus_dim", 0), n_heads - 6)
             candidates.append((bus_tier, 2, "bus_dim", b_step))
+        w_step = max(16, int(cfg.window_step))
+        if (
+            "window" not in self.axis_locked
+            and "window" not in cal_set
+            and model.cfg.work_buffer_cap + w_step <= cfg.max_wb_cap
+        ):
+            win_tier = max(
+                2, 1 + int(model.cfg.work_buffer_cap) // max(1, w_step)
+            ) + self.axis_ineffective.get("window", 0)
+            candidates.append((win_tier, 3, "window", w_step))
+        if (
+            "evidence_head" not in self.axis_locked
+            and "evidence_head" not in cal_set
+            and len(model.cognitive.K_heads) < cfg.max_evidence_heads
+        ):
+            ev_tier = max(2, len(model.cognitive.K_heads)) + self.axis_ineffective.get(
+                "evidence_head", 0
+            )
+            candidates.append((ev_tier, 4, "evidence_head", 1))
+        c_step = max(16, int(cfg.cog_dim_step))
+        if (
+            "cog_dim" not in self.axis_locked
+            and "cog_dim" not in cal_set
+            and model.cfg.d_cog + c_step <= min(int(cfg.max_cog_dim), int(model.cfg.d_model) // 2)
+        ):
+            cog_tier = max(
+                3, 1 + int(model.cfg.d_cog) // max(1, c_step)
+            ) + self.axis_ineffective.get("cog_dim", 0)
+            candidates.append((cog_tier, 5, "cog_dim", c_step))
         if candidates:
             candidates.sort(key=lambda item: (item[0], item[1]))
             _, _, best_axis, best_delta = candidates[0]
@@ -1481,28 +1541,6 @@ class V7GrowthController:
                 reason="pressure_plateau_confirmed",
                 axis=best_axis,
                 scalar_delta=best_delta,
-                **base_kw,
-            )
-        if (
-            "window" not in self.axis_locked
-            and model.cfg.work_buffer_cap + cfg.window_step <= cfg.max_wb_cap
-        ):
-            return V7GrowthDecision(
-                should_grow=True,
-                reason="pressure_plateau_confirmed",
-                axis="window",
-                scalar_delta=cfg.window_step,
-                **base_kw,
-            )
-        if (
-            "evidence_head" not in self.axis_locked
-            and len(model.cognitive.K_heads) < cfg.max_evidence_heads
-        ):
-            return V7GrowthDecision(
-                should_grow=True,
-                reason="pressure_plateau_confirmed",
-                axis="evidence_head",
-                scalar_delta=1,
                 **base_kw,
             )
         return None
@@ -2311,7 +2349,12 @@ class V7GrowthController:
         elif decision.axis == "window":
             events.append(model.expand_window_neutral_(decision.scalar_delta))
         elif decision.axis == "evidence_head":
-            events.append(model.grow_evidence_head_neutral_())
+            ev_idx = min(len(model.cognitive.K_heads), len(_DEFAULT_EVIDENCE_DELTAS) - 1)
+            events.append(
+                model.grow_evidence_head_neutral_(
+                    delta_init=float(_DEFAULT_EVIDENCE_DELTAS[ev_idx])
+                )
+            )
         if events:
             self.axis_growth_counts[decision.axis] = (
                 self.axis_growth_counts.get(decision.axis, 0) + 1
