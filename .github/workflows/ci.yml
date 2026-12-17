@@ -353,7 +353,12 @@ jobs:
         # （PYSEC-2025-49 路径穿越 78.1.1 修、PYSEC-2026-3447 MANIFEST.in Unicode 绕过 83.0.0 修）；
         # 该步是 continue-on-error 公告位，但按「advisory → blocking when 0 HIGH」的既定方向应清零。
         # 钉死 83.0.0（R7 纪律），后续新 CVE 显式升钉。
-        run: pip install sentencepiece pytest==9.1.1 pytest-cov==7.1.0 httpx fastapi python-multipart pydantic anyio cryptography numpy "psutil>=5.9.0,<7.0.0" ruff==0.16.4 black==26.5.1 mypy==2.3.1 pip-audit==2.10.1 pyyaml setuptools==83.0.0
+        # xxhash（2026-12-17）：`scripts/training/corpus_dedup_index.py` 模块级 `import xxhash`，
+        # 由 `tests/test_v10_corpus_adapters_dedup_20261216.py` 在**收集期**拉入。缺它时 pytest
+        # 收集整体中断（exit 2），本腿与 Windows 腿的 pytest-full / junit-faces / collection-crlf
+        # 同时判红（run 49965271872 实测，Windows 腿报同一 ModuleNotFoundError）。
+        # 钉 3.8.1＝本机记录该测试读数时所用版本（R7：钉住读数所依据的版本）。
+        run: pip install sentencepiece pytest==9.1.1 pytest-cov==7.1.0 httpx fastapi python-multipart pydantic anyio cryptography numpy "psutil>=5.9.0,<7.0.0" ruff==0.16.4 black==26.5.1 mypy==2.3.1 pip-audit==2.10.1 pyyaml setuptools==83.0.0 xxhash==3.8.1
 
       - name: Install package (editable)
         run: pip install -e . --no-deps
@@ -1116,7 +1121,10 @@ jobs:
         # named 'yaml'`。a6750cb92 曾把 pyyaml 加到 startup-smoke 的 `Install test runner`
         # ——那一步只收集 tests/seed 的单个用例，不是本腿 ⇒ 两轮读数没有变化。本行才是本腿
         # 真正装依赖的地方。
-        run: pip install sentencepiece pytest==9.1.1 pytest-cov==7.1.0 httpx fastapi python-multipart pydantic anyio cryptography numpy "psutil>=5.9.0,<7.0.0" black==26.5.1 pyyaml
+        # xxhash（2026-12-17）：与 Ubuntu 腿同一件——`corpus_dedup_index` 的模块级
+        # `import xxhash` 在收集期拉入，缺它时本腿 collection-crlf 与 pytest-windows 同时红
+        # （run 49965271872 实测）。两腿必须装同一版本，否则平台差会伪装成代码差。
+        run: pip install sentencepiece pytest==9.1.1 pytest-cov==7.1.0 httpx fastapi python-multipart pydantic anyio cryptography numpy "psutil>=5.9.0,<7.0.0" black==26.5.1 pyyaml xxhash==3.8.1
 
       - name: Install package (editable)
         run: pip install -e . --no-deps
