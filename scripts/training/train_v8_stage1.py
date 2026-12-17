@@ -175,6 +175,29 @@ def _collect_optimizer_param_names(
     ]
 
 
+def _sync_adamw_state_devices(optimizer: torch.optim.Optimizer) -> None:
+    """Ensure AdamW state tensors (especially `step` for CUDA fused=True) match param device."""
+    for pg in optimizer.param_groups:
+        need_cuda_step = bool(pg.get("fused", False)) or bool(pg.get("capturable", False))
+        for p in pg.get("params", []):
+            st = optimizer.state.get(p)
+            if not isinstance(st, dict) or not st:
+                continue
+            dev = p.device
+            for k, v in list(st.items()):
+                if not isinstance(v, torch.Tensor):
+                    continue
+                if k == "step":
+                    if (
+                        need_cuda_step
+                        and dev.type == "cuda"
+                        and (v.device != dev or v.dtype != torch.float32)
+                    ):
+                        st[k] = v.to(device=dev, dtype=torch.float32)
+                elif v.device != dev:
+                    st[k] = v.to(device=dev)
+
+
 def _load_optimizer_state_preserving_moments(
     model: TaijiEventGraphV8,
     optimizer: torch.optim.AdamW,
@@ -186,6 +209,10 @@ def _load_optimizer_state_preserving_moments(
     saved_state = saved_opt_state.get("state", {})
     if not isinstance(saved_pgs, list) or not isinstance(saved_state, dict):
         return False, 0
+
+    orig_pg_flags = [
+        (pg.get("fused"), pg.get("foreach"), pg.get("capturable")) for pg in optimizer.param_groups
+    ]
 
     if isinstance(saved_param_names, list) and len(saved_param_names) == len(saved_pgs):
         saved_by_name: dict[str, dict[str, Any]] = {}
@@ -232,6 +259,16 @@ def _load_optimizer_state_preserving_moments(
         base_pg["params"] = list(range(len(named_params)))
         try:
             optimizer.load_state_dict({"state": new_state, "param_groups": [base_pg]})
+            for pg, (f_val, fe_val, cap_val) in zip(
+                optimizer.param_groups, orig_pg_flags, strict=False
+            ):
+                if f_val is not None:
+                    pg["fused"] = f_val
+                if fe_val is not None:
+                    pg["foreach"] = fe_val
+                if cap_val is not None:
+                    pg["capturable"] = cap_val
+            _sync_adamw_state_devices(optimizer)
             return True, restored
         except (ValueError, RuntimeError):
             return False, 0
@@ -240,6 +277,16 @@ def _load_optimizer_state_preserving_moments(
         return False, 0
     try:
         optimizer.load_state_dict(saved_opt_state)
+        for pg, (f_val, fe_val, cap_val) in zip(
+            optimizer.param_groups, orig_pg_flags, strict=False
+        ):
+            if f_val is not None:
+                pg["fused"] = f_val
+            if fe_val is not None:
+                pg["foreach"] = fe_val
+            if cap_val is not None:
+                pg["capturable"] = cap_val
+        _sync_adamw_state_devices(optimizer)
         return True, len(saved_state)
     except (ValueError, RuntimeError):
         return False, 0
@@ -939,7 +986,7 @@ def _rebuild_adamw_preserving_state_v7(
                 new_st[k] = v
                 continue
             if v.ndim == 0 or v.shape == new_p.shape:
-                cloned = v.clone()
+                cloned = v.to(device=dev).clone() if v.ndim > 0 else v.clone()
                 if (
                     v.ndim > 0
                     and k in ("exp_avg", "exp_avg_sq", "max_exp_avg_sq")
@@ -1032,6 +1079,7 @@ def _rebuild_adamw_preserving_state_v7(
 
         if new_st:
             new_optimizer.state[new_p] = new_st
+    _sync_adamw_state_devices(new_optimizer)
     return new_optimizer
 
 
