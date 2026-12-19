@@ -10796,3 +10796,24 @@ eports/n33_1_01_sim.json；CPU 0.02/20。
 **4. 重启条件**：① 六门 admission/isclose 阈值在 runner 侧插桩定位并加固后（并合 D-... rerun 分类结论）；② 池机型可钉单 SKU 后；③ 任一门机制改动后各自重评。**边界**：本裁定只动 CI 编排面，不动六门自身判据与产物；六门在 Linux runner＋本机仍为强制门，机制验证不发散。
 
 **5. 分类实验受账（2026-12-11 深夜补记）**：rerun-failed 触发成功（HTTP 201）但随后被 GitHub 并发组规则取消（同组新推送使旧 pending rerun 被顶掉，run 48758108203 → completed:cancelled）——机型掷硬币的**正向分类数据未收得**；§1 的排除法证据链（代码因果/镜像/torch/清单四假设逐一排除＋腿耗时方差签名）为 D-702 的唯一依据，裁定不依赖该实验。若日后需正向分类：须在无并发推送的窗口单独 rerun，或对六门在 runner 侧插桩直接读翻转拒因（即重启条件①）。
+
+### D-20261219-703 CI 两类真红定案：族 A 六门＝动作代价取自感觉哈希驱动的 tick 跨度（评估侧改显式单位代价）；Windows 侧六条 deselect 因块标量内嵌注释从未生效（移除＋守卫补缺）
+
+**1. 红情（run 50247220157，`b651a3400`；上一红 run 50229988007，`08589cca5`）**：两腿终审表其余门全绿，唯一真红＝pytest 本体。Linux 1 条／Windows 6 条：① `test_naming_boundary_contract::test_taiji_chinese_name_and_model_identity_are_consistent`（两腿，确定性）——README 改版（`b651a3400`）把身份句换成"from-scratch byte-level neural architecture"，两份 README 的 `native cognitive model`／`原生认知模型` 计数归零；② 族 A 六门（`08589cca5` Linux 6 条红而 Windows 绿、`b651a3400` Windows 5 条红而 Linux 绿，换腿随机）——四条同报 `online structural bridge requires two applied feedbacks`，multifamily 报 `selector did not choose a group for held-out …`。
+
+**2. 六门根因（取代 D-702 的"池机型异质"与 2026-10-25 的"上游模型数值差异"两说）**：链路逐环实读——
+- 迹投影默认事件代价＝`end_tick − start_tick + 1`＝感知事件 `duration`＝当前 assembly 已持续的观察次数（`taiji/perception.py` 的 `_assembly_duration`）；
+- assembly 是否闭合由 `boundary_score >= boundary_threshold_state` 决定，`boundary_score` 是相邻两帧特征的余弦变化量、惊讶、新颖度的加权；
+- 喂进感知的感觉字节是 `seed_platform/workbench.py::_sensation`＝`sha256(工具名 + 完整返回内容)[:2] % N`——`workspace.search("taiji", ".")`、`workspace.read/stat README.md` 的返回内容就是**工作区真实文件列表与文件内容**。
+
+⇒ 工作区内容或平台一变 ⇒ 感觉字节变 ⇒ 边界判定变 ⇒ 事件跨度在 1 与 2 之间跳 ⇒ 回合代价 2.0↔3.0 ⇒ 精确压在预算 `2.0` 的刀锋上翻转。本机 (b,e) 回合四次边界分数 0.13／0.63／0.71／0.58 对阈值 0.55／0.55／0.57／0.59，最近处差 0.018，远大于浮点噪声：**不是数值舍入，是由哈希字节决定的掷硬币**，任何容差都修不到。线程数 1／2／4 下全部读数逐位相同，排除归约顺序；2026-10-25 的插桩读数 `resource_cost=3.0`（整整多一个单位）与此吻合。`08589cca5` 与 `b651a3400` 都是改了仓库内容的纯文档提交，翻红不是巧合。
+
+**3. 修复（评估侧；不动核心库，不放宽任何阈值、比较符或断言）**：`eval_taiji_interaction_groups._run_workbench_episode` 经投影 API 既有的 `resource_cost_by_event_id` 参数，给每次执行的 Workbench 动作显式记 1 个资源单位（实跑与重放两处投影同改）。证据代价由评估声明，不再由感知推导。新增回归钉 `test_workbench_action_cost_is_stated_not_perceived`（把 `_predictive_signal` 钉成永不闭合 ⇒ 原生事件跨度真的被拉长，断言代价仍为 `[1.0, 1.0]`）；未修复代码上该测试实跑得 `[3.0, 4.0]` 红，证明钉子是活的。
+
+**4. 验收（干净 LF worktree，CI 同构）**：改动前后对家族 11 个评估取摘要——1126 个投影回合中恰 12 个（`future-abce`／`future-acde` 留出格 × 实跑/重放）由 `(1,1,1,2)` 变 `(1,1,1,1)`，其余逐位不变；11 个门全绿；10 个报告摘要逐位不变（continuous growth 亦不变）；同进程 A/B（代价规则开／关）对 continuous growth 与 online bridge 零字段差异，三域治理唯一差异＝报告内嵌的墙钟 `duration_ms`。定向 30 条（六门＋multifamily＋workbench 语料＋命名＋身份）绿；全仓 ruff／B,SIM／black（2944 文件）／冻结标记审计过。`controller.maximum_resource_cost = 4.0`（owner 2026-10-25 裁定 (i)）保持不动以维持报告字节；其前提已被本条取代，是否收回 2.0 归 owner。
+
+**5. D-702 从未生效（独立缺陷）**：12-11 追加的六条 Windows 侧 `--deselect` 连同说明写在了 `DSH_CI_DESELECT: >-` 块标量**内部**。标量里的 `#` 是值而不是 YAML 注释，被折叠进同一条命令行；shell 把 `#` 到行尾当注释——run 50247220157 Windows 腿实际命令行 20,325 字符，第 18,708 列起即该说明，其后六条 `--deselect` 全部被丢弃，命令照常成功退出。`#` 之前 149 条，与 Linux 腿相同（日志实读）。当时验收的 `verify_ci_deselect_list.py`（155 条）与契约测试 13/13 核的是 YAML 文本里的行，不是有效命令。
+
+**6. 处置**：D-702 自带的重启条件①（定位并加固）与③（机制改动后重评）已满足 ⇒ 移除死清单，两腿清单恢复逐条恒等（YAML 解析后各 149 条、相同）；六门在两腿照常全跑——它们本来就在 Windows 腿跑着，移除不改变实际执行集。`verify_ci_deselect_list.py` 新增 `embedded_comment_words`：块标量内以 `#` 开头的词 ⇒ exit 2（fail-closed，不再往下凑命中）；对 HEAD 版 ci.yml 命中 18 行（1053–1070），修复版 0；契约测试 13→16。真实守卫实跑：149 条、MISS 0／NOFILE 0／UNCOLLECTABLE 0、exit 0。命名契约：两份 README 首句并回受守护的身份句（规范文档 §0 与测试均未动——测试是防回退的护栏，缺的是文档）。
+
+**7. 归因与边界**：**是架构问题，但出在证据通路而不是判定逻辑**——把感知 tick 跨度当作动作的资源度量，会使一切以它为输入的预算比较继承"由工作区内容哈希决定"的不确定性。核心库里 `percept.duration` 与 `resource_cost` 默认投影之间的这层耦合本轮未动（会改变产品感知编码与多份封存报告），是否处理归 owner。附带观察：三域治理报告嵌入墙钟 `duration_ms`，报告摘要逐次运行不同（门只读 gate／metrics，不影响 CI）。**能签**：六门代价不再随工作区内容或平台漂移（回归钉在位）；D-702 未生效的事实与原因；两腿清单恒等。**不能签**：六门在 runner 上必然全绿——工作区哈希耦合在本家族之外是否还有同型消费者未普查，CI 结果另记。

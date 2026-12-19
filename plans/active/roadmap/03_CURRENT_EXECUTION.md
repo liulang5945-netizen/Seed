@@ -171,6 +171,18 @@
 
 **头条状态（2026-11-04，语义身份）：** 身份从“字节绑定”改为“语义哈希”：组成项是图名/契约、配置常量、模块清单、`routing_rule_version`、解码与路由规则、输入白名单、参数名/形状/dtype、声明可塑归属；`source_sha` 与 `weights_sha256` 只记录不决定身份。black-100 合并后 v1 字节摘要从 964a8c68… 漂到 1af63213…，但 `candidate_sha_v2` 恒为 773dcec2…。零更新等价探针（[报告](../../../reports/taiji_selection_routing_17_2r_format_equivalence_20261104.json)）全部逐位一致，60.80 CPU / 62.80 wall、0 优化器步、0 训练更新、0 confirm 读取；四份 2026-11-03 证据维持原字节与有效性（T3 v3 720/720、17.4 v2、新价、17.2R），身份登记见[注册报告](../../../reports/taiji_selection_routing_17_2r_identity_20261104.json)。17.5 的 checkpoint 保存/恢复复验已通过，六格跑完并结案为负结果（见下条 17.7）。本页是按时间追加的流水，旧条目里的“唯一阻塞/唯一下一步”均已被最新条目覆盖。
 
+## 2026-12-19 CI 两类真红定案与修复（0 训练 / 0 confirm）
+
+run `50247220157`（`b651a3400`）与 run `50229988007`（`08589cca5`）的 pytest 红逐条定性并处置，详见 [D-20261219-703](../../reference/DECISION-LEDGER_20261109.md) 与 [CI 浮点证据包 §六](11_CI_FLOAT_EVIDENCE_FOR_OWNER_20261025.md)。
+
+- **文档漏守护句（1 条，两腿，确定性）**：README 改版把身份句换成了技术定位句，两份 README 的 `native cognitive model`／`原生认知模型` 计数归零。首句并回受守护的身份句；规范文档 §0 与测试未动。
+- **族 A 六门（换腿随机）**：根因＝动作的 `resource_cost` 取自感知事件的 tick 跨度，而 assembly 边界由工具结果的感觉哈希（`sha256(工具名 + 返回内容)`）驱动——工作区内容或平台一变，跨度就在 1 与 2 之间跳，回合代价在预算 `2.0` 的刀锋上翻转。与浮点舍入、BLAS、runner 机型都无关（线程数 1／2／4 读数逐位相同；最近一次边界判定差 0.018）。两次翻红都紧跟改动仓库内容的纯文档提交。
+- **修复（评估侧）**：`_run_workbench_episode` 给每次执行的 Workbench 动作显式记 1 个资源单位；阈值、比较符、断言、契约钉均未放宽。回归钉 `test_workbench_action_cost_is_stated_not_perceived` 在未修复代码上实跑 `[3.0, 4.0]` 红。
+- **本机读数（干净 LF worktree）**：家族 11 个评估、1126 个投影回合，改动前后仅 12 个留出投影的代价由 2 变 1，报告摘要逐位不变；定向 30 条与守卫／身份／命名 29 条全绿；全仓 ruff／B,SIM／black／冻结标记审计过。
+- **D-702 未生效**：2026-12-11 的 Windows 侧六条 deselect 把说明写进了 `DSH_CI_DESELECT` 块标量内部，shell 把 `#` 到行尾当注释，六条条目从未进入过命令行（run 日志第 18,708 列起实读）。已按其自带的重启条件移除，两腿清单恢复逐条恒等（各 149 条）；`verify_ci_deselect_list.py` 新增内嵌注释检查（exit 2），契约测试 13→16。
+- **归 owner 两点**：裁定 (i) 的预算 4.0 是否收回 2.0（会改该报告的 checkpoint 摘要字段）；`percept.duration` 兼作资源度量这层核心耦合是否解耦。
+- **唯一下一步**：等本提交的 CI 两腿终审表，确认六门与命名契约在 runner 上转绿；若仍红，先读拒因读数，不再叠加容差。
+
 ## 2026-11-11 CI 单测 7 条定性收口（0 训练 / 0 confirm）
 
 最新完成 run `42979760915` 的 8 条单测红，除文档链（HEAD 已修）外逐条定性并处置，详见 [D-20261111-07](../../reference/DECISION-LEDGER_20261109.md) 与 [SPEC-CI_QUALIFICATION_20261111](../../reference/SPEC-CI_QUALIFICATION_20261111.md)。

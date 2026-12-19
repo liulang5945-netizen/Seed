@@ -994,6 +994,20 @@ checkpoint 载荷。全量回归 2335 passed / 0 failed 作为该改动的验收
 ② 对 `_estimate_pair` / `select` 的阈值比较引入显式容差或确定性 tie-break（需预注册式审慎）；
 ③ 给这 2 项 `xfail(strict=False)` 并注明「3.10 已知数值差异」（会弱化该腿门禁，需明确认可）。
 
+**✅ 2026-12-19 结案（[D-20261219-703](../../reference/DECISION-LEDGER_20261109.md)，
+读数见 [CI 浮点证据包 §六](11_CI_FLOAT_EVIDENCE_FOR_OWNER_20261025.md)）**：这两项
+（及同族的 structural-gain 门）翻转的量**不是** 1e-12 级的浮点差——是 `resource_cost`
+本身在整一个 tick 上移动。它的来源是感知事件的 tick 跨度（当前 assembly 的长度），
+而 assembly 边界由工具结果的感觉哈希驱动，所以随工作区内容与平台漂移：本节 09-15
+的诊断把刀锋找对了（`resource_cost == budget`），只是把移动量估成了 ±1e-12。
+
+修复落在评估侧：`_run_workbench_episode` 给每次执行的 Workbench 动作显式记 1 个资源
+单位（`project_native_adapter_episode` 既有的 `resource_cost_by_event_id` 参数），
+`resource_cost == budget` 因此恒为精确的 `2.0 == 2.0`。本节上面两处容差
+（`_BUDGET_ULP_TOLERANCE`、`ADMISSION_FLOAT_TOLERANCE`）与其边界契约钉原样保留——
+它们钉的语义是对的，只是从来不是翻红的原因。**未做**：候选处置 ①–③ 均不再需要；
+`_snap_cancel_residual` 与两处容差是否保留为纯防御，归 owner。
+
 ### 4.3 两项交接债（2026-09-15 发现，**未处理**）
 
 #### （一）7 个文件的 black 格式债与锚点契约冲突

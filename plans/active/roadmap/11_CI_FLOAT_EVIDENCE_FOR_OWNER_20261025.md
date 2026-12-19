@@ -2,6 +2,11 @@
 
 > 文档状态：[证据] — 只作机器读数；不发布当前队首。
 
+> 2026-12-19 **根因定案**：族 A 六门的翻红既不是浮点噪声、也不是 runner 机型——动作的
+> `resource_cost` 取自感知事件的 tick 跨度，而跨度由工具结果的感觉哈希驱动；已在评估侧
+> 改为显式单位代价。§二、§三的归因自此被取代，定案见 §六与
+> [D-20261219-703](../../reference/DECISION-LEDGER_20261109.md)。
+
 状态：**owner 已于 2026-10-25 裁定方案乙并实施**（admission 阈值判定改
 `math.isclose` 相对容差，`taiji/interaction_group_online.py` 的
 `ADMISSION_FLOAT_TOLERANCE = 1e-12`；族 A 全部 8 条 deselect 同日摘除，
@@ -110,3 +115,50 @@ admission.reason 与三阈值读数）已在其树上，下次翻红直接读出
 - 建议批次：①N1 训练链（PLAN-N1-0xx～1xx，约 120 份，模板化程度最高）；
   ②N1 run/N3/N5 面（约 80 份）；③C2/N02/N3 裁定书（约 24 份，需逐份语义核）。
   每修一份即从 FROZEN_INVISIBLE 白名单删除对应名（棘轮只许单向收紧）。
+
+## 六、2026-12-19 根因定案：代价取自感觉哈希驱动的 tick 跨度
+
+**现象**：`08589cca5`（纯文档提交）使 Linux 腿六门红、Windows 腿绿；`b651a3400`
+（README 改版）使 Windows 腿五门红、Linux 腿绿。相邻两个提交换腿换方向，且都
+刚好改动了仓库里的文件。
+
+**链路（逐环实读，不是推断）**：
+
+| 环 | 位点 | 事实 |
+|---|---|---|
+| 感觉字节 | `seed_platform/workbench.py::_sensation` | `sha256(工具名 + 完整返回结果)[:2] % N`；`workspace.search`／`read`／`stat` 的返回结果就是工作区的真实文件列表与内容 |
+| 边界判定 | `taiji/perception.py::_predictive_signal` | `boundary_score >= boundary_threshold_state`；分数是余弦变化量、惊讶、新颖度的加权和 |
+| 事件跨度 | `LearnedPerception.observe` → `adapter._record_percept_lineage` | `duration = _assembly_duration`（自上一边界以来的观察次数），`start_tick = tick − duration + 1` |
+| 迹代价 | `taiji/interaction_groups.py::project_native_adapter_episode` | 未显式给代价时取 `max(1, end_tick − start_tick + 1)` |
+| 准入 | `InteractionGroupOnlineLearner._rejection_reason` | `resource_cost > 2.0` 即拒 ⇒ `_run_online_feedbacks` 报 `requires two applied feedbacks` |
+
+本机 (b,e) 回合的读数：边界分数 0.130／0.629／0.707／0.576，阈值 0.550／0.550／
+0.573／0.594，事件跨度 `[1-1] [1-2] [3-3] [4-4]`——被归属的两个动作事件各跨 1 tick，
+合计恰好 `2.0 == 2.0`。最近的一次判定差 0.018，**不是浮点噪声**；torch 线程数取
+1／2／4，全部读数逐位相同。
+
+**对既有归因的裁定**：
+
+- §二「跨平台浮点在阈值附近算出微小负值」——不成立。三个阈值门的真实边距分别是
+  interaction 0.5、uncertainty 0.04–0.06、cost 0.0；容差 1e-12 碰不到真正会动的量。
+- §三「resource_cost=3.0 精确超预算 2.0」——读数正确，是本轮定案的起点；但
+  「上游模型数值的平台差异改变 select 候选致 episode 消耗摆动」不成立：候选没变，
+  变的是某个事件多跨了 1 tick。
+- [D-20261211-702](../../reference/DECISION-LEDGER_20261109.md)「池机型异质」——被取代：
+  12-18 的 Linux 腿也红，且两次翻红都紧跟改动仓库内容的提交。
+- 2026-09-15 的诊断（9/9 case 边距为 0）——刀锋找对了，只是把移动量估成了 ±1e-12；
+  实际移动是整一个 tick。
+
+**修复**：`scripts/training/eval_taiji_interaction_groups.py::_run_workbench_episode` 经
+`project_native_adapter_episode(resource_cost_by_event_id=…)` 给每次执行的 Workbench
+动作记 1 个资源单位。阈值、比较符、契约测试与 owner 2026-10-25 的预算裁定 (i) 均未改动。
+回归钉：`tests/taiji_native/test_interaction_group_workbench.py::test_workbench_action_cost_is_stated_not_perceived`
+（未修复代码上实跑 `[3.0, 4.0]` 红）。
+
+**留给 owner 的两点**：
+
+1. 裁定 (i)（`controller.maximum_resource_cost = 4.0`）的前提已不存在：扩展相两轮
+   回合的代价现在恒为 2.0。收回 2.0 会改变该报告的 checkpoint 摘要字段，故本轮未动。
+2. 核心层的耦合未动：`percept.duration` 既是"这段感知持续了多久"，又经默认投影成了
+   "这个动作花了多少资源"。任何把 tick 跨度当资源量的消费者，都会继承工作区内容哈希
+   带来的不确定性。是否在核心层把两者解耦，归 owner。
