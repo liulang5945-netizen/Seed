@@ -104,9 +104,6 @@ jobs:
           from taiji.native_local_relation_evidence_candidate import LocalRelationEvidenceCandidate
           from tests.taiji_native._native_relation_fixtures import contextual_parent
 
-          FLOAT32_EPS = 1.1920928955078125e-07
-
-
           def reading(block):
               rows = block.detach().reshape(block.shape[0], -1)
               differing = [i for i in range(rows.shape[0]) if not torch.equal(rows[i], rows[0])]
@@ -131,23 +128,30 @@ jobs:
               observed = model.local_features(b"bravo uses copper.")[-1:]
               many = observed.expand(len("bravo uses copper."), -1) @ question_features.T
               single = (observed @ question_features.T).expand_as(many)
+              readings = [reading(block) for block in blocks]
               payload = contextual_parent()
+              per_seed = []
               for seed in (11, 12, 13):
                   seeded, _ = transfer.migrate(payload, seed)
                   engineering.prepare(seeded)
                   tape = seeded.evidence(engineering.SESSIONS[0], terminal_per_source=True)
-                  blocks = blocks + seeded.relation_inputs(tape, engineering.QUESTIONS[0])
-              readings = [reading(block) for block in blocks]
+                  group = [
+                      reading(block)
+                      for block in seeded.relation_inputs(tape, engineering.QUESTIONS[0])
+                  ]
+                  per_seed.append(max(item[0] for item in group))
+                  readings.extend(group)
               spread = max(item[0] for item in readings)
               magnitude = max(item[1] for item in readings)
               rows = sorted({index for item in readings for index in item[2]})
               print(
-                      f"PROBE {tag} aten={torch.backends.cpu.get_cpu_capability()}"
-                      f" blocks={len(readings)} spread={spread:.6e} magnitude={magnitude:.6f}"
-                      f" relative_ulp={spread / max(magnitude, 1e-30) / FLOAT32_EPS:.2f}"
-                      f" rows_differing={rows}"
-                      f" single_vs_many={float((single - many).abs().max()):.3e}"
-                  )
+                  f"PROBE {tag} aten={torch.backends.cpu.get_cpu_capability()}"
+                  f" spread={spread:.3e} unseeded={max(item[0] for item in readings[:2]):.3e}"
+                  f" seeded={['%.1e' % value for value in per_seed]} magnitude={magnitude:.3f}"
+                  f" rows_differing={rows}"
+                  f" single_vs_many={float((single - many).abs().max()):.3e}"
+                  f" align64_observed={observed.data_ptr() % 64} align64_out={many.data_ptr() % 64}"
+              )
 
 
           if __name__ == "__main__":
@@ -166,8 +170,9 @@ jobs:
             env "$@" python "$OUT/probe.py" 2>&1 | grep '^PROBE' || echo "PROBE variant=$label failed to run"
             for ((i = 1; i <= REPEATS; i++)); do
               log="$OUT/${label}_$i.log"
-              env "$@" python -m pytest "$CONTRACT_A" "$CONTRACT_B" -q --tb=long -p no:cacheprovider > "$log" 2>&1
-              code=$?
+              # GitHub 的 bash 带 -e：用例红是预期读数，不能让 shell 在这里退出。
+              code=0
+              env "$@" python -m pytest "$CONTRACT_A" "$CONTRACT_B" -q -vv --tb=long -p no:cacheprovider > "$log" 2>&1 || code=$?
               echo "READING variant=$label repeat=$i pytest_exit=$code verdict=$(tail -n 1 "$log")"
             done
           }
@@ -176,6 +181,7 @@ jobs:
             run_variant aten-default ATEN_CPU_CAPABILITY=default
             run_variant aten-avx2 ATEN_CPU_CAPABILITY=avx2
             run_variant mkl-avx2 MKL_ENABLE_INSTRUCTIONS=AVX2
+            run_variant mkl-avx512 MKL_ENABLE_INSTRUCTIONS=AVX512
             run_variant mkl-sse4_2 MKL_ENABLE_INSTRUCTIONS=SSE4_2
           fi
           echo "--- assertion payloads (empty means every run passed) ---"
