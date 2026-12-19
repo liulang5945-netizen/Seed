@@ -174,7 +174,7 @@ admission.reason 与三阈值读数）已在其树上，下次翻红直接读出
 - 另：D-20261211-702 的处置（移除从未生效的六条 Windows 侧 deselect，两腿清单恒等
   149＝149）批准保留，该条就此关闭。
 
-## 七、relation 两测：取证死锁与取证工具（2026-12-20，[D-20261220-705](../../reference/DECISION-LEDGER_20261109.md)）
+## 七、relation 两测：取证死锁、取证工具与读数（2026-12-20，[D-20261220-705](../../reference/DECISION-LEDGER_20261109.md)）
 
 §一的 relation 两测与 §六的六门**不同因**：它们不走 Workbench／感知／迹投影，门是
 `torch.equal`——`relation_inputs(terminal_per_source=True)` 的各行逐位相等
@@ -184,25 +184,51 @@ admission.reason 与三阈值读数）已在其树上，下次翻红直接读出
 **死锁**：D-08 把读数来源写成"下一次 CI 若这两条红"。两条测试在两腿都是 deselect
 条目，CI 上不跑，红不会发生，读数自 11-11 起取不到。
 
-**机理（读码）**：终局门把末行 `expand` 成 L 行再做矩阵乘。行间逐位相等依赖 GEMM
-内核对所有行走同一条求和路径——这是内核实现性质，不是机制的数学性质。
-
-**本机读数（AMD／Windows／torch 2.13.0+cpu MKL，2026-12-19／20）**：
-
-| 设置 | 行间偏差 | 同一行按 1 行对 18 行 GEMM 计算的差 |
-|---|---|---|
-| `ATEN_CPU_CAPABILITY` default／avx2／avx512 × `MKL_ENABLE_INSTRUCTIONS` SSE4.2／AVX／AVX2／AVX512（9 组） | 全部 0 | 2.98e-08–8.94e-08（约 0.5–1.5 个 float32 ULP） |
-
-两条用例本机 2 passed。会红的 Ubuntu runner 上的真值未取到。
+**机理（读码）**：终局门把末行 `expand` 成 L 行再做矩阵乘与行内函数。行间逐位相等
+因此依赖数值内核对所有行走同一条求和路径——这是内核实现性质，不是机制的数学性质。
+块形状 18×18＝16 个 embedding 列（同一行的展开）＋`confidence`＋`expected` 两列（来自矩阵乘）。
 
 **取证工具**：`.github/workflows/relation-gate-forensics.yml`（`workflow_dispatch`，
 不进 CI 门，job 级 `continue-on-error`）。Actions → relation-gate-forensics → Run
 workflow：五种 runner（`ubuntu-latest`／`24.04`／`22.04`／`24.04-arm`／`windows-latest`）
-各跑 5 条内核路径 × N 遍。日志里读 `PROBE` 行（分阶段读数）与 `READING` 行（两条用例
-的退出码），断言载荷在 `--- assertion payloads ---` 之后，原始日志在产物
+各跑 6 条内核路径（x86；ARM 只跑 native）× N 遍。日志里读 `PROBE` 行（分项探针：
+不设种子的块、三个固定种子的块各自的行间偏差）与 `READING` 行（两条用例的退出码），
+断言载荷在 `--- assertion payloads ---` 之后，原始日志在产物
 `relation-gate-forensics-<os>`（保留 90 天）。多跑几次可采到 runner 池里的不同机型。
 
-**读数到手后的裁定（归 owner，沿用 D-08 §4）**：偏差在 1 ULP 量级且只有尾部行不同 ⇒
-浮点归约噪声，给门设与 dtype 相关的容差并走 rebaseline；偏差远大于 ULP 或行间呈
-结构性依赖 ⇒ 判真错、修 `relation_inputs`。第三条路同归 owner：终局门改为末行只算
-一次再 expand 结果——数学语义不变，属动冻结旧核心。
+**本机读数（AMD／Windows／torch 2.13.0+cpu MKL）**：`ATEN_CPU_CAPABILITY` ×
+`MKL_ENABLE_INSTRUCTIONS` 9 组开关下行间偏差全部为 0，复现不出 Ubuntu 的红；同一行按
+1 行对 18 行 GEMM 计算相差 2.98e-08–1.79e-07——逐位结果确实随内核路径变。
+
+**runner 读数（run `50510308566` 每路径 1 遍；run `50511609360` 每路径 5 遍）**：
+
+| runner | CPU | 不设种子的一条：红／跑 | 种子固定的一条：红／跑 | 偏差签名 |
+|---|---|---|---|---|
+| ubuntu-latest | 首轮 Intel Xeon 8573C；次轮 AMD EPYC 9V45 | 19／31 | 1／31（首轮落在 Intel 机） | 行 16、17 |
+| ubuntu-24.04 | AMD EPYC 9V45 | 20／31 | 0／31 | 首轮探针 1.19e-07，行 16、17 |
+| ubuntu-22.04 | AMD EPYC 9V45（首轮）／9V74（次轮） | 19／32 | 0／32 | 行 16、17 |
+| ubuntu-24.04-arm | Neoverse（SVE128） | 0／8 | 0／8 | 0 |
+| windows-latest | x64（两轮分别报 AVX2、AVX512 能力） | 0／45 | 0／45 | 0（6 条内核路径全 0） |
+
+Linux x86 合计 104 次里 59 次红，58 次是不设种子的一条、1 次是种子固定的一条（首轮
+Intel 机）。每一次失败的载荷完全同型：`spread` 只取 2.98e-08 或 5.96e-08（float32 在
+0.25–0.5、0.5–1 两个区间的 1 个 ULP），`flat_index = 305`（第 16 行、`expected` 列）。
+次轮探针里三个固定种子的块在 AMD 机上逐次为 0，非零读数全部来自不设种子的块——
+差不差最后一位取决于操作数数值。`ATEN_CPU_CAPABILITY`、`MKL_ENABLE_INSTRUCTIONS`
+的 6 组开关都不改变结论：它是 Linux x86_64 构建上的普遍性质，不是某一个指令集内核独有。
+
+**定性（依 D-08 §4 的判别规则）**：**浮点归约噪声**——偏差是 1 个 ULP、只落在矩阵乘
+M 维的尾部两行、随操作数数值与平台构建而现、Windows 与 ARM64 上为 0；行间没有任何
+结构性依赖。"行间确有依赖 ⇒ 判真错"一支被排除。
+
+**裁定（归 owner）**：
+
+- **甲（推荐）**：给门设与 dtype 相关的容差并走 rebaseline 记账，随后摘除两条
+  deselect（清单 149→147，须本机与 CI 双绿）。建议把门拆成两半：前 16 列是同一行的
+  展开，保持逐位相等；末两列来自矩阵乘，要求 `|Δ| ≤ 4·eps·max(1, |值|)`（float32 下
+  4.77e-07；实测最大 5.96e-08，探针里最大 1.19e-07，余量 ≥ 4 倍）。零核心改动。
+- **乙**：改 `relation_inputs`，终局行只算一次再 expand 结果——行间相等由构造保证，
+  数学语义不变；但现机上的逐位输出会差最后一位（1 行对 18 行 GEMM 实测相差最高
+  1.79e-07），属动冻结旧核心与封存证据的可比性。
+- **丙**：维持 deselect，只更正归因。代价是两条用例里的 credit-cut 梯度断言在 CI 上
+  继续不被验证。

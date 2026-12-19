@@ -10844,12 +10844,14 @@ eports/n33_1_01_sim.json；CPU 0.02/20。
 - **已知（本机读数，2026-12-19／20）**：AMD 机器／Windows／torch 2.13.0+cpu（MKL），`ATEN_CPU_CAPABILITY` default／avx2／avx512 × `MKL_ENABLE_INSTRUCTIONS` SSE4.2／AVX／AVX2／AVX512 共 9 组，两条用例的设置下行间偏差全部为 0；但同一行按 1 行 GEMM 与按 18 行 GEMM 计算相差 2.98e-08–8.94e-08（约 0.5–1.5 个 float32 ULP）⇒ 逐位结果确实随内核路径变。两条用例本机 2 passed（约 10 秒）。
 - **未知**：会红的 Ubuntu runner 上的 `spread`／`magnitude` 与偏差落在哪些行——本机复现不出，只能到 runner 上取。
 
-**3. 处置**：新增 `.github/workflows/relation-gate-forensics.yml`（`workflow_dispatch`；`permissions: contents: read`；job 级 `continue-on-error`）。matrix＝`ubuntu-latest`／`ubuntu-24.04`／`ubuntu-22.04`／`ubuntu-24.04-arm`（另一套指令集的 GEMM 内核）／`windows-latest`（对照组）；每机跑 5 条内核路径 × N 遍（默认 3），先出分阶段探针读数（`PROBE` 行：总偏差、相对 ULP、偏差行号、1 行对 18 行 GEMM 的差），再原样跑两条用例，断言载荷与原始日志留在日志与 90 天产物里。先例＝`equivalence-deep.yml`（D-20261111-03）。**零门禁改动**：不进 CI、不改 deselect 清单、不改阈值、不改两条测试与核心代码。本机干跑（三段步骤脚本从 YAML 读出、经管道原样执行）：探针 5 条路径全部出数，两条用例 5/5 绿；干跑抓出并修掉探针里一处 `str` 未转 `bytes` 的错。**首推（`10b25353a`）仍被 GitHub 判"工作流文件无效"**（run `50509394311`：名字显示为文件路径的 failure 伪 run）——job 级 `env` 引用了 `${{ runner.temp }}`，而该键的上下文白名单不含 `runner`；PyYAML 与本机干跑都拦不住这一类错误。改用 `$RUNNER_TEMP` 后重推，并把"推送后查伪 run"写进 [CI 契约规则](../../docs/CI_CONTRACT_RULES.md) 第 0 节。
+**3. 处置**：新增 `.github/workflows/relation-gate-forensics.yml`（`workflow_dispatch`；`permissions: contents: read`；job 级 `continue-on-error`）。matrix＝`ubuntu-latest`／`ubuntu-24.04`／`ubuntu-22.04`／`ubuntu-24.04-arm`（另一套指令集的 GEMM 内核）／`windows-latest`（对照组）；每机跑 6 条内核路径（x86；ARM 只跑 native）× N 遍（默认 3），先出分项探针读数（`PROBE` 行：行间偏差、偏差行号、不设种子与三个固定种子各自的读数、1 行对 18 行 GEMM 的差），再原样跑两条用例，断言载荷与原始日志留在日志与 90 天产物里。先例＝`equivalence-deep.yml`（D-20261111-03）。**零门禁改动**：不进 CI、不改 deselect 清单、不改阈值、不改两条测试与核心代码。本机干跑（三段步骤脚本从 YAML 读出、经管道原样执行）：探针 5 条路径全部出数，两条用例 5/5 绿；干跑抓出并修掉探针里一处 `str` 未转 `bytes` 的错。**首推（`10b25353a`）仍被 GitHub 判"工作流文件无效"**（run `50509394311`：名字显示为文件路径的 failure 伪 run）——job 级 `env` 引用了 `${{ runner.temp }}`，而该键的上下文白名单不含 `runner`；PyYAML 与本机干跑都拦不住这一类错误。改用 `$RUNNER_TEMP` 后重推，并把"推送后查伪 run"写进 [CI 契约规则](../../docs/CI_CONTRACT_RULES.md) 第 0 节。
 
-**4. 读数到手后的裁定框架（沿用 D-08 §4，归 owner）**：
+**4. 裁定（归 owner；框架沿用 D-08 §4，读数见第 6 节）**：
 
-- `spread / magnitude` 在 1 ULP 量级、且只有尾部行不同 ⇒ 浮点归约噪声 ⇒ 给门设与 dtype 相关的容差，并走 rebaseline 记账；
-- 偏差远大于 ULP、或行间呈结构性依赖 ⇒ 判真错，修 `relation_inputs`；
-- 不依赖读数的第三条路（同归 owner）：终局门改为"末行只算一次、再 expand 结果"，行间相等由构造保证——数学语义不变，但在现机上的逐位输出可能差最后一位，属动冻结旧核心。
+- **甲（读数所支，推荐）**：浮点归约噪声 ⇒ 给门设与 dtype 相关的容差，并走 rebaseline 记账；随后摘除两条 deselect（149→147，须本机与 CI 双绿）。建议前 16 列（同一行的展开）保持逐位相等，末两列（矩阵乘来的 `confidence`／`expected`）要求 `|Δ| ≤ 4·eps·max(1, |值|)`——float32 下 4.77e-07，对实测最大 5.96e-08（探针 1.19e-07）余量 ≥ 4 倍。零核心改动。
+- **乙**：改 `relation_inputs`，终局行只算一次再 expand 结果——行间相等由构造保证，数学语义不变；但现机上的逐位输出会差最后一位（1 行对 18 行 GEMM 实测相差最高 1.79e-07），属动冻结旧核心与封存证据的可比性。
+- **丙**：维持 deselect、只更正归因；代价是两条用例里的 credit-cut 梯度断言在 CI 上继续不被验证。
 
 **5. 同批更正（注释与文档，零行为改动）**：`ci.yml` 三处与现状不符的注释标注今况（"方案乙本体对族 A 其余 7 条生效且已实证"、"族 A 第五例 7 条已摘除"、3.10 腿"因浮点/容器迭代边界"）；[CI 契约规则](../../docs/CI_CONTRACT_RULES.md) 同步（第 1 节改正族 A 的事故归因并新增第 6 条显式传代价、第 4 节新增块标量内嵌注释纪律、第 6 节补 2026-12-19 修绿账）；读数入口与裁定框架记入[CI 浮点证据包 §七](../active/roadmap/11_CI_FLOAT_EVIDENCE_FOR_OWNER_20261025.md)。
+
+**6. 读数（2026-12-20，run `50510308566` 与 `50511609360`；表见证据包 §七）**：Linux x86 runner 104 次里 59 次红——58 次是不设种子的 `test_relation_credit_cut_terminal_sources_and_reuse`，1 次是种子固定的 `test_each_seed_terminal_and_cut_observation_branch`（首轮落在 Intel Xeon 8573C 机）；Windows x64 45 次、Linux ARM64 8 次全绿。每一次失败的载荷同型：`spread` 只取 2.98e-08 或 5.96e-08（float32 的 1 个 ULP），`flat_index = 305`（第 16 行、`expected` 列）；探针定位在矩阵乘 M 维的尾部两行（18＝16＋2）。次轮探针里三个固定种子的块在 AMD 机上逐次为 0，非零读数全部来自不设种子的块——差不差最后一位取决于操作数数值；`ATEN_CPU_CAPABILITY`／`MKL_ENABLE_INSTRUCTIONS` 六组开关不改变结论。按第 4 节的判别规则，这是**浮点归约噪声**，"行间确有依赖"一支被排除；裁定归 owner，本条未动任何判据。第二轮才取全六条内核路径的对照：首轮因 GitHub 的 `bash -e` 在第一红处中止，已修（`9eafb9723`，本机以同款 `-e -o pipefail` 并模拟红跑通）。
