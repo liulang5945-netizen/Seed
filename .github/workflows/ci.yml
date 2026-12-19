@@ -55,6 +55,14 @@ jobs:
     # 本体对族 A 其余 7 条生效且已实证，红绿语义钉在
     # test_interaction_group_online 的
     # test_online_admission_thresholds_absorb_cross_platform_float_noise。
+    # 【2026-12-19 定案（D-20261219-703）】上面"上游模型差异致 episode 消耗摆动"的归因
+    # 被取代：episode 的 resource_cost 取自感知事件的 tick 跨度（当前 assembly 的长度），
+    # 而 assembly 边界由工具结果的感觉哈希驱动——工作区内容或平台一变，跨度就在 1 与 2
+    # 之间跳，预算 2.0 的刀锋随之翻转；与 torch 数值、BLAS、runner 机型都无关（12-18 两个
+    # 纯文档提交分别使 Linux 腿、Windows 腿翻红即此因）。已在评估侧改为每次执行的
+    # Workbench 动作记 1 个资源单位（eval_taiji_interaction_groups 的 _run_workbench_episode，
+    # 回归钉 test_workbench_action_cost_is_stated_not_perceived），阈值与断言均未放宽，
+    # 六门在两腿照常全跑。
     # 其余条目的重启条件：① data/simple_zh 语料入库；② output/a31_chunked_self 产物入库；
     # ③ reports/ 下 A30 读数入库；④ runner --help 编码路径修复。
     #
@@ -899,6 +907,15 @@ jobs:
     # 分批理由与重启条件见`test` job 的 env 处注释（批次一 6 条＋2026-10-23 批次二
     # 65 条）。**两处必须逐条一致**——这正是本条纪律本轮踩中的坑：㊵-466 只改了
     # test 腿的三步，漏了 Windows 腿，⇒ run 37505960489 的 Windows 腿仍红 5 条。
+    #
+    # 2026-12-19（D-20261219-703）：这里曾追加六条仅 Windows 腿的 deselect（D-20261211-702，
+    # 族 A 六门）。那段说明被写进了下面 DSH_CI_DESELECT 的块标量内部——标量里的 `#` 不是
+    # YAML 注释，而是会被折叠进命令行的值；shell 把它到行尾当注释，六条条目自 12-11 起
+    # 从未进入过 pytest 命令行（run 50247220157 Windows 腿命令行第 18708 列起即该注释，
+    # 其后六条 --deselect 全被丢弃，命令照常成功退出）。六门翻红的真因已在评估侧修复
+    # （见 test job env 处的 2026-12-19 定案注记），重启条件 1/3 满足，死清单一并移除，
+    # 两腿清单恢复逐条恒等。verify_ci_deselect_list.py 现对块标量内嵌注释判 exit 2——
+    # 要在本清单旁写说明，只能写在这个块标量之外。
     env:
       DSH_CI_DESELECT: >-
         --deselect tests/taiji_native/test_a30_artifact_sha_drift_audit.py::test_known_bad_anchor_is_visible_and_known_good_is_clean
@@ -1050,30 +1067,6 @@ jobs:
         --deselect tests/taiji_native/test_v1_hard_selection.py::test_hard_forward_matches_parent_chain
         --deselect tests/taiji_native/test_v1_hard_selection.py::test_source_pins_and_parent_capsules_match
         --deselect tests/taiji_native/test_v1_hard_selection.py::test_run_guards_refuse_without_authority
-        # 【批次三（2026-12-11，owner 裁定方案 1）：**Windows 腿平台条件族——本清单
-        # 只在 Windows 腿附加，Linux 腿继续全跑**（两腿唯一差异块，清单恒等纪律的
-        # 显式平台例外，理由与重启条件如下）。】
-        # 成员＝族 A 浮点判侧六门：
-        #   test_continuous_structural_growth_gate /
-        #   test_cross_structural_gain_gate / test_interaction_group_multifamily /
-        #   test_online_interaction_structural_bridge_gate /
-        #   test_structural_workspace_net_gain_gate / test_terminal_three_domain_governance_gate
-        # 证据（run 48758108203 vs 12-06 47671969086/12-08 64d692624 绿 run）：
-        # 同镜像 windows-2025-vs2026/20261129.326.1、同 torch 2.13.0+cpu、同清单；
-        # Linux 腿同 commit 全绿、本机（Windows+2.13.0+cpu）隔离与 4 线程皆绿；
-        # 红绿之间唯一代码差（v7 内核 49c1133e4/9a281d73d）不触及六门 import 链
-        # （taiji/__init__ 不引 v7）；windows 绿腿 3h03m vs 红腿 1h44m 的机器速度
-        # 方差＝Azure 池机型异质签名。六门失败于同一条 admission 浮点阈值断言，
-        # 即 ci.yml 批次一注释所载「本机皆绿、runner 判侧不同」族 A 本性的
-        # Windows 侧复现。rerun-failed 分类实验（2026-12-11）结论并入台账 D 条目。
-        # 重启条件：① 六门的 admission/isclose 阈值在 runner 侧插桩定位并加固后；
-        # ② 池机型可钉单 SKU 后；③ 任一门机制改动后各自重评。
-        --deselect tests/taiji_native/test_continuous_structural_growth.py::test_continuous_structural_growth_gate
-        --deselect tests/taiji_native/test_cross_domain_structural_gain.py::test_cross_domain_structural_gain_gate
-        --deselect tests/taiji_native/test_interaction_group_multifamily.py::test_interaction_group_multifamily_leave_one_out_gate
-        --deselect tests/taiji_native/test_online_interaction_structural_bridge.py::test_online_interaction_structural_bridge_gate
-        --deselect tests/taiji_native/test_structural_workspace_net_gain.py::test_structural_workspace_net_gain_gate
-        --deselect tests/taiji_native/test_terminal_three_domain_governance.py::test_terminal_three_domain_governance_gate
     steps:
       # Frozen hashes describe the committed LF bytes; Windows checkout must not
       # convert plans/manifests/source to CRLF before their contracts run.

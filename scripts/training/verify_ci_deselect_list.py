@@ -27,7 +27,15 @@ R-S2a 改写（2026-10-26，ADR-S2 §3.3 C-3）——语义校正记录：
    JSON 单数据源是 R-S2b 的事，本刀不动。
 5. fail-closed：清单被删/为空 ⇒ exit 2，不允许退化为「没清单＝全通过」。
 
-退出码：0 全命中；1 存在 MISS/NOFILE；2 数据源不可读；3 pytest --co 子进程无法启动。
+2026-12-19 增补（D-20261219-703）——第六种静默失效：块标量内嵌注释。
+`DSH_CI_DESELECT: >-` 的值被原样展开进一条 shell 命令。标量内部以 `#` 开头的行
+在 YAML 里是值的一部分，`listed_entries()` 按文本行照样读得到其后的条目，但 shell
+把 `#` 到行尾当注释——其后的 `--deselect` 全部被丢弃，而命令照常成功退出。
+2026-12-11 的六条 Windows 条目（D-20261211-702）因此从未生效，直到 2026-12-19 从
+run 日志的命令行里才看出来。守卫现对这种行判 exit 2，不再往下做收集与判定。
+
+退出码：0 全命中；1 存在 MISS/NOFILE；2 数据源不可读或块标量内嵌注释；
+3 pytest --co 子进程无法启动。
 三态：MISS（红）＝条目 node ∉ 收集集合且其文件被成功收集；
 NOFILE（红）＝条目文件在磁盘上不存在；
 UNCOLLECTABLE（黄，::warning:: 不判红）＝条目所在文件本次收集产出 collection error
@@ -37,6 +45,7 @@ UNCOLLECTABLE（黄，::warning:: 不判红）＝条目所在文件本次收集�
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -63,6 +72,32 @@ def listed_entries() -> list[str]:
         if entry:
             entries.append(entry)
     return entries
+
+
+_BLOCK_KEY = re.compile(rf"( *){KEY}: *[>|][+-]?")
+
+
+def embedded_comment_words(workflow: Path = WORKFLOW) -> list[tuple[int, str]]:
+    """`KEY` 块标量内部以 `#` 开头的词，连同所在行号。
+
+    块标量（`>-` 或 `|`）里的 `#` 是值的一部分而不是 YAML 注释；这个值被原样展开进
+    shell 命令后，`#` 到行尾才被 shell 当注释，其后的 `--deselect` 条目全部静默失效，
+    而 `listed_entries()` 按文本行照样读得到它们。只看缩进：比键更深（或为空）的
+    连续行属于该标量，缩进回到键的层次即结束。
+    """
+    hits: list[tuple[int, str]] = []
+    key_indent: int | None = None
+    text = workflow.read_text(encoding="utf-8")
+    for number, line in enumerate(text.splitlines(), start=1):
+        indent = len(line) - len(line.lstrip(" "))
+        if key_indent is not None and (not line.strip() or indent > key_indent):
+            hits.extend((number, word) for word in line.split() if word.startswith("#"))
+            continue
+        key_indent = None
+        match = _BLOCK_KEY.fullmatch(line.rstrip())
+        if match:
+            key_indent = len(match.group(1))
+    return hits
 
 
 def dedupe_preserving_order(entries: list[str]) -> list[str]:
@@ -231,6 +266,15 @@ def write_step_summary(verdict: Verdict, source: str) -> None:
 def main() -> int:
     if not WORKFLOW.is_file():
         print(f"::error::数据源不可读：{WORKFLOW.name} 不存在")
+        return 2
+    embedded = embedded_comment_words(WORKFLOW)
+    if embedded:
+        # fail-closed：这些条目读得到、却从不进入命令行；判数据源不可用，不拿它们去凑命中。
+        for number, word in embedded:
+            print(
+                f"::error::{KEY} 块标量内嵌注释（第 {number} 行，词 {word!r}）：YAML 把它当值、"
+                "shell 把 # 到行尾当注释，其后的 --deselect 条目全部静默失效"
+            )
         return 2
     raw_entries = listed_entries()
     entries = dedupe_preserving_order(raw_entries)

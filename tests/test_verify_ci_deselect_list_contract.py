@@ -212,3 +212,53 @@ def test_empty_deselect_list_is_exit2(tmp_path: Path, monkeypatch, capsys):
     assert guard.main() == 2
     out = capsys.readouterr().out
     assert "::error::" in out and "没读到任何" in out and guard.KEY in out
+
+
+def test_embedded_comment_inside_scalar_is_exit2(tmp_path: Path, monkeypatch, capsys):
+    """2026-12-19（D-20261219-703）：块标量内的 `#` 行在 YAML 里是值、在 shell 里是
+    注释——其后的条目 `listed_entries()` 读得到，却从不进入命令行（D-20261211-702
+    的六条 Windows 条目因此从未生效）。守卫必须 fail-closed：exit 2，而不是把这些
+    条目算作已核验的命中。"""
+    workflow = tmp_path / "ci.yml"
+    workflow.write_text(
+        "jobs:\n"
+        "  leg:\n"
+        "    env:\n"
+        "      DSH_CI_DESELECT: >-\n"
+        "        --deselect tests/x/test_a.py::test_alpha_beta\n"
+        "        # 看起来像注释，其实是值的一部分\n"
+        "        --deselect tests/x/test_a.py::test_other\n"
+        "      PYTHONUTF8: 1\n",
+        encoding="utf-8",
+    )
+    assert guard.embedded_comment_words(workflow) == [(6, "#")]
+    monkeypatch.setattr(guard, "WORKFLOW", workflow)
+    assert guard.main() == 2
+    out = capsys.readouterr().out
+    assert "::error::" in out and "块标量内嵌注释" in out and "第 6 行" in out
+
+
+def test_comment_outside_scalar_is_not_flagged(tmp_path: Path):
+    """键之前的说明、以及缩进回到键层次之后的说明是真正的 YAML 注释，不得误报；
+    条目内部的 `#`（参数化 id 的 `[...]` 后缀）不是词首，也不算。"""
+    workflow = tmp_path / "ci.yml"
+    workflow.write_text(
+        "# 顶层注释\n"
+        "jobs:\n"
+        "  leg:\n"
+        "    # 键之前的说明\n"
+        "    env:\n"
+        "      DSH_CI_DESELECT: |-\n"
+        "        --deselect tests/x/test_a.py::test_alpha_beta\n"
+        "        --deselect tests/x/test_a.py::test_param[#a]\n"
+        "\n"
+        "      # 缩进回到键层次：标量已结束\n"
+        "      PYTHONUTF8: 1\n",
+        encoding="utf-8",
+    )
+    assert guard.embedded_comment_words(workflow) == []
+
+
+def test_real_workflow_carries_no_embedded_comment():
+    """活守卫：真实 ci.yml 的两腿清单不得再出现块标量内嵌注释。"""
+    assert guard.embedded_comment_words(guard.WORKFLOW) == []
