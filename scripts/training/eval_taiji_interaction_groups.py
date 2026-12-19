@@ -532,12 +532,25 @@ def _run_workbench_episode(
             reward=reward,
         )
         checkpoint = runtime.model.architecture.native_checkpoint()
+        # One executed Workbench action is one resource unit. The projection
+        # default (percept tick span) is the length of the current assembly, and
+        # assembly boundaries fire on a sensation that hashes the tool's whole
+        # result: it moves with the checkout's incidental contents and with the
+        # platform, which put every downstream budget comparison on a hash-keyed
+        # knife edge (two docs-only commits flipped the structural-gate family on
+        # both CI legs on 2026-12-18). Evidence costs are stated, not perceived.
+        resource_cost_by_event_id = {
+            event_id: 1.0
+            for event_id, owner_id in owner_id_by_event_id.items()
+            if owner_id is not None
+        }
         episode = project_native_adapter_episode(
             runtime.model.architecture,
             context_id=f"{split}-workbench-{context_label}",
             owner_id_by_event_id=owner_id_by_event_id,
             outcome=workflow_outcome,
             recovery_effect=recovery_effect,
+            resource_cost_by_event_id=resource_cost_by_event_id,
             checkpoint=checkpoint,
         )
         restored = TSKV8Adapter.from_native_checkpoint(checkpoint)
@@ -547,6 +560,7 @@ def _run_workbench_episode(
             owner_id_by_event_id=owner_id_by_event_id,
             outcome=workflow_outcome,
             recovery_effect=recovery_effect,
+            resource_cost_by_event_id=resource_cost_by_event_id,
             checkpoint=checkpoint,
         )
         state = runtime.model.architecture.cognitive_snapshot()
