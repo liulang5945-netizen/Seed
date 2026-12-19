@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md) · [Project Site](https://taij-seed-liulang.traesite.cn/) · [V8 Design Spec](plans/reference/DESIGN-TAIJI-V8_20261212.md) · [Project Map](docs/README.md) · [Contributing](CONTRIBUTING.md)
 
-**Taiji (态极)** is a from-scratch, tokenizer-free **byte-level neural architecture** combining a multi-timescale continuous-time event graph with Chunkwise-WY GatedDeltaNet recurrence and **online dynamic structural growth**. **Seed** provides the runtime, training protocols, causal evaluation suites, and interfaces around it.
+**Taiji (态极)** is the native cognitive model being developed in this project: a from-scratch, tokenizer-free **byte-level neural architecture** combining a multi-timescale continuous-time event graph with Chunkwise-WY GatedDeltaNet recurrence and **online dynamic structural growth**. **Seed** provides the runtime, training protocols, causal evaluation suites, and interfaces around it.
 
 Rather than training a fixed static model from scratch for every new scale, Taiji explores how a **single persistent individual** can expand heterogeneous capacity online during continuous training — bus width, event-group units, working-memory window, and serial depth — while keeping prior memory intact and verifying that newly grown organs become causally load-bearing.
 
