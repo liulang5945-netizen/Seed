@@ -63,6 +63,11 @@ jobs:
     # Workbench 动作记 1 个资源单位（eval_taiji_interaction_groups 的 _run_workbench_episode，
     # 回归钉 test_workbench_action_cost_is_stated_not_perceived），阈值与断言均未放宽，
     # 六门在两腿照常全跑。
+    # 【2026-12-20 同注】上面"方案乙本体对族 A 其余 7 条生效且已实证"与下方批次注
+    # "族 A 第五例 7 条…已摘除"是 10-25／10-26 的口径。今况：structural-gain 门族 5 条的
+    # 真因即此处的 tick 跨度（与方案乙无关）；relation 两测其后复册、现仍在册
+    # （D-20261111-08：门为 torch.equal，先取证再定容差；取证工具见
+    # relation-gate-forensics.yml，按需、不进 CI 门）。
     # 其余条目的重启条件：① data/simple_zh 语料入库；② output/a31_chunked_self 产物入库；
     # ③ reports/ 下 A30 读数入库；④ runner --help 编码路径修复。
     #
@@ -123,9 +128,13 @@ jobs:
 #     worktree 的通过是 E:/Seed 字面陷阱（主树文件存在），不构成解锁证据。
 #     另 10 条＝Windows/Ubuntu 腿独有（r2_copy_surface/start_charge/source_validation/seal_ast 绿通道：
 #     本机绿、runner 上读数/git 状态不同），重启条件同上（R2 产物入库/相对路径化）。
-#   · 族 A 第五例 7 条（relation 两测＋structural-gain 门族 5 条）已于 2026-10-25
+#   · 族 A 第五例 7 条（relation 两测＋structural-gain 门族 5 条）曾于 2026-10-25
 #     随方案乙（admission 判定改 isclose 相对容差）摘除，翻转记录、代码位点与
 #     裁定留痕见 plans/active/roadmap/11_CI_FLOAT_EVIDENCE_FOR_OWNER_20261025.md。
+#     【2026-12-20 更正】structural-gain 门族 5 条的真因是感觉哈希驱动的 tick 跨度
+#     代价（见上方 2026-12-19 定案注记，与方案乙无关），已随显式单位代价修复；
+#     relation 两测其后复册、**现仍在册**（D-20261111-08：门为 torch.equal，先取证
+#     再定容差；取证工具 relation-gate-forensics.yml，按需、不进 CI 门）。
 #     截至 2026-10-26（复册 5＋plan167×2＋skipif 化 6）清单共 79 条×两腿。
     env:
       DSH_CI_DESELECT: >-
@@ -289,6 +298,11 @@ jobs:
         #    test_interaction_group_multifamily 在 3.10 上因浮点/容器迭代边界被判到不同侧，
         #    而登记原文写明「本机无法复现」（本机只有 3.12.10 / 3.13.12）。一条既不能修、
         #    也不能在本地证伪的腿，只会训练所有人忽略 CI。
+        #    【2026-12-20 注】"因浮点/容器迭代边界被判到不同侧"是当时的归因。这两条所属
+        #    的族 A 六门已于 2026-12-19 定因为感觉哈希驱动的 tick 跨度代价
+        #    （D-20261219-703，见 test job env 处注记）：门翻在整一个 tick 的离散跳变上，
+        #    工作区内容、数值路径、torch 构建的任何扰动都可能触发，不是阈值比较的浮点
+        #    判侧问题。放弃 3.10 腿的裁定（H19c）本身不受影响，此处只更正归因。
         # 2) 该节列的 4 行失败里，有 2 行已于 2026-09-30 完成归属，根因**与解释器无关**：
         #    枚举器把 `.` 前缀的封存残件算成清单条目，以及封存 inventory 仍描述变更前的
         #    默认基座。真正的版本特异项只剩第 1 条里的那 2 项浮点敏感用例。

@@ -1,0 +1,189 @@
+# 按需（workflow_dispatch）取证：PLAN60 终局门「各行逐位相等」的跨机器读数。
+#
+# 台账 D-20261111-08：下面两条关系契约的门是 torch.equal（0 容差），在 Ubuntu runner 上
+# 同提交三次两红一绿，本机与 Windows 腿恒绿。当时定的是「先取证，再定容差」——读断言
+# 载荷 {spread, magnitude, row_values_at_max_deviation}，再判是浮点归约噪声还是行间确有
+# 依赖。但两条测试在 ci.yml 两腿都被 deselect，红不会自然发生，这份读数一直取不到。
+#
+# 本工作流把它们放到多种 runner 上、每条内核路径各跑几遍，把载荷原样留在日志与产物里，
+# 并附一份分阶段探针（相似度矩阵乘／置信度／期望坐标各自的行间偏差）。
+# 它不是门：continue-on-error，红绿都不影响推送，也不改变任何判据；结论仍由 owner 依
+# D-20261111-08 §4 裁定（归约噪声→设与 dtype 相关的容差并走 rebaseline；行间确有依赖→
+# 判真错）。用法：Actions → relation-gate-forensics → Run workflow；多跑几次可采到
+# runner 池里的不同机型。同型先例：equivalence-deep.yml（D-20261111-03）。
+name: relation-gate-forensics
+
+on:
+  workflow_dispatch:
+    inputs:
+      repeats:
+        description: 每条内核路径重复几遍（第一条用例不设种子，多跑＝多抽样）
+        required: false
+        default: "3"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: relation-gate-forensics-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  terminal-gate-spread:
+    name: terminal gate spread (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    # 每个 job：装 torch 2–3 分钟＋探针与两条用例各跑若干秒；20 分钟是上限兜底。
+    timeout-minutes: 20
+    # 取证不判红：本 job 的 conclusion 不参与任何门。
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        # ubuntu-24.04-arm 走另一套指令集（Neon）的 GEMM 内核，最可能读到非零偏差；
+        # windows-latest 是对照组（该腿历史上恒绿）。
+        os: [ubuntu-latest, ubuntu-24.04, ubuntu-22.04, ubuntu-24.04-arm, windows-latest]
+    env:
+      # 第一条用例不设种子：每个进程一组新权重＝一次新抽样。第二条按种子 11／12／13
+      # 确定，同机同内核路径下逐次相同——两者对照可分出「机型内核」与「随机抽样」。
+      CONTRACT_A: tests/taiji_native/test_native_local_relation_contract.py::test_relation_credit_cut_terminal_sources_and_reuse
+      CONTRACT_B: tests/taiji_native/test_native_relation_confirmation_contract.py::test_each_seed_terminal_and_cut_observation_branch
+      OUT: ${{ runner.temp }}/forensics
+      REPEATS: ${{ inputs.repeats }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      # 与 ci.yml 两条测试腿同一份依赖；torch 钉 2.13.0+cpu 的理由见 ci.yml「Install torch (CPU)」。
+      - name: Install torch (CPU)
+        run: pip install torch==2.13.0+cpu --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Install test dependencies
+        run: pip install sentencepiece pytest==9.1.1 pytest-cov==7.1.0 httpx fastapi python-multipart pydantic anyio cryptography numpy "psutil>=5.9.0,<7.0.0" ruff==0.16.4 black==26.5.1 mypy==2.3.1 pip-audit==2.10.1 pyyaml setuptools==83.0.0 xxhash==3.8.1
+
+      - name: Install package (editable)
+        run: pip install -e . --no-deps
+
+      - name: Host facts
+        shell: bash
+        run: |
+          python - <<'EOF'
+          import platform
+          import torch
+          print("platform:", platform.platform(), "| machine:", platform.machine())
+          print("torch:", torch.__version__, "| mkl:", torch.backends.mkl.is_available(),
+                "| aten capability:", torch.backends.cpu.get_cpu_capability())
+          try:
+              cpuinfo = open("/proc/cpuinfo").read()
+              print("cpu:", [line.split(":", 1)[1].strip() for line in cpuinfo.splitlines()
+                            if line.startswith(("model name", "CPU implementer", "CPU part"))][:4])
+          except OSError:
+              pass
+          EOF
+
+      - name: Write the per-stage probe
+        shell: bash
+        run: |
+          mkdir -p "$OUT"
+          cat > "$OUT/probe.py" <<'EOF'
+          # Per-stage row spread of the PLAN60 terminal gate. Read-only; prints one PROBE line.
+          import os
+          import sys
+
+          sys.path.insert(0, os.getcwd())
+
+          import torch
+
+          from scripts.training import _taiji_n1_relation_paired_transfer as transfer
+          from scripts.training import audit_taiji_n1_local_relation as engineering
+          from taiji.native_evidence_candidate import Observation
+          from taiji.native_local_relation_evidence_candidate import LocalRelationEvidenceCandidate
+          from tests.taiji_native._native_relation_fixtures import contextual_parent
+
+          FLOAT32_EPS = 1.1920928955078125e-07
+
+
+          def reading(block):
+              rows = block.detach().reshape(block.shape[0], -1)
+              differing = [i for i in range(rows.shape[0]) if not torch.equal(rows[i], rows[0])]
+              spread = float((rows - rows[:1]).abs().max())
+              return spread, float(rows.abs().max()), differing
+
+
+          def main():
+              torch.set_num_threads(1)
+              tag = " ".join(
+                  f"{key}={os.environ.get(key, '-')}"
+                  for key in ("ATEN_CPU_CAPABILITY", "MKL_ENABLE_INSTRUCTIONS")
+              )
+              model = LocalRelationEvidenceCandidate()
+              model.observe("relation60", Observation("text", "alpha uses quartz.", 1, "one"))
+              model.observe("relation60", Observation("text", "bravo uses copper.", 2, "two"))
+              blocks = model.relation_inputs(
+                  model.evidence("relation60", terminal_per_source=True), b"material of alpha?"
+              )
+              # Same row through a 1-row GEMM and through the 18-row GEMM the gate really runs.
+              question_features = model.local_features(b"material of alpha?")
+              observed = model.local_features(b"bravo uses copper.")[-1:]
+              many = observed.expand(len("bravo uses copper."), -1) @ question_features.T
+              single = (observed @ question_features.T).expand_as(many)
+              payload = contextual_parent()
+              for seed in (11, 12, 13):
+                  seeded, _ = transfer.migrate(payload, seed)
+                  engineering.prepare(seeded)
+                  tape = seeded.evidence(engineering.SESSIONS[0], terminal_per_source=True)
+                  blocks = blocks + seeded.relation_inputs(tape, engineering.QUESTIONS[0])
+              readings = [reading(block) for block in blocks]
+              spread = max(item[0] for item in readings)
+              magnitude = max(item[1] for item in readings)
+              rows = sorted({index for item in readings for index in item[2]})
+              print(
+                      f"PROBE {tag} aten={torch.backends.cpu.get_cpu_capability()}"
+                      f" blocks={len(readings)} spread={spread:.6e} magnitude={magnitude:.6f}"
+                      f" relative_ulp={spread / max(magnitude, 1e-30) / FLOAT32_EPS:.2f}"
+                      f" rows_differing={rows}"
+                      f" single_vs_many={float((single - many).abs().max()):.3e}"
+                  )
+
+
+          if __name__ == "__main__":
+              main()
+          EOF
+
+      - name: Run the probe and the two contracts across kernel paths
+        shell: bash
+        run: |
+          set -u
+          mkdir -p "$OUT"
+          run_variant() {
+            label="$1"
+            shift
+            env "$@" python "$OUT/probe.py" 2>&1 | grep '^PROBE' || echo "PROBE variant=$label failed to run"
+            for ((i = 1; i <= REPEATS; i++)); do
+              log="$OUT/${label}_$i.log"
+              env "$@" python -m pytest "$CONTRACT_A" "$CONTRACT_B" -q --tb=long -p no:cacheprovider > "$log" 2>&1
+              code=$?
+              echo "READING variant=$label repeat=$i pytest_exit=$code verdict=$(tail -n 1 "$log")"
+            done
+          }
+          run_variant native -u ATEN_CPU_CAPABILITY -u MKL_ENABLE_INSTRUCTIONS
+          if [ "$(uname -m)" = "x86_64" ]; then
+            run_variant aten-default ATEN_CPU_CAPABILITY=default
+            run_variant aten-avx2 ATEN_CPU_CAPABILITY=avx2
+            run_variant mkl-avx2 MKL_ENABLE_INSTRUCTIONS=AVX2
+            run_variant mkl-sse4_2 MKL_ENABLE_INSTRUCTIONS=SSE4_2
+          fi
+          echo "--- assertion payloads (empty means every run passed) ---"
+          grep -h -E "'spread'|'row_values_at_max_deviation'" "$OUT"/*.log || echo "(none)"
+
+      - name: Upload raw readings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relation-gate-forensics-${{ matrix.os }}
+          path: ${{ runner.temp }}/forensics
+          retention-days: 90
+          if-no-files-found: warn

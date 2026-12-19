@@ -7,6 +7,9 @@
 > 改为显式单位代价。§二、§三的归因自此被取代，定案见 §六与
 > [D-20261219-703](../../reference/DECISION-LEDGER_20261109.md)。owner 已于同日对 §六
 > 留下的三点作出裁定，见 [D-20261219-704](../../reference/DECISION-LEDGER_20261109.md)。
+> 2026-12-20：§一的 relation 两测与六门**不同因**，仍在两腿 deselect；其"先取证再定
+> 容差"因 deselect 而取不到读数，已另建按需取证工作流，见 §七与
+> [D-20261220-705](../../reference/DECISION-LEDGER_20261109.md)。
 
 状态：**owner 已于 2026-10-25 裁定方案乙并实施**（admission 阈值判定改
 `math.isclose` 相对容差，`taiji/interaction_group_online.py` 的
@@ -170,3 +173,36 @@ admission.reason 与三阈值读数）已在其树上，下次翻红直接读出
 - 第 2 点——核心层暂不解耦，记为冻结旧核心的已知边界；**后续新评测一律显式传代价**。
 - 另：D-20261211-702 的处置（移除从未生效的六条 Windows 侧 deselect，两腿清单恒等
   149＝149）批准保留，该条就此关闭。
+
+## 七、relation 两测：取证死锁与取证工具（2026-12-20，[D-20261220-705](../../reference/DECISION-LEDGER_20261109.md)）
+
+§一的 relation 两测与 §六的六门**不同因**：它们不走 Workbench／感知／迹投影，门是
+`torch.equal`——`relation_inputs(terminal_per_source=True)` 的各行逐位相等
+（[D-20261111-08](../../reference/DECISION-LEDGER_20261109.md) 撤回了未经校准的 8 ULP
+容差，定的是"先取证，再定容差"）。
+
+**死锁**：D-08 把读数来源写成"下一次 CI 若这两条红"。两条测试在两腿都是 deselect
+条目，CI 上不跑，红不会发生，读数自 11-11 起取不到。
+
+**机理（读码）**：终局门把末行 `expand` 成 L 行再做矩阵乘。行间逐位相等依赖 GEMM
+内核对所有行走同一条求和路径——这是内核实现性质，不是机制的数学性质。
+
+**本机读数（AMD／Windows／torch 2.13.0+cpu MKL，2026-12-19／20）**：
+
+| 设置 | 行间偏差 | 同一行按 1 行对 18 行 GEMM 计算的差 |
+|---|---|---|
+| `ATEN_CPU_CAPABILITY` default／avx2／avx512 × `MKL_ENABLE_INSTRUCTIONS` SSE4.2／AVX／AVX2／AVX512（9 组） | 全部 0 | 2.98e-08–8.94e-08（约 0.5–1.5 个 float32 ULP） |
+
+两条用例本机 2 passed。会红的 Ubuntu runner 上的真值未取到。
+
+**取证工具**：`.github/workflows/relation-gate-forensics.yml`（`workflow_dispatch`，
+不进 CI 门，job 级 `continue-on-error`）。Actions → relation-gate-forensics → Run
+workflow：五种 runner（`ubuntu-latest`／`24.04`／`22.04`／`24.04-arm`／`windows-latest`）
+各跑 5 条内核路径 × N 遍。日志里读 `PROBE` 行（分阶段读数）与 `READING` 行（两条用例
+的退出码），断言载荷在 `--- assertion payloads ---` 之后，原始日志在产物
+`relation-gate-forensics-<os>`（保留 90 天）。多跑几次可采到 runner 池里的不同机型。
+
+**读数到手后的裁定（归 owner，沿用 D-08 §4）**：偏差在 1 ULP 量级且只有尾部行不同 ⇒
+浮点归约噪声，给门设与 dtype 相关的容差并走 rebaseline；偏差远大于 ULP 或行间呈
+结构性依赖 ⇒ 判真错、修 `relation_inputs`。第三条路同归 owner：终局门改为末行只算
+一次再 expand 结果——数学语义不变，属动冻结旧核心。

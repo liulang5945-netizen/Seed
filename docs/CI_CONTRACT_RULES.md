@@ -42,8 +42,19 @@
 5. **平台敏感的阈值/浮点比较必须带容差**：admission 类判定用
    `math.isclose`（先例：`taiji/interaction_group_online.py` 的
    `ADMISSION_FLOAT_TOLERANCE`，owner 2026-10-25 裁定方案乙）。
-   （事故：族 A 8 条——relation 两测同提交三次两红一绿、structural-gain
-   门族两轮绿后翻红。）
+   （事故：relation 两测同提交三次两红一绿。）structural-gain 门族的翻红
+   **不是**浮点，加容差治不了——真因见第 6 条。
+6. **新评测与新测试一律显式传代价，不得依赖 tick 跨度默认值**：凡经
+   `project_native_adapter_episode` 投影回合，都传 `resource_cost_by_event_id`
+   （先例：一次执行的 Workbench 动作记 1 单位，
+   `test_workbench_action_cost_is_stated_not_perceived`）。默认投影取感知
+   事件的 tick 跨度，而 assembly 边界由工具结果的感觉哈希
+   （`sha256(工具名 + 返回内容)`）驱动：仓库内容或平台一变，跨度就在 1 与 2
+   个 tick 之间跳，回合代价在预算刀锋上翻转。判别签名：换腿随机的红，且
+   紧跟改动仓库内容的提交。owner 2026-12-19 裁定（D-20261219-704）：旧核心
+   的这层耦合暂不解耦、记为已知边界。
+   （事故：族 A 六门 2026-09 至 12-19 反复翻红，三轮误归因为浮点与 runner
+   机型；定案 D-20261219-703。）
 
 ## 2. 新消费面/新文档的登记义务
 
@@ -95,6 +106,13 @@
 4. 训练治理面（`run_taiji_r2_*`、`taiji_r2_resume_ledger_anchor.py`、
    `taiji_r2_dialogue_continuation_extension.py` 及其契约测试）不改、
    不代提交其证据（reports/ 在飞读数归收口流程）。
+5. **清单旁的说明只能写在块标量之外**：`DSH_CI_DESELECT: >-` 里以 `#`
+   开头的行是值、不是 YAML 注释——它会被折叠进同一条命令行，shell 把从
+   `#` 到行尾当注释，其后的 `--deselect` 全部丢失，而命令照常成功退出。
+   `verify_ci_deselect_list.py` 现对块标量内嵌注释判 exit 2。**验收 deselect
+   看 run 日志里的实际命令行与 `N deselected` 计数**，不能只看 YAML 文本
+   或守卫的条数。（事故：2026-12-11 新增的六条 Windows 侧 deselect 从未
+   生效，八天后才发现——D-20261211-702、D-20261219-703。）
 
 ## 5. 并行会话纪律
 
@@ -127,3 +145,16 @@
 教训：**红因定位不要靠猜日志尾部**——`--log-failed` 只给 summary step，
 真正的失败用例在 artifact 的 junit 里（`test-results-3.12`），下载解析一次
 就能拿到唯一失败名，比翻 4 小时日志快一个数量级。
+
+**2026-12-19 修绿账（已收口，D-20261219-703／704）**：
+
+| run | 红因 | 定因方式 | 修法 |
+|---|---|---|---|
+| 50247220157 | README 改版换掉命名契约守护的身份句（两腿，确定性） | 两腿都红，与平台无关 | 首句并回身份句；规范文档与测试不动 |
+| 50229988007／50247220157 | 族 A 六门换腿随机翻红：动作代价取自感觉哈希驱动的 tick 跨度 | 逐环实读代价来源；线程数 1／2／4 对照读数逐位相同 | 评估侧显式记单位代价＋回归钉；阈值与断言未放宽 |
+
+收口证据：`3c7edd8dc` 上 `CI`（Linux 6138 passed、Windows 6161 passed，0 failed）、
+`CI fast lint`、`m7-ci` 三线全绿。教训：**刀锋型翻红先追"这个量从哪来"，
+不要叠容差**（第 1 节第 6 条）。三轮误归因（浮点噪声、池机型异质、上游数值
+差异）累计叠了 ULP 容差、isclose、预算上调与一侧 deselect 四层补丁，都没
+碰到真正会动的量。

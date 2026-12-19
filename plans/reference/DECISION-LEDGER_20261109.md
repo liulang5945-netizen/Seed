@@ -10830,6 +10830,26 @@ eports/n33_1_01_sim.json；CPU 0.02/20。
 - **`controller.maximum_resource_cost = 4.0` 维持、不收回 2.0**：`eval_taiji_continuous_structural_growth.py` 扩展相预算保持 owner 2026-10-25 裁定 (i) 的值，理由改为**避免无谓改动历史封存报告的 checkpoint 摘要**。10-25 注释里"覆盖该家族固有消耗并留余量"的机理表述已被 D-703 取代（这两轮回合的代价现恒为 2.0），注释按此更正，数值不动。
 - **核心层暂不解耦**：`percept.duration` 兼作 `resource_cost` 默认投影这层耦合保持原样，**记为冻结旧核心的已知边界**；**后续新评测一律显式传代价**（经 `project_native_adapter_episode` 的 `resource_cost_by_event_id`），不得依赖 tick 跨度默认值。`taiji/interaction_group_online.py` 与 `taiji/interaction_group_learning.py` 里两处容差及其"跨平台浮点噪声"注释属冻结旧核心，本轮按裁定不改字节——注意：这些核心文件是否被源码哈希钉住**未核实**，本条不以"会被钉住"为理由；它们的归因以 D-703 为准。
 
-**2. 落地**：本条；[CI 浮点证据包 §六](../active/roadmap/11_CI_FLOAT_EVIDENCE_FOR_OWNER_20261025.md) 的"留给 owner"两问改为已裁；[执行台账](../active/roadmap/03_CURRENT_EXECUTION.md) 2026-12-19 节的"归 owner 两点"改为已裁、后续入口仍指[总计划「执行位置」](../MAINLINE.md#执行位置)；技术债登记册 §4.2 登记该边界；`ci.yml` 与 `eval_taiji_continuous_structural_growth.py` 仅更正注释。**零阈值、零判据、零报告字节改动**。
+**2. 落地**：本条；[CI 浮点证据包 §六](../active/roadmap/11_CI_FLOAT_EVIDENCE_FOR_OWNER_20261025.md) 的"留给 owner"两问改为已裁；[执行台账](../active/roadmap/03_CURRENT_EXECUTION.md) 2026-12-19 节的"归 owner 两点"改为已裁、后续入口仍指[总计划「执行位置」](../MAINLINE.md#执行位置)；技术债登记册 §4.2 登记该边界；`ci.yml` 与 `eval_taiji_continuous_structural_growth.py` 仅更正注释。**零阈值、零判据、零报告字节改动**。（追记）[CI 契约规则](../../docs/CI_CONTRACT_RULES.md) 同步——它是并行会话推送前真正会读的那一份：第 1 节改正族 A 的事故归因并新增第 6 条（新评测与新测试一律显式传代价），第 4 节新增块标量内嵌注释纪律，第 6 节补 2026-12-19 修绿账。
 
 **3. 边界**：解耦旧核心若要重启，须 owner 另裁，并先盘点封存报告的源码哈希钉。在此之前，凡新写的评测或测试只要投影 Workbench 驱动的回合，都必须像 `test_workbench_action_cost_is_stated_not_perceived` 那样显式声明代价。
+
+### D-20261220-705 relation 两测的取证死锁：新增按需取证工作流 relation-gate-forensics（不进 CI 门；清单、判据、阈值零改动）
+
+**1. 死锁（D-20261111-08 留下的问题）**：`test_relation_credit_cut_terminal_sources_and_reuse` 与 `test_each_seed_terminal_and_cut_observation_branch` 的门是 `torch.equal`（终局门各行逐位相等，0 容差）。D-08 撤回了未经校准的 8 ULP 容差，定的是"先取证，再定容差"——读数来源写的是"下一次 CI 若这两条红，读断言载荷"。但两条测试在 `ci.yml` 两腿都是 deselect 条目，CI 上不跑，红不会自然发生，这份读数自 11-11 起一直取不到。本条只补上取数的工具，不替 owner 下结论。
+
+**2. 已知与未知**：
+
+- **已知（静态读码）**：两条测试不走 Workbench／感知／迹投影，与 D-20261219-703 的六门不同因。门落在 `LocalRelationEvidenceCandidate.relation_inputs(terminal_per_source=True)`：实现是把末行 `expand` 成 L 行，再做 `observed @ question_features.T` 与行内函数（`max`、`softmax @ coordinate`）。行间逐位相等因此依赖 GEMM 内核对所有行走同一条求和路径——这是内核实现性质，不是机制的数学性质。
+- **已知（本机读数，2026-12-19／20）**：AMD 机器／Windows／torch 2.13.0+cpu（MKL），`ATEN_CPU_CAPABILITY` default／avx2／avx512 × `MKL_ENABLE_INSTRUCTIONS` SSE4.2／AVX／AVX2／AVX512 共 9 组，两条用例的设置下行间偏差全部为 0；但同一行按 1 行 GEMM 与按 18 行 GEMM 计算相差 2.98e-08–8.94e-08（约 0.5–1.5 个 float32 ULP）⇒ 逐位结果确实随内核路径变。两条用例本机 2 passed（约 10 秒）。
+- **未知**：会红的 Ubuntu runner 上的 `spread`／`magnitude` 与偏差落在哪些行——本机复现不出，只能到 runner 上取。
+
+**3. 处置**：新增 `.github/workflows/relation-gate-forensics.yml`（`workflow_dispatch`；`permissions: contents: read`；job 级 `continue-on-error`）。matrix＝`ubuntu-latest`／`ubuntu-24.04`／`ubuntu-22.04`／`ubuntu-24.04-arm`（另一套指令集的 GEMM 内核）／`windows-latest`（对照组）；每机跑 5 条内核路径 × N 遍（默认 3），先出分阶段探针读数（`PROBE` 行：总偏差、相对 ULP、偏差行号、1 行对 18 行 GEMM 的差），再原样跑两条用例，断言载荷与原始日志留在日志与 90 天产物里。先例＝`equivalence-deep.yml`（D-20261111-03）。**零门禁改动**：不进 CI、不改 deselect 清单、不改阈值、不改两条测试与核心代码。本机干跑（三段步骤脚本从 YAML 读出、经管道原样执行）：探针 5 条路径全部出数，两条用例 5/5 绿；干跑抓出并修掉探针里一处 `str` 未转 `bytes` 的错。
+
+**4. 读数到手后的裁定框架（沿用 D-08 §4，归 owner）**：
+
+- `spread / magnitude` 在 1 ULP 量级、且只有尾部行不同 ⇒ 浮点归约噪声 ⇒ 给门设与 dtype 相关的容差，并走 rebaseline 记账；
+- 偏差远大于 ULP、或行间呈结构性依赖 ⇒ 判真错，修 `relation_inputs`；
+- 不依赖读数的第三条路（同归 owner）：终局门改为"末行只算一次、再 expand 结果"，行间相等由构造保证——数学语义不变，但在现机上的逐位输出可能差最后一位，属动冻结旧核心。
+
+**5. 同批更正（注释与文档，零行为改动）**：`ci.yml` 三处与现状不符的注释标注今况（"方案乙本体对族 A 其余 7 条生效且已实证"、"族 A 第五例 7 条已摘除"、3.10 腿"因浮点/容器迭代边界"）；[CI 契约规则](../../docs/CI_CONTRACT_RULES.md) 同步（第 1 节改正族 A 的事故归因并新增第 6 条显式传代价、第 4 节新增块标量内嵌注释纪律、第 6 节补 2026-12-19 修绿账）；读数入口与裁定框架记入[CI 浮点证据包 §七](../active/roadmap/11_CI_FLOAT_EVIDENCE_FOR_OWNER_20261025.md)。

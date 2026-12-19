@@ -171,6 +171,14 @@
 
 **头条状态（2026-11-04，语义身份）：** 身份从“字节绑定”改为“语义哈希”：组成项是图名/契约、配置常量、模块清单、`routing_rule_version`、解码与路由规则、输入白名单、参数名/形状/dtype、声明可塑归属；`source_sha` 与 `weights_sha256` 只记录不决定身份。black-100 合并后 v1 字节摘要从 964a8c68… 漂到 1af63213…，但 `candidate_sha_v2` 恒为 773dcec2…。零更新等价探针（[报告](../../../reports/taiji_selection_routing_17_2r_format_equivalence_20261104.json)）全部逐位一致，60.80 CPU / 62.80 wall、0 优化器步、0 训练更新、0 confirm 读取；四份 2026-11-03 证据维持原字节与有效性（T3 v3 720/720、17.4 v2、新价、17.2R），身份登记见[注册报告](../../../reports/taiji_selection_routing_17_2r_identity_20261104.json)。17.5 的 checkpoint 保存/恢复复验已通过，六格跑完并结案为负结果（见下条 17.7）。本页是按时间追加的流水，旧条目里的“唯一阻塞/唯一下一步”均已被最新条目覆盖。
 
+## 2026-12-20 relation 两测取证工具（0 训练 / 0 confirm）
+
+- **问题**：deselect 清单里仍有两个"族 A"条目——relation 两条契约。它们与 12-19 定案的六门不同因：门是 `torch.equal`（`relation_inputs(terminal_per_source=True)` 各行逐位相等），不经过 Workbench／感知／迹投影。`D-20261111-08` 撤回了未经校准的 8 ULP 容差、定"先取证再定容差"，读数来源写的是"下次 CI 红时"；但两条都在两腿 deselect，CI 上不跑，读数自 11-11 起取不到。
+- **本机读数**：AMD／Windows／torch 2.13.0+cpu，`ATEN_CPU_CAPABILITY` × `MKL_ENABLE_INSTRUCTIONS` 9 组开关下行间偏差全部为 0，复现不出 Ubuntu 的红；同一行按 1 行对 18 行 GEMM 计算差 2.98e-08–8.94e-08（约 0.5–1.5 个 float32 ULP）——门的逐位结果确实随内核路径变，行间相等是内核实现性质而非机制的数学性质。
+- **处置**：新增 `.github/workflows/relation-gate-forensics.yml`（`workflow_dispatch`，job 级 `continue-on-error`，先例 `equivalence-deep.yml`）：五种 runner（含 `ubuntu-24.04-arm`）各跑 5 条内核路径 × N 遍，出分阶段探针读数与两条用例的断言载荷，原始日志留 90 天产物。**不进 CI 门**；清单、判据、阈值、两条测试与核心代码零改动。本机干跑通过（三段步骤脚本从 YAML 读出、经管道原样执行：探针 5 条路径出数、两条用例 5/5 绿）。详见 [D-20261220-705](../../reference/DECISION-LEDGER_20261109.md) 与 [CI 浮点证据包 §七](11_CI_FLOAT_EVIDENCE_FOR_OWNER_20261025.md)。
+- **同批更正**：`ci.yml` 三处与现状不符的注释；[CI 契约规则](../../../docs/CI_CONTRACT_RULES.md) 同步（族 A 的事故归因、新增"新评测与新测试一律显式传代价"、块标量内嵌注释纪律、12-19 修绿账）。
+- **唯一下一步**：触发取证工作流读数；读数到手后由 owner 在三条路里裁一条（与 dtype 相关的容差并走 rebaseline／判真错修 `relation_inputs`／终局门改为末行只算一次再 expand）。主线执行位置不变，见[总计划「执行位置」](../../MAINLINE.md#执行位置)。
+
 ## 2026-12-19 CI 两类真红定案与修复（0 训练 / 0 confirm）
 
 run `50247220157`（`b651a3400`）与 run `50229988007`（`08589cca5`）的 pytest 红逐条定性并处置，详见 [D-20261219-703](../../reference/DECISION-LEDGER_20261109.md) 与 [CI 浮点证据包 §六](11_CI_FLOAT_EVIDENCE_FOR_OWNER_20261025.md)。
