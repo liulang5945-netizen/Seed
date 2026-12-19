@@ -1005,8 +1005,11 @@ checkpoint 载荷。全量回归 2335 passed / 0 failed 作为该改动的验收
 单位（`project_native_adapter_episode` 既有的 `resource_cost_by_event_id` 参数），
 `resource_cost == budget` 因此恒为精确的 `2.0 == 2.0`。本节上面两处容差
 （`_BUDGET_ULP_TOLERANCE`、`ADMISSION_FLOAT_TOLERANCE`）与其边界契约钉原样保留——
-它们钉的语义是对的，只是从来不是翻红的原因。**未做**：候选处置 ①–③ 均不再需要；
-`_snap_cancel_residual` 与两处容差是否保留为纯防御，归 owner。
+它们钉的语义是对的，只是从来不是翻红的原因。**未做**：候选处置 ①–③ 均不再需要。
+**已知边界登记（owner 2026-12-19 裁定，[D-20261219-704](../../reference/DECISION-LEDGER_20261109.md)）**：
+`percept.duration` 经默认投影兼作 `resource_cost` 这层耦合属冻结旧核心，暂不解耦；
+本节两处容差与 `_snap_cancel_residual` 随之原样保留。**配套纪律：后续新评测一律显式
+传代价**，不得依赖 tick 跨度默认值。解耦若要重启须 owner 另裁。
 
 ### 4.3 两项交接债（2026-09-15 发现，**未处理**）
 

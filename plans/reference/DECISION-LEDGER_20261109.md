@@ -10821,3 +10821,15 @@ eports/n33_1_01_sim.json；CPU 0.02/20。
 **8. CI 验收（run 50443730076，`3c7edd8dc`，2026-12-19，全绿）**：`CI fast lint` ✓（50443730071）、`m7-ci` ✓（50443730087）、主 `CI` 五 job 全 ✓——`test (3.12)` **6138 passed／0 failed**（pytest 1:37:11，job 1h53m）、`test-windows` **6161 passed／0 failed**（pytest 3:00:03，job 3h23m，在 360m 帽内）；两腿终审表 8＋4 门全 ok。通过数对账：Linux 6134→6138、Windows 6157→6161，恰为命名 1＋回归钉 1＋契约测试 3。两腿实际命令行各 **149** 条 `--deselect`、无 `#` 词首、末条同为 `test_v1_hard_selection.py::test_run_guards_refuse_without_authority`（Windows 命令行 18,695 字符，正止于旧注释起始处）；六门在两腿均不在 deselect 之列，真跑且通过。
 
 **同型消费者普查（2026-12-19）**：tick 跨度默认代价的非测试调用方只有 `eval_taiji_interaction_groups.py`——原生字节路径两处＝固定种子、不依赖工作区；Workbench 路径两处已改显式。`tests/` 下没有任何文件既驱动 Workbench 任务又对 `end_tick`／`start_tick`／assembly 时长下断言。§7 的保留项就此收窄：**经迹投影的代价通路只此一家且已修**；不经迹投影、直接以感知特征参与判定的耦合不在本次普查范围。Windows 腿 `152 deselected` 对 Linux `149` 是既有差（HEAD 红 run 同为 152），与本次无关。
+
+### D-20261219-704 owner 对 D-703 三项保留的裁定：保留 D-702 处置、预算 4.0 维持、旧核心默认投影冻结不解耦（新评测一律显式传代价）
+
+**1. 裁定（owner，2026-12-19）**：
+
+- **D-702 的处置批准保留**：不写回那六条 Windows 侧 deselect，两腿清单保持逐条恒等（149＝149）。D-20261211-702 就此由 D-20261219-703 取代并关闭，其"池机型异质"前提不再作为任何 CI 判定的依据。
+- **`controller.maximum_resource_cost = 4.0` 维持、不收回 2.0**：`eval_taiji_continuous_structural_growth.py` 扩展相预算保持 owner 2026-10-25 裁定 (i) 的值，理由改为**避免无谓改动历史封存报告的 checkpoint 摘要**。10-25 注释里"覆盖该家族固有消耗并留余量"的机理表述已被 D-703 取代（这两轮回合的代价现恒为 2.0），注释按此更正，数值不动。
+- **核心层暂不解耦**：`percept.duration` 兼作 `resource_cost` 默认投影这层耦合保持原样，**记为冻结旧核心的已知边界**；**后续新评测一律显式传代价**（经 `project_native_adapter_episode` 的 `resource_cost_by_event_id`），不得依赖 tick 跨度默认值。`taiji/interaction_group_online.py` 与 `taiji/interaction_group_learning.py` 里两处容差及其"跨平台浮点噪声"注释属冻结旧核心，本轮按裁定不改字节——注意：这些核心文件是否被源码哈希钉住**未核实**，本条不以"会被钉住"为理由；它们的归因以 D-703 为准。
+
+**2. 落地**：本条；[CI 浮点证据包 §六](../active/roadmap/11_CI_FLOAT_EVIDENCE_FOR_OWNER_20261025.md) 的"留给 owner"两问改为已裁；[执行台账](../active/roadmap/03_CURRENT_EXECUTION.md) 2026-12-19 节的"归 owner 两点"改为已裁、后续入口仍指[总计划「执行位置」](../MAINLINE.md#执行位置)；技术债登记册 §4.2 登记该边界；`ci.yml` 与 `eval_taiji_continuous_structural_growth.py` 仅更正注释。**零阈值、零判据、零报告字节改动**。
+
+**3. 边界**：解耦旧核心若要重启，须 owner 另裁，并先盘点封存报告的源码哈希钉。在此之前，凡新写的评测或测试只要投影 Workbench 驱动的回合，都必须像 `test_workbench_action_cost_is_stated_not_perceived` 那样显式声明代价。

@@ -180,8 +180,8 @@ run `50247220157`（`b651a3400`）与 run `50229988007`（`08589cca5`）的 pyte
 - **修复（评估侧）**：`_run_workbench_episode` 给每次执行的 Workbench 动作显式记 1 个资源单位；阈值、比较符、断言、契约钉均未放宽。回归钉 `test_workbench_action_cost_is_stated_not_perceived` 在未修复代码上实跑 `[3.0, 4.0]` 红。
 - **本机读数（干净 LF worktree）**：家族 11 个评估、1126 个投影回合，改动前后仅 12 个留出投影的代价由 2 变 1，报告摘要逐位不变；定向 30 条与守卫／身份／命名 29 条全绿；全仓 ruff／B,SIM／black／冻结标记审计过。
 - **D-702 未生效**：2026-12-11 的 Windows 侧六条 deselect 把说明写进了 `DSH_CI_DESELECT` 块标量内部，shell 把 `#` 到行尾当注释，六条条目从未进入过命令行（run 日志第 18,708 列起实读）。已按其自带的重启条件移除，两腿清单恢复逐条恒等（各 149 条）；`verify_ci_deselect_list.py` 新增内嵌注释检查（exit 2），契约测试 13→16。
-- **归 owner 两点**：裁定 (i) 的预算 4.0 是否收回 2.0（会改该报告的 checkpoint 摘要字段）；`percept.duration` 兼作资源度量这层核心耦合是否解耦。
-- **唯一下一步**：已结——run `50443730076` 两腿全绿（Linux 6138 passed、Windows 6161 passed，均 0 failed；六门在两腿真跑且通过，`CI fast lint` 与 `m7-ci` 同绿）。CI 线无待办；后续只等 owner 对上面两点裁定。
+- **owner 裁定（2026-12-19，[D-20261219-704](../../reference/DECISION-LEDGER_20261109.md)）**：① D-702 的处置批准保留（不写回六条 Windows 侧 deselect，两腿清单恒等 149＝149）；② 预算 4.0 维持、不收回 2.0，避免无谓改动历史封存报告摘要；③ `percept.duration` 兼作资源度量这层核心耦合暂不解耦，记为冻结旧核心的已知边界，**后续新评测一律显式传代价**。零阈值、零判据、零报告字节改动。
+- **唯一下一步**：已结——run `50443730076` 两腿全绿（Linux 6138 passed、Windows 6161 passed，均 0 failed；六门在两腿真跑且通过，`CI fast lint` 与 `m7-ci` 同绿），owner 三项裁定已落账。CI 线无待办；后续执行位置以[总计划「执行位置」](../../MAINLINE.md#执行位置)为准（与本页"当前唯一下一步"导航同一入口）。
 
 ## 2026-11-11 CI 单测 7 条定性收口（0 训练 / 0 confirm）
 
