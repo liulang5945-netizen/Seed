@@ -178,6 +178,7 @@
 - **处置**：新增 `.github/workflows/relation-gate-forensics.yml`（`workflow_dispatch`，job 级 `continue-on-error`，先例 `equivalence-deep.yml`）：五种 runner（含 `ubuntu-24.04-arm`）各跑 6 条内核路径（x86；ARM 只跑 native）× N 遍，出分阶段探针读数与两条用例的断言载荷，原始日志留 90 天产物。**不进 CI 门**；清单、判据、阈值、两条测试与核心代码零改动。本机干跑通过（三段步骤脚本从 YAML 读出、经管道原样执行：探针 5 条路径出数、两条用例 5/5 绿）。详见 [D-20261220-705](../../reference/DECISION-LEDGER_20261109.md) 与 [CI 浮点证据包 §七](11_CI_FLOAT_EVIDENCE_FOR_OWNER_20261025.md)。
 - **同批更正**：`ci.yml` 三处与现状不符的注释；[CI 契约规则](../../../docs/CI_CONTRACT_RULES.md) 同步（族 A 的事故归因、新增"新评测与新测试一律显式传代价"、块标量内嵌注释纪律、12-19 修绿账）。
 - **读数（run `50510308566`、`50511609360`）**：Linux x86 runner 104 次里 59 次红（58 次是不设种子的一条、1 次是种子固定的一条——首轮落在 Intel 8573C 机）；Windows x64 45 次、Linux ARM64 8 次全绿。每一次失败的载荷同型：`spread` 只取 2.98e-08 或 5.96e-08（float32 的 1 个 ULP），`flat_index = 305`（第 16 行、`expected` 列）——矩阵乘 M 维的尾部两行。差不差最后一位取决于操作数数值，指令集开关不改变结论。按 `D-20261111-08` §4 的判别规则：**浮点归约噪声**，"行间确有依赖"被排除。工作流两次缺陷已修并如实入账（job 级 env 不可引用 runner 上下文；GitHub 的 `bash -e` 在第一红处中止循环）。
+- **CI 验收（run `50513054790`，`c8ea636c5`，全绿）**：`CI fast lint`、`m7-ci` 与主 `CI` 五 job 全 ✓——Linux 6138 passed／149 deselected、Windows 6161 passed／152 deselected，均 0 failed，终审表 8＋4 门全 ok；族 A 六门两腿照常全跑。12-19 落账提交 `567b2ec8e` 的主 CI（50506539834）同为 success。
 - **唯一下一步**：owner 裁定——甲（读数所支，推荐）：给门设与 dtype 相关的容差并走 rebaseline 记账，随后摘除两条 deselect（149→147）；乙：改 `relation_inputs` 让终局行只算一次（动冻结旧核心）；丙：维持 deselect。裁定前两条测试、清单、阈值一字不动。主线执行位置不变，见[总计划「执行位置」](../../MAINLINE.md#执行位置)。
 
 ## 2026-12-19 CI 两类真红定案与修复（0 训练 / 0 confirm）
