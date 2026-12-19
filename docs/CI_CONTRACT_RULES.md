@@ -24,6 +24,11 @@
    现在由本机 `.git/hooks/pre-commit` 强制：暂存任何
    `plans/reference/PLAN-*.md` 时先跑该测试，红则拒绝提交。
    2026-12-03 已做双向验证：不合格文档 rc=1、合规文档 rc=0。
+6. **新增或改动 workflow 文件后，推送完立刻查一次 run 列表**：有没有**名字显示为
+   工作流文件路径的 failure 伪 run**——那是 GitHub 报"工作流文件无效"的方式。
+   每个键能用的 `${{ }}` 上下文有白名单（例：`jobs.<id>.env` 不含 `runner`，
+   要临时目录就用 `$RUNNER_TEMP` 环境变量）。本机 PyYAML 与干跑都拦不住这类错。
+   （事故：2026-12-20 `relation-gate-forensics.yml` 首推，提交上留了一个红叉。）
 
 ## 1. 新测试的平台纪律
 

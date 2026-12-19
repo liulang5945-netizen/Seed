@@ -45,9 +45,9 @@ jobs:
     env:
       # 第一条用例不设种子：每个进程一组新权重＝一次新抽样。第二条按种子 11／12／13
       # 确定，同机同内核路径下逐次相同——两者对照可分出「机型内核」与「随机抽样」。
+      # 产物目录不在这里：job 级 env 不能引用 runner 上下文，各步用 $RUNNER_TEMP 自取。
       CONTRACT_A: tests/taiji_native/test_native_local_relation_contract.py::test_relation_credit_cut_terminal_sources_and_reuse
       CONTRACT_B: tests/taiji_native/test_native_relation_confirmation_contract.py::test_each_seed_terminal_and_cut_observation_branch
-      OUT: ${{ runner.temp }}/forensics
       REPEATS: ${{ inputs.repeats }}
     steps:
       - uses: actions/checkout@v4
@@ -87,6 +87,7 @@ jobs:
       - name: Write the per-stage probe
         shell: bash
         run: |
+          OUT="$RUNNER_TEMP/forensics"
           mkdir -p "$OUT"
           cat > "$OUT/probe.py" <<'EOF'
           # Per-stage row spread of the PLAN60 terminal gate. Read-only; prints one PROBE line.
@@ -157,6 +158,7 @@ jobs:
         shell: bash
         run: |
           set -u
+          OUT="$RUNNER_TEMP/forensics"
           mkdir -p "$OUT"
           run_variant() {
             label="$1"
