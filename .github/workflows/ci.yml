@@ -65,9 +65,9 @@ jobs:
     # 六门在两腿照常全跑。
     # 【2026-12-20 同注】上面"方案乙本体对族 A 其余 7 条生效且已实证"与下方批次注
     # "族 A 第五例 7 条…已摘除"是 10-25／10-26 的口径。今况：structural-gain 门族 5 条的
-    # 真因即此处的 tick 跨度（与方案乙无关）；relation 两测其后复册、现仍在册
-    # （D-20261111-08：门为 torch.equal，先取证再定容差；取证工具见
-    # relation-gate-forensics.yml，按需、不进 CI 门）。
+    # 真因即此处的 tick 跨度（与方案乙无关）；relation 两测其后复册，已于 2026-12-20
+    # 按 owner 裁定甲重置终局门（前 16 列逐位、末 2 列 4·eps 容差）后摘除
+    # （D-20261220-706；取证工具 relation-gate-forensics.yml，按需、不进 CI 门）。
     # 其余条目的重启条件：① data/simple_zh 语料入库；② output/a31_chunked_self 产物入库；
     # ③ reports/ 下 A30 读数入库；④ runner --help 编码路径修复。
     #
@@ -133,8 +133,8 @@ jobs:
 #     裁定留痕见 plans/active/roadmap/11_CI_FLOAT_EVIDENCE_FOR_OWNER_20261025.md。
 #     【2026-12-20 更正】structural-gain 门族 5 条的真因是感觉哈希驱动的 tick 跨度
 #     代价（见上方 2026-12-19 定案注记，与方案乙无关），已随显式单位代价修复；
-#     relation 两测其后复册、**现仍在册**（D-20261111-08：门为 torch.equal，先取证
-#     再定容差；取证工具 relation-gate-forensics.yml，按需、不进 CI 门）。
+#     relation 两测其后复册，已于 2026-12-20 按 owner 裁定甲重置终局门（前 16 列逐位、
+#     末 2 列 4·eps 容差）后摘除（D-20261220-706；取证工具 relation-gate-forensics.yml）。
 #     截至 2026-10-26（复册 5＋plan167×2＋skipif 化 6）清单共 79 条×两腿。
     env:
       DSH_CI_DESELECT: >-
@@ -238,8 +238,6 @@ jobs:
         --deselect tests/taiji_native/test_n5_17_console_glyph_census_contract.py::test_the_real_tree_live_crash_face_is_the_library_and_the_partition_is_exhaustive
         --deselect tests/taiji_native/test_n5_38_ledger_cited_reports_contract.py::test_a_verified_rename_moves_the_stale_name_out_of_the_red
         --deselect tests/taiji_native/test_n5_38_ledger_cited_reports_contract.py::test_refuses_to_overwrite_and_writes_lf
-        --deselect tests/taiji_native/test_native_local_relation_contract.py::test_relation_credit_cut_terminal_sources_and_reuse
-        --deselect tests/taiji_native/test_native_relation_confirmation_contract.py::test_each_seed_terminal_and_cut_observation_branch
         --deselect tests/taiji_native/test_r2_daily_dialogue_recovery_contract.py::test_formal_recovery_budget_does_not_inherit_old_attempt_as_zero
         --deselect tests/taiji_native/test_r2_daily_dialogue_recovery_contract.py::test_episode_reserves_cover_twice_the_measured_longest_probe
         --deselect tests/taiji_native/test_r2_daily_dialogue_recovery_contract.py::test_failed_commit_charges_host_cpu_delta
@@ -1033,8 +1031,6 @@ jobs:
         --deselect tests/taiji_native/test_n5_17_console_glyph_census_contract.py::test_the_real_tree_live_crash_face_is_the_library_and_the_partition_is_exhaustive
         --deselect tests/taiji_native/test_n5_38_ledger_cited_reports_contract.py::test_a_verified_rename_moves_the_stale_name_out_of_the_red
         --deselect tests/taiji_native/test_n5_38_ledger_cited_reports_contract.py::test_refuses_to_overwrite_and_writes_lf
-        --deselect tests/taiji_native/test_native_local_relation_contract.py::test_relation_credit_cut_terminal_sources_and_reuse
-        --deselect tests/taiji_native/test_native_relation_confirmation_contract.py::test_each_seed_terminal_and_cut_observation_branch
         --deselect tests/taiji_native/test_r2_daily_dialogue_recovery_contract.py::test_formal_recovery_budget_does_not_inherit_old_attempt_as_zero
         --deselect tests/taiji_native/test_r2_daily_dialogue_recovery_contract.py::test_episode_reserves_cover_twice_the_measured_longest_probe
         --deselect tests/taiji_native/test_r2_daily_dialogue_recovery_contract.py::test_failed_commit_charges_host_cpu_delta
