@@ -7,7 +7,7 @@ import pytest
 from scripts.training import _taiji_n1_relation_paired_transfer as transfer
 from scripts.training import audit_taiji_n1_local_relation as engineering
 from scripts.training import build_taiji_n1_confirmation_v4 as face
-from tests.taiji_native._native_relation_fixtures import contextual_parent
+from tests.taiji_native._native_relation_fixtures import assert_terminal_gate, contextual_parent
 
 
 def test_face_disjoint_complete_deterministic_and_exclusive(tmp_path, monkeypatch):
@@ -69,21 +69,8 @@ def test_each_seed_terminal_and_cut_observation_branch():
         session = engineering.SESSIONS[0]
         question = engineering.QUESTIONS[0]
         blocks = model.relation_inputs(model.evidence(session, terminal_per_source=True), question)
-        # 门保持逐位相等；失败时把实测偏差分布打出来，供跨机器取证后再决定容差。
         for block in blocks:
-            value = block.detach()
-            rows = value.reshape(value.shape[0], -1)
-            deviation = (rows - rows[:1]).abs()
-            index = int(deviation.reshape(-1).argmax())
-            coordinate = index % rows.shape[1]
-            assert transfer.torch.equal(value, value[:1].expand_as(value)), {
-                "spread": float(deviation.max()),
-                "magnitude": float(value.abs().max()),
-                "dtype": str(value.dtype),
-                "flat_index": index,
-                "coordinate": coordinate,
-                "row_values_at_max_deviation": rows[:, coordinate].tolist(),
-            }
+            assert_terminal_gate(block, model.config.embedding)
         captured = []
 
         def retain(module, args, out, captured=captured):

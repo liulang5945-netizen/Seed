@@ -8,7 +8,7 @@ import torch
 from scripts.training import _taiji_n1_local_relation_transfer as transfer
 from taiji.native_evidence_candidate import Observation
 from taiji.native_local_relation_evidence_candidate import LocalRelationEvidenceCandidate
-from tests.taiji_native._native_relation_fixtures import contextual_parent
+from tests.taiji_native._native_relation_fixtures import assert_terminal_gate, contextual_parent
 
 
 def prepare(model):
@@ -69,21 +69,8 @@ def test_relation_credit_cut_terminal_sources_and_reuse():
     assert model.question.weight_ih.grad.abs().sum() > 0
     blocks = model.relation_inputs(model.evidence("relation60", terminal_per_source=True), q)
     assert len(blocks) == 2
-    # 门保持逐位相等；失败时把实测偏差分布打出来，供跨机器取证后再决定容差。
     for block in blocks:
-        value = block.detach()
-        rows = value.reshape(value.shape[0], -1)
-        deviation = (rows - rows[:1]).abs()
-        index = int(deviation.reshape(-1).argmax())
-        coordinate = index % rows.shape[1]
-        assert torch.equal(value, value[:1].expand_as(value)), {
-            "spread": float(deviation.max()),
-            "magnitude": float(value.abs().max()),
-            "dtype": str(value.dtype),
-            "flat_index": index,
-            "coordinate": coordinate,
-            "row_values_at_max_deviation": rows[:, coordinate].tolist(),
-        }
+        assert_terminal_gate(block, model.config.embedding)
     calls = []
     hook = model.relation_sequence.register_forward_pre_hook(
         lambda module, args: calls.append(len(args))
@@ -142,3 +129,30 @@ def test_utf8_variable_length_relation_positions():
     assert logits.shape == (7, 257)
     assert addresses.shape[-1] == sum(len(s.content) for s in tape.sources)
     assert torch.isfinite(logits).all()
+
+
+def test_terminal_gate_is_dtype_relative_and_keeps_embedded_rows_exact():
+    # 方案甲的红绿语义钉（D-20261220-706）。本机行间从不出偏差，容差那一半只能靠
+    # 构造的块来验：末两列的 4·eps 以内放行、超出即拒；前 embedding 列差一位也拒。
+    def block(dtype, embedded_delta=0.0, derived_delta=0.0):
+        rows = torch.zeros(4, 6, dtype=dtype)
+        rows[:, 0] = 1.25
+        rows[:, 4] = 0.5
+        rows[:, 5] = 0.25
+        rows[2:, 0] += embedded_delta
+        rows[2:, 5] += derived_delta
+        return rows
+
+    for dtype in (torch.float32, torch.float64):
+        eps = torch.finfo(dtype).eps
+        assert_terminal_gate(block(dtype, derived_delta=4 * eps), embedding_columns=4)
+        with pytest.raises(AssertionError, match="derived"):
+            assert_terminal_gate(block(dtype, derived_delta=5 * eps), embedding_columns=4)
+        with pytest.raises(AssertionError, match="embedded"):
+            assert_terminal_gate(block(dtype, embedded_delta=4 * eps), embedding_columns=4)
+        # 容差随末两列自身的量级放大：12·eps 在量级 0.5 下被拒，在量级 4 下放行。
+        with pytest.raises(AssertionError, match="derived"):
+            assert_terminal_gate(block(dtype, derived_delta=12 * eps), embedding_columns=4)
+        wide = block(dtype, derived_delta=12 * eps)
+        wide[:, 4] = 4.0
+        assert_terminal_gate(wide, embedding_columns=4)

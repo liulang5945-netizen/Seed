@@ -1,0 +1,63 @@
+{
+  "schema": "relation-terminal-gate-rebaseline-v1",
+  "date": "2026-12-20",
+  "decision": "D-20261220-706",
+  "owner_ruling": "甲",
+  "record_kind": "one_time_rebaseline_not_rewritten",
+  "scope": "tests only: terminal-gate assertion of the two relation contracts; no taiji/ core change",
+  "gate": {
+    "old": "torch.equal(block, block[:1].expand_as(block)) — 0 tolerance over all 18x18 columns",
+    "new": "first model.config.embedding (16) columns (row expansion of the same terminal observation) bitwise-equal; last 2 columns (confidence, expected; matmul-derived) satisfy |delta| <= 4 * eps(dtype) * max(1, |value|max)",
+    "embedding_columns": 16,
+    "derived_columns": 2,
+    "derived_ulp_tolerance": 4,
+    "implementation": "tests/taiji_native/_native_relation_fixtures.py::assert_terminal_gate",
+    "semantic_pin": "tests/taiji_native/test_native_local_relation_contract.py::test_terminal_gate_is_dtype_relative_and_keeps_embedded_rows_exact"
+  },
+  "callers": [
+    "tests/taiji_native/test_native_local_relation_contract.py::test_relation_credit_cut_terminal_sources_and_reuse",
+    "tests/taiji_native/test_native_relation_confirmation_contract.py::test_each_seed_terminal_and_cut_observation_branch"
+  ],
+  "run_conditions": {
+    "torch_intraop_threads": 1,
+    "tolerance_is_dtype_relative": true
+  },
+  "basis": {
+    "forensics_runs": [
+      "50510308566",
+      "50511609360"
+    ],
+    "linux_x86_runners": "59 red in 104 runs; 58 unseeded test_relation_credit_cut_terminal_sources_and_reuse, 1 seeded test_each_seed_terminal_and_cut_observation_branch",
+    "windows_x64_runners": "0 red in 45 runs",
+    "linux_arm64_runners": "0 red in 8 runs",
+    "failure_signature": "spread 2.98e-08 or 5.96e-08 (one float32 ULP), flat_index 305 (row 16, expected column); rows 16-17 are the tail of the matmul M dimension",
+    "classification": "floating-point reduction noise; no structural row dependency",
+    "tolerance_headroom": "float32 tolerance floor at unit magnitude 4.77e-07 vs observed max 5.96e-08 (probe max 1.19e-07) => >= 4x margin"
+  },
+  "fault_injection": [
+    {
+      "injected": "rows 16-17, expected column, +1 ULP (Linux runner signature)",
+      "old_gate": "reject",
+      "new_gate": "allow"
+    },
+    {
+      "injected": "rows 16-17, embedding column, +1 ULP",
+      "old_gate": "reject",
+      "new_gate": "reject"
+    },
+    {
+      "injected": "rows 16-17, expected column, +6*eps",
+      "old_gate": "reject",
+      "new_gate": "reject"
+    }
+  ],
+  "validation": {
+    "clean_lf_worktree": "C:/Users/23747/AppData/Local/Temp/seedci/wt-706 at 93234c4bb",
+    "fixture_consumers": "11 test files importing tests/taiji_native/_native_relation_fixtures.py: 40 passed in 37.82s",
+    "lint": "ruff check: All checks passed; black --check: 3 files unchanged",
+    "console_glyph_census": "tests/taiji_native/test_n5_17_console_glyph_census_contract.py: 17 passed, 1 failed — test_the_real_tree_live_crash_face_is_the_library_and_the_partition_is_exhaustive is an existing CI deselect on both legs (scans scripts/, taiji/, seed/, api/ only; unrelated to this change)",
+    "deselect_guard": "scripts/training/verify_ci_deselect_list.py: 149 entries; MISS 0; NOFILE 0; UNCOLLECTABLE 0; rc=0"
+  },
+  "post_ci_step": "after local + CI green with this gate in place, remove the two relation deselect entries from both env blocks in ci.yml (149 -> 147) and require the two contracts to execute green on CI",
+  "rollback": "git revert the gate commit; this manifest is additive and no previous record was rewritten"
+}
