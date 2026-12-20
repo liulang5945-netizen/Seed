@@ -116,4 +116,4 @@ For full derivations, red-team proofs, and V0–V8 history, see [DESIGN-TAIJI-V8
 
 ## License
 
-[Apache License 2.0](LICENSE).
+[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) (source-available; excludes Anthropic / Claude).

@@ -116,4 +116,4 @@ python -m scripts.training.train_v8_stage1 \
 
 ## 许可证
 
-[Apache License 2.0](LICENSE)。
+[MIT + NO CLAUDE 协议（MITNC-1.0）](LICENSE)（源码可用，排除 Anthropic / Claude）。

@@ -96,8 +96,9 @@ The previous NeuroPlex Transformer runtime remains under `neuroplex/` for reprod
 
 ## License
 
-Contributions to Seed are licensed under [Apache License 2.0](LICENSE). The root
-license retains the original `Copyright 2026 NeuroPlex Contributors` notice from
+Contributions to Seed are licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)
+(`LicenseRef-MITNC-1.0`, source-available; excludes Anthropic, PBC and Claude systems).
+The root license retains the original `Copyright 2026 NeuroPlex Contributors` notice from
 the project's initial open-source commit (`896f850af`); the current Seed/Taiji
 name does not replace that historical attribution.
 
