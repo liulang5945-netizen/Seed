@@ -256,5 +256,9 @@ rebaseline 记账，随后摘除两条 deselect（清单 149→147，须本机�
 测试文件 **40 passed**；ruff／black 通过；控制台字形普查 17 passed＋1 个既有 deselect 红
 （只扫 `scripts/`／`taiji/`／`seed/`／`api/`，与本次无关）；deselect 守卫 149 条全命中。
 
-**后继**：先推送本"改门 + 记账"提交并等 CI 全绿；再从 `ci.yml` 两个 env 块摘除两条
-relation deselect（149→147）、复跑守卫并推送，要求两腿实际执行两条用例且仍绿。
+**完成（CI 验收）**：第一步改门 + 记账（`9dc5cead2`，主 CI run `50575408444`：Linux 6139
+passed／149 deselected，Windows 6162 passed／152 deselected，全绿）；第二步从 `ci.yml`
+两个 env 块摘除两条 relation deselect（`ac9f0b946`，主 CI run `50596701766`：Linux 6141
+passed／157 skipped／147 deselected，Windows 6164 passed／141 skipped／150 deselected，
+全绿）。两腿 junit 产物中两条 relation 契约与红绿语义钉均 ok；D-20261111-08 的"先取证
+再定容差"至此结案，清单 147 条×两腿。

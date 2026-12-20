@@ -10886,3 +10886,10 @@ eports/n33_1_01_sim.json；CPU 0.02/20。
 - deselect 守卫 `scripts/training/verify_ci_deselect_list.py`：149 条，MISS 0／NOFILE 0／UNCOLLECTABLE 0，rc=0。
 
 **6. 后继顺序（已定）**：先提交并推送本次"改门 + 记账"，两条 deselect **仍在册**；待本提交 CI 全绿（即"本机 + CI 双绿"成立）后，再从 `ci.yml` 两个 env 块摘除两条 relation deselect（149→147）、复跑守卫并推送，要求两腿实际执行这两条用例且仍绿。任何一步红则先修再前移。
+
+**7. CI 验收（2026-12-20，两步全绿）**：
+
+- **第一步（改门 + 记账，`9dc5cead2`）**：主 CI run `50575408444` 全绿——`CI fast lint` ✓（50575408386）、`m7-ci` ✓（50575408430）、主 `CI` 五 job ✓：`test (3.12)` **6139 passed／157 skipped／149 deselected／0 failed**（1:54:48），`test-windows` **6162 passed／141 skipped／152 deselected／0 failed**（1:29:24）。
+- **第二步（摘除两条 deselect，`ac9f0b946`）**：主 CI run `50596701766` 全绿——`CI fast lint` ✓（50596701916）、`m7-ci` ✓（50596701837）、主 `CI` 五 job ✓：`test (3.12)` **6141 passed／157 skipped／147 deselected／0 failed**（2:34:22），`test-windows` **6164 passed／141 skipped／150 deselected／0 failed**（2:19:11）。较第一步两腿各 +2 passed、−2 deselected（Linux 149→147、Windows 152→150；Windows 多出的 3 条 deselect 是既有平台差，两腿 env 清单同为 147 条且逐条同序）。两腿 junit 产物中 `test_relation_credit_cut_terminal_sources_and_reuse`、`test_each_seed_terminal_and_cut_observation_branch`、`test_terminal_gate_is_dtype_relative_and_keeps_embedded_rows_exact` 均为 ok（`classname` 分别为 `tests.taiji_native.test_native_local_relation_contract` 与 `tests.taiji_native.test_native_relation_confirmation_contract`）。
+
+⇒ **D-20261111-08 的"先取证再定容差"至此结案**；deselect 清单 147 条×两腿，两个 relation 契约两腿照常全跑。

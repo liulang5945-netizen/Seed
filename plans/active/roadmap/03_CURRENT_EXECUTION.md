@@ -178,7 +178,7 @@
 - **故障注入**：Linux 签名（16–17 行、`expected` 列、+1 ULP）旧门拒／新门放行；`embedding` 列 +1 ULP 新门仍拒；`expected` 列 +6·eps 新门仍拒。
 - **记账**：[rebaseline manifest](../../manifests/relation_terminal_gate_rebaseline_20261220.json)（一次性写入、不回写；`torch_intraop_threads=1`，运行条件门零违规）。
 - **校验（干净 LF worktree，HEAD `93234c4bb` + 3 个测试文件）**：共用夹具模块的 11 个消费者测试 **40 passed**；`ruff check` 与 `black --check` 通过；控制台字形普查 17 passed＋1 个既有 deselect 红（只扫 `scripts/`／`taiji/`／`seed/`／`api/`，与本次无关）；deselect 守卫 149 条全命中、rc=0。
-- **唯一下一步**：提交并推送本次"改门 + 记账"（两条 deselect 仍在册）；待该提交 CI 全绿（本机＋CI 双绿成立）后，从 `ci.yml` 两个 env 块摘除两条 relation deselect（149→147），复跑守卫并推送，要求两腿实际执行这两条用例且仍绿。主线执行位置不变，见[总计划「执行位置」](../../MAINLINE.md#执行位置)。
+- **完成（CI 验收两步全绿）**：第一步改门 + 记账（`9dc5cead2`，run `50575408444`：Linux 6139 passed／149 deselected、Windows 6162 passed／152 deselected）与第二步摘除两条 deselect（`ac9f0b946`，run `50596701766`：Linux 6141 passed／157 skipped／147 deselected、Windows 6164 passed／141 skipped／150 deselected，均 0 failed）均全绿；两腿 junit 中这两条用例与红绿语义钉均 ok。D-20261111-08 的"先取证再定容差"结案；清单 147 条×两腿。主线执行位置见[总计划「执行位置」](../../MAINLINE.md#执行位置)。
 
 ## 2026-12-20 relation 两测：取证工具与读数（0 训练 / 0 confirm）
 
