@@ -171,6 +171,15 @@
 
 **头条状态（2026-11-04，语义身份）：** 身份从“字节绑定”改为“语义哈希”：组成项是图名/契约、配置常量、模块清单、`routing_rule_version`、解码与路由规则、输入白名单、参数名/形状/dtype、声明可塑归属；`source_sha` 与 `weights_sha256` 只记录不决定身份。black-100 合并后 v1 字节摘要从 964a8c68… 漂到 1af63213…，但 `candidate_sha_v2` 恒为 773dcec2…。零更新等价探针（[报告](../../../reports/taiji_selection_routing_17_2r_format_equivalence_20261104.json)）全部逐位一致，60.80 CPU / 62.80 wall、0 优化器步、0 训练更新、0 confirm 读取；四份 2026-11-03 证据维持原字节与有效性（T3 v3 720/720、17.4 v2、新价、17.2R），身份登记见[注册报告](../../../reports/taiji_selection_routing_17_2r_identity_20261104.json)。17.5 的 checkpoint 保存/恢复复验已通过，六格跑完并结案为负结果（见下条 17.7）。本页是按时间追加的流水，旧条目里的“唯一阻塞/唯一下一步”均已被最新条目覆盖。
 
+## 2026-12-20 relation 两测终局门按方案甲重置（0 训练 / 0 confirm）
+
+- **裁定**：owner 2026-12-20 选**甲**（[D-20261220-706](../../reference/DECISION-LEDGER_20261109.md)）：给门设与 dtype 相关的容差并走 rebaseline 记账，随后摘除两条 deselect（149→147，须本机与 CI 双绿）。依据＝[CI 浮点证据包 §七](11_CI_FLOAT_EVIDENCE_FOR_OWNER_20261025.md) 的读数：Linux x86 runner 59/104 红，载荷同型（1 个 float32 ULP：2.98e-08／5.96e-08，第 16 行 `expected` 列），Windows x64 0/45、Linux ARM64 0/8 ⇒ 浮点归约噪声，非行间依赖。
+- **落地**：`tests/taiji_native/_native_relation_fixtures.py` 新增 `assert_terminal_gate(block, embedding_columns)`——前 16 列（同一行展开）逐位相等，末 2 列（`confidence`／`expected`，矩阵乘来）`|Δ| ≤ 4·eps·max(1, |值|)`；两条契约测试改调它，并加红绿语义钉 `test_terminal_gate_is_dtype_relative_and_keeps_embedded_rows_exact`。**零核心改动**。
+- **故障注入**：Linux 签名（16–17 行、`expected` 列、+1 ULP）旧门拒／新门放行；`embedding` 列 +1 ULP 新门仍拒；`expected` 列 +6·eps 新门仍拒。
+- **记账**：[rebaseline manifest](../../manifests/relation_terminal_gate_rebaseline_20261220.json)（一次性写入、不回写；`torch_intraop_threads=1`，运行条件门零违规）。
+- **校验（干净 LF worktree，HEAD `93234c4bb` + 3 个测试文件）**：共用夹具模块的 11 个消费者测试 **40 passed**；`ruff check` 与 `black --check` 通过；控制台字形普查 17 passed＋1 个既有 deselect 红（只扫 `scripts/`／`taiji/`／`seed/`／`api/`，与本次无关）；deselect 守卫 149 条全命中、rc=0。
+- **唯一下一步**：提交并推送本次"改门 + 记账"（两条 deselect 仍在册）；待该提交 CI 全绿（本机＋CI 双绿成立）后，从 `ci.yml` 两个 env 块摘除两条 relation deselect（149→147），复跑守卫并推送，要求两腿实际执行这两条用例且仍绿。主线执行位置不变，见[总计划「执行位置」](../../MAINLINE.md#执行位置)。
+
 ## 2026-12-20 relation 两测：取证工具与读数（0 训练 / 0 confirm）
 
 - **问题**：deselect 清单里仍有两个"族 A"条目——relation 两条契约。它们与 12-19 定案的六门不同因：门是 `torch.equal`（`relation_inputs(terminal_per_source=True)` 各行逐位相等），不经过 Workbench／感知／迹投影。`D-20261111-08` 撤回了未经校准的 8 ULP 容差、定"先取证再定容差"，读数来源写的是"下次 CI 红时"；但两条都在两腿 deselect，CI 上不跑，读数自 11-11 起取不到。
@@ -179,7 +188,7 @@
 - **同批更正**：`ci.yml` 三处与现状不符的注释；[CI 契约规则](../../../docs/CI_CONTRACT_RULES.md) 同步（族 A 的事故归因、新增"新评测与新测试一律显式传代价"、块标量内嵌注释纪律、12-19 修绿账）。
 - **读数（run `50510308566`、`50511609360`）**：Linux x86 runner 104 次里 59 次红（58 次是不设种子的一条、1 次是种子固定的一条——首轮落在 Intel 8573C 机）；Windows x64 45 次、Linux ARM64 8 次全绿。每一次失败的载荷同型：`spread` 只取 2.98e-08 或 5.96e-08（float32 的 1 个 ULP），`flat_index = 305`（第 16 行、`expected` 列）——矩阵乘 M 维的尾部两行。差不差最后一位取决于操作数数值，指令集开关不改变结论。按 `D-20261111-08` §4 的判别规则：**浮点归约噪声**，"行间确有依赖"被排除。工作流两次缺陷已修并如实入账（job 级 env 不可引用 runner 上下文；GitHub 的 `bash -e` 在第一红处中止循环）。
 - **CI 验收（run `50513054790`，`c8ea636c5`，全绿）**：`CI fast lint`、`m7-ci` 与主 `CI` 五 job 全 ✓——Linux 6138 passed／149 deselected、Windows 6161 passed／152 deselected，均 0 failed，终审表 8＋4 门全 ok；族 A 六门两腿照常全跑。12-19 落账提交 `567b2ec8e` 的主 CI（50506539834）同为 success。
-- **唯一下一步**：owner 裁定——甲（读数所支，推荐）：给门设与 dtype 相关的容差并走 rebaseline 记账，随后摘除两条 deselect（149→147）；乙：改 `relation_inputs` 让终局行只算一次（动冻结旧核心）；丙：维持 deselect。裁定前两条测试、清单、阈值一字不动。主线执行位置不变，见[总计划「执行位置」](../../MAINLINE.md#执行位置)。
+- **唯一下一步**（**已裁**：owner 2026-12-20 选甲，见上条 D-20261220-706）：owner 裁定——甲（读数所支，推荐）：给门设与 dtype 相关的容差并走 rebaseline 记账，随后摘除两条 deselect（149→147）；乙：改 `relation_inputs` 让终局行只算一次（动冻结旧核心）；丙：维持 deselect。裁定前两条测试、清单、阈值一字不动。主线执行位置不变，见[总计划「执行位置」](../../MAINLINE.md#执行位置)。
 
 ## 2026-12-19 CI 两类真红定案与修复（0 训练 / 0 confirm）
 

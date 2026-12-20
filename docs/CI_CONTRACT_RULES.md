@@ -47,7 +47,12 @@
 5. **平台敏感的阈值/浮点比较必须带容差**：admission 类判定用
    `math.isclose`（先例：`taiji/interaction_group_online.py` 的
    `ADMISSION_FLOAT_TOLERANCE`，owner 2026-10-25 裁定方案乙）。
-   （事故：relation 两测同提交三次两红一绿。）structural-gain 门族的翻红
+   **放宽门必须走 rebaseline 记账**：在 `plans/manifests/` 新增一次性写入、
+   不回写的记账件（带 `run_conditions`，否则运行条件门会判红）并在台账记一条；
+   能拆开「构造上必相等」与「含舍入噪声」两半的就拆开，只给后者容差
+   （先例：D-20261220-706 relation 两测前 16 列逐位、末 2 列 `4·eps·max(1, |值|)`）。
+   （事故：relation 两测同提交三次两红一绿；D-20261111-08 曾因"未走正式
+   rebaseline manifest"撤回未经实测的 8 ULP 容差。）structural-gain 门族的翻红
    **不是**浮点，加容差治不了——真因见第 6 条。
 6. **新评测与新测试一律显式传代价，不得依赖 tick 跨度默认值**：凡经
    `project_native_adapter_episode` 投影回合，都传 `resource_cost_by_event_id`

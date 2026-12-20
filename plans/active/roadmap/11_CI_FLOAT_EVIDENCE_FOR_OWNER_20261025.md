@@ -232,3 +232,29 @@ M 维的尾部两行、随操作数数值与平台构建而现、Windows 与 ARM
   1.79e-07），属动冻结旧核心与封存证据的可比性。
 - **丙**：维持 deselect，只更正归因。代价是两条用例里的 credit-cut 梯度断言在 CI 上
   继续不被验证。
+
+## 八、relation 两测：owner 裁定甲与落地（2026-12-20，[D-20261220-706](../../reference/DECISION-LEDGER_20261109.md)）
+
+**裁定**：owner 2026-12-20 选**甲**（§七的三个选项）——给门设与 dtype 相关的容差并走
+rebaseline 记账，随后摘除两条 deselect（清单 149→147，须本机与 CI 双绿）。
+
+**落地**（只改测试，零核心改动）：`tests/taiji_native/_native_relation_fixtures.py`
+新增 `assert_terminal_gate(block, embedding_columns)`，两条契约测试改为调用它：
+
+- 前 `model.config.embedding`＝16 列（同一终局观察按行展开）保持**逐位相等**；
+- 末 2 列（`confidence`／`expected`，矩阵乘来）`|Δ| ≤ 4·eps(dtype)·max(1, max|derived|)`；
+- 红绿语义钉 `test_terminal_gate_is_dtype_relative_and_keeps_embedded_rows_exact`：
+  4·eps 放行、5·eps 拒、embedding 列差 4·eps 拒、量级放大使 12·eps 放行；
+- rebaseline 记账：`plans/manifests/relation_terminal_gate_rebaseline_20261220.json`
+  （一次性写入、不回写；`torch_intraop_threads=1`，运行条件门零违规）。
+
+**故障注入（证明新门能拒）**：Linux runner 签名（16–17 行、`expected` 列、+1 ULP）
+旧门拒／新门放行；16–17 行、`embedding` 列、+1 ULP 新门仍拒；16–17 行、`expected` 列、
++6·eps 新门仍拒。
+
+**验证（干净 LF worktree，HEAD `93234c4bb` + 3 个测试文件）**：共用夹具模块的 11 个
+测试文件 **40 passed**；ruff／black 通过；控制台字形普查 17 passed＋1 个既有 deselect 红
+（只扫 `scripts/`／`taiji/`／`seed/`／`api/`，与本次无关）；deselect 守卫 149 条全命中。
+
+**后继**：先推送本"改门 + 记账"提交并等 CI 全绿；再从 `ci.yml` 两个 env 块摘除两条
+relation deselect（149→147）、复跑守卫并推送，要求两腿实际执行两条用例且仍绿。

@@ -10857,3 +10857,32 @@ eports/n33_1_01_sim.json；CPU 0.02/20。
 **6. 读数（2026-12-20，run `50510308566` 与 `50511609360`；表见证据包 §七）**：Linux x86 runner 104 次里 59 次红——58 次是不设种子的 `test_relation_credit_cut_terminal_sources_and_reuse`，1 次是种子固定的 `test_each_seed_terminal_and_cut_observation_branch`（首轮落在 Intel Xeon 8573C 机）；Windows x64 45 次、Linux ARM64 8 次全绿。每一次失败的载荷同型：`spread` 只取 2.98e-08 或 5.96e-08（float32 的 1 个 ULP），`flat_index = 305`（第 16 行、`expected` 列）；探针定位在矩阵乘 M 维的尾部两行（18＝16＋2）。次轮探针里三个固定种子的块在 AMD 机上逐次为 0，非零读数全部来自不设种子的块——差不差最后一位取决于操作数数值；`ATEN_CPU_CAPABILITY`／`MKL_ENABLE_INSTRUCTIONS` 六组开关不改变结论。按第 4 节的判别规则，这是**浮点归约噪声**，"行间确有依赖"一支被排除；裁定归 owner，本条未动任何判据。第二轮才取全六条内核路径的对照：首轮因 GitHub 的 `bash -e` 在第一红处中止，已修（`9eafb9723`，本机以同款 `-e -o pipefail` 并模拟红跑通）。
 
 **7. CI 验收（run `50513054790`，`c8ea636c5`，2026-12-20，全绿）**：`CI fast lint` ✓（50513054810）、`m7-ci` ✓（50513054957）、主 `CI` 五 job 全 ✓——`test (3.12)` **6138 passed／149 deselected／0 failed**（终审表 8 门全 ok），`test-windows` **6161 passed／152 deselected／0 failed**（终审表 4 门全 ok）；族 A 六门两腿均不在 deselect 之列。`567b2ec8e`（D-20261219-704 的落账提交）的主 CI 50506539834 同为 success。其间 `10b25353a`／`6c2b7c60f`／`9eafb9723` 的主 CI 因并发组被后续推送取代（pending 取消），三者的 fast lint 与 m7-ci 均为 success；`10b25353a` 上留有一个"工作流文件无效"的伪 run（第 3 节），已在 `6c2b7c60f` 修复。取证 run `50510308566`、`50511609360` 均已跑完（`continue-on-error`，不参与任何门）。
+
+---
+
+### D-20261220-706 relation 两测终局门按方案甲重置（D-08 的"先取证再定容差"结案）
+
+**1. 裁定（owner 2026-12-20，选项见 D-20261220-705 §4）**：选**甲**——给门设与 dtype 相关的容差并走 rebaseline 记账，随后摘除两条 deselect（清单 149→147，须本机与 CI 双绿）。依据＝D-20261220-705 §6 读数：Linux x86 runner 59/104 红，载荷同型（1 个 float32 ULP：2.98e-08 或 5.96e-08，`flat_index = 305` 即第 16 行 `expected` 列，矩阵乘 M 维尾部两行），Windows x64 0/45、Linux ARM64 0/8；属浮点归约噪声，非行间结构依赖。
+
+**2. 门拆两半（落地）**：`tests/taiji_native/_native_relation_fixtures.py` 新增 `assert_terminal_gate(block, embedding_columns)`，两条契约测试改为调用它：
+- 前 `model.config.embedding`＝16 列（同一终局观察按行展开）保持**逐位相等**（`torch.equal`）；
+- 末 2 列（`confidence`／`expected`，来自矩阵乘）改为自缩放容差 `|Δ| ≤ 4·eps(dtype)·max(1, max|derived|)`；float32 下量级 1 时容差 4.77e-07，对实测最大 5.96e-08（探针最大 1.19e-07）余量 ≥ 4 倍；
+- 新增红绿语义钉 `test_terminal_gate_is_dtype_relative_and_keeps_embedded_rows_exact`（float32／float64：4·eps 放行、5·eps 拒；embedding 列差 4·eps 拒；12·eps 在量级 0.5 拒、量级 4.0 放行）；
+- **零核心改动**：`taiji/` 未动，`relation_inputs` 未动，旧读数与旧 manifest 未改写。
+
+**3. rebaseline 记账**：新增 `plans/manifests/relation_terminal_gate_rebaseline_20261220.json`（一次性写入、不回写；`run_conditions.torch_intraop_threads = 1`；运行条件门 `python scripts/training/check_report_run_conditions.py --check` 零违规）。D-20261111-08 曾记"未走正式 rebaseline manifest"的缺口由此补上。
+
+**4. 故障注入（证明新门能拒，不是装饰）**：
+
+| 注入 | 旧门 | 新门 |
+|---|---|---|
+| Linux 签名（第 16–17 行、`expected` 列、+1 ULP） | 拒 | 放行 |
+| 第 16–17 行、`embedding` 列、+1 ULP | 拒 | 拒 |
+| 第 16–17 行、`expected` 列、+6·eps | 拒 | 拒 |
+
+**5. 本机与 LF worktree 验证（HEAD `93234c4bb` + 3 个测试文件）**：
+- 干净 LF worktree `C:/Users/23747/AppData/Local/Temp/seedci/wt-706`：共用夹具模块的 11 个测试文件 **40 passed**（37.82 s）；`ruff check` All checks passed、`black --check` 3 files unchanged。
+- 控制台字形普查 `test_n5_17_console_glyph_census_contract.py`：17 passed、1 failed——`test_the_real_tree_live_crash_face_is_the_library_and_the_partition_is_exhaustive` 是两腿**既有 deselect**（只扫 `scripts/`／`taiji/`／`seed/`／`api/`），与本次测试改动无关。
+- deselect 守卫 `scripts/training/verify_ci_deselect_list.py`：149 条，MISS 0／NOFILE 0／UNCOLLECTABLE 0，rc=0。
+
+**6. 后继顺序（已定）**：先提交并推送本次"改门 + 记账"，两条 deselect **仍在册**；待本提交 CI 全绿（即"本机 + CI 双绿"成立）后，再从 `ci.yml` 两个 env 块摘除两条 relation deselect（149→147）、复跑守卫并推送，要求两腿实际执行这两条用例且仍绿。任何一步红则先修再前移。
