@@ -14,6 +14,8 @@ read_when: 需要维护、重新部署或核对 Seed 中文产品官网时阅读
 
 2026-12-14 将本地多轮迭代（V6 事件图解说、双语、3D 原理视图）一次性同步上线，线上站点与仓库源码重新一致。
 
+2026-12-21 按仓库最新状态把站点内容从 V6 事件图整体改写为当前主线 **V8**（见文末「2026-12-21 V8 主线改写」），并重新部署上线。
+
 ## 源码与内容
 
 - 应用目录：`design/seed-product-site/`
@@ -21,10 +23,10 @@ read_when: 需要维护、重新部署或核对 Seed 中文产品官网时阅读
 - 品牌资产：`design/seed-product-site/seed-mark-color.svg`，来自既有 `design/logo/seed-mark-color.svg`
 - 技术形态：无构建依赖的 StaticWeb，包含响应式布局、移动导航、认知架构选项卡、算法单步解说、滚动呈现与代码复制交互
 - 技术资源：`content.js`（唯一双语文案源）、`technical.css` / `technical.js`（技术区域与交互）、`lens.js`（自包含零依赖 WebGL1 的 3D 原理视图）
-- 当前发布内容：V6 原生事件图解说与 22 条运行时合同、中英双语切换、3D 底座内核原理视图、研究进展与项目定位
+- 当前发布内容：V8 六个部件解说、260k 里程碑与因果消融、中英双语切换、3D 底座内核原理视图（标注为上一代产品基座）、V8 快速开始与公开权重
 - GitHub 仓库：https://github.com/liulang5945-netizen/Seed
-- 技术依据：`TAIJI_CODE_WIKI.md`、`seed/model.py`、`taiji/model.py`、`taiji/sparse.py`、`taiji/organs.py` 与 `plans/active/TAIJI_NATIVE_ARCHITECTURE_V1.md`
-- 内容边界：明确区分当前 TSK-v8 可执行实验内核与完整 Taiji 长期研究目标，不宣称已经实现完整通用认知能力
+- 技术依据：`README.zh-CN.md`、`plans/reference/DESIGN-TAIJI-V8_20261212.md`、`taiji/v8/*`、`plans/MAINLINE.md` 与 `LICENSE`
+- 内容边界：明确区分当前 V8 可执行实现、已封存的 V7 对照臂与完整 Taiji 长期研究目标，不宣称已经实现完整通用认知能力
 
 ## 当前部署身份
 
@@ -32,12 +34,33 @@ read_when: 需要维护、重新部署或核对 Seed 中文产品官网时阅读
 |---|---|
 | Site 名称 | Seed-产品官网 |
 | Site ID | `37lghjpm5rwqclfynjb` |
-| 最新 Deployment ID | `dep_6b1fd08e1cb57a3875eece16` |
+| 最新 Deployment ID | `dep_6b28d2d3679299426d64bf43` |
 | URL | https://taij-seed-liulang.traesite.cn |
-| 状态 | 2026-12-14 移动端适配版发布成功，截图已刷新 |
+| 状态 | 2026-12-21 V8 主线版发布成功 |
 | 可见性 | 所有人可见 |
 
-历史 Deployment：首次展示版 `dep_6b03eb61e8b851344a8c7afd`；技术原理与 GitHub 源码版 `dep_6b03efba7d046a344f160e25`；V6 事件图与 3D 示意图版 `dep_6b1fc6b539c929ef9a93d44a`；移动端适配修复版 `dep_6b1fd08e1cb57a3875eece16`（对应当前源码提交 `4ddbcd7ff`，6 个文件 / 258,200 字节）。后续重新部署应复用上述 Site，并从当前源码重新准备静态发布文件；不得通过本记录推断训练或模型能力发生任何变化。
+历史 Deployment：首次展示版 `dep_6b03eb61e8b851344a8c7afd`；技术原理与 GitHub 源码版 `dep_6b03efba7d046a344f160e25`；V6 事件图与 3D 示意图版 `dep_6b1fc6b539c929ef9a93d44a`；移动端适配修复版 `dep_6b1fd08e1cb57a3875eece16`；当前 V8 主线版 `dep_6b28d2d3679299426d64bf43`（6 个文件 / 256,267 字节）。后续重新部署应复用上述 Site，并从当前源码重新准备静态发布文件；不得通过本记录推断训练或模型能力发生任何变化。
+
+## 2026-12-21 V8 主线改写
+
+**范围**：`design/seed-product-site/` 的 `index.html` 与 `content.js`（中英双语同步），未新增文件。
+
+**改了什么**
+
+| 区块 | 变化 |
+|---|---|
+| 元信息 / 首屏 | 描述、许可证（Apache 2.0 → MIT + NO CLAUDE / MITNC-1.0）、主线（`taiji-native-event-graph-v6` → `taiji/v8`）；统计数字改为 4.84M @ 260,160 步、3 次在线生长、182/182 未饱和、val_v10 1.82 bpb |
+| 原生内核 | 六步全部改写为 V8 真实代码路径：语料解析种子、事件核（P 侧信用反对称分裂）、混合表达平面（CausalDepthwiseConv1d + Chunkwise-WY GatedDeltaNet）、稳态与作用量时钟、弹性生长控制器、胶囊与全状态持久化 |
+| 数学不变量 | 由「扩宽不变归一化 / 岭记忆 / 零扰动出生」改为 V8 的两条硬底线 INV-1（分裂与扩宽中性）与 INV-2（数值安全与可续训），并补入定理 1 的 P 侧分裂构造 |
+| 研究进展 | 由 v5→V6 叙事改为 R1 从零曲线收官、语料解析种子与本地 R2–R4、Colab L4 260k 里程碑、因果消融四项读数 |
+| 源码地图 | 8 条链接全部换成 `taiji/v8/*` 与 V8 训练/评测入口 |
+| 快速开始 | 改为加载公开的 `best_v8.pt`（`v8-260k-4.84m` Release，56.77 MB）并打印拓扑摘要 |
+| 诚实边界 | 改为 260k 消融口径、4.84M 非通用对话模型、Route A 失败回退记录 |
+| 原理图 | 3D 视图（底座内核 TSK-v8）保留并在导语中明确标注为上一代产品基座；结构图改称「事件图结构图」，标注为 V5→V8 骨架 |
+
+**事实来源**：`README.zh-CN.md`（260k 里程碑、因果消融表、Route A 踩坑、非目标与快速开始）、`plans/reference/DESIGN-TAIJI-V8_20261212.md`（v1.10 架构规格与硬底线/软空间分层）、`taiji/v8/__init__.py`（自含包与各引擎职责）、`plans/MAINLINE.md`（2026-12-18 状态指针）、`LICENSE`（MITNC-1.0）。
+
+**维护约定**：本次同时改动了 `index.html` 的中文文案与 `content.js` 对应键的 `zh`/`en`；后续改中文文案必须同步 `content.js`，否则运行时会报 `stale translation`。
 
 ## 2026-12-10 内容升级
 
