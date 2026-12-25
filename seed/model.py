@@ -20,6 +20,12 @@ from taiji import (
     WorkbenchTaskBoundary,
 )
 from taiji.native_runtime import TaijiNativeRuntime
+from taiji.v8 import (
+    TaijiEventGraphV8,
+    V8LivingController,
+    V8LivingControllerConfig,
+    V8SubjectSession,
+)
 
 from .config import SeedConfig
 
@@ -279,3 +285,34 @@ class Seed:
             device=device,
             subject_id=subject_id,
         )
+
+    @classmethod
+    def open_v8_session(
+        cls,
+        ckpt_path: str | Path,
+        *,
+        device: torch.device | str = "cpu",
+        subject_id: str = "taiji-v8-subject",
+    ) -> V8SubjectSession:
+        """Open a `V8SubjectSession` from a V8 capsule checkpoint or saved session."""
+        path = Path(ckpt_path)
+        payload = torch.load(path, map_location="cpu", weights_only=False)
+        if isinstance(payload, Mapping) and payload.get("schema") == "taiji-v8-session-v1":
+            return V8SubjectSession.load_session(path, device=device)
+        if isinstance(payload, Mapping) and "capsule" in payload:
+            model = TaijiEventGraphV8.from_capsule(payload["capsule"], device=device)
+            return V8SubjectSession(model, subject_id=subject_id)
+        raise ValueError("unsupported Taiji V8 checkpoint payload")
+
+    @classmethod
+    def open_v8_living_controller(
+        cls,
+        ckpt_path: str | Path,
+        *,
+        device: torch.device | str = "cpu",
+        subject_id: str = "taiji-v8-subject",
+        config: V8LivingControllerConfig | None = None,
+    ) -> V8LivingController:
+        """Host a `V8LivingController` over a V8 capsule or session without cognitive logic in Seed."""
+        session = cls.open_v8_session(ckpt_path, device=device, subject_id=subject_id)
+        return V8LivingController(session, config=config)

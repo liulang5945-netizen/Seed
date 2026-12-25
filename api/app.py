@@ -68,6 +68,7 @@ class JWTAuthMiddleware:
         "/api/health",
         "/api/taiji/ops/overview",
         "/api/taiji/ops/n38-training",
+        "/api/taiji/ops/v8-runtime",
         "/taiji-ops",
         "/",
     }

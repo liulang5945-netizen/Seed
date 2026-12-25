@@ -11,6 +11,14 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
+from api.v8_runtime import (
+    activate_v8,
+    deactivate_v8,
+    discover_v8_checkpoints,
+    get_v8_runtime,
+    resolve_allowed_v8_checkpoint,
+    v8_status,
+)
 from taiji.ops_contract import (
     ALLOWED_TRANSITIONS,
     BOUNDARIES,
@@ -59,6 +67,22 @@ class GrowthPolicyUpdateRequest(BaseModel):
     max_fast_heads: int | None = None
     max_retention_drop: float | None = None
     min_gain: float | None = None
+
+
+class V8ActivateRequest(BaseModel):
+    checkpoint_path: str
+    device: str = "cpu"
+    subject_id: str = "taiji-v8-subject"
+
+
+class V8InteractRequest(BaseModel):
+    prompt: str
+    source_id: str = "user"
+    access_scope: str = "public"
+
+
+class V8TickIdleRequest(BaseModel):
+    dt: float = 1.0
 
 
 def _read_json_safe(path: Path) -> dict[str, Any] | None:
@@ -125,7 +149,61 @@ def taiji_ops_overview() -> dict[str, Any]:
         "fsm_transitions": {k: sorted(v) for k, v in ALLOWED_TRANSITIONS.items()},
         "n38_pretraining": n38_status,
         "native_backbone": taiji_native_backbone(),
+        "v8_runtime": v8_status(),
     }
+
+
+@router.get("/api/taiji/ops/v8-runtime")
+def taiji_v8_runtime_status() -> dict[str, Any]:
+    """Return active Taiji V8 living runtime state and discoverable checkpoints."""
+    return {
+        "schema": "taiji-v8-runtime-ops-v1",
+        "runtime": v8_status(),
+        "available_checkpoints": discover_v8_checkpoints(ROOT),
+    }
+
+
+@router.post("/api/taiji/ops/v8/activate")
+def taiji_v8_activate(req: V8ActivateRequest) -> dict[str, Any]:
+    """Activate a Taiji V8 living runtime from a validated project checkpoint path."""
+    try:
+        resolved = resolve_allowed_v8_checkpoint(req.checkpoint_path, project_root=ROOT)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not resolved.is_file():
+        raise HTTPException(status_code=404, detail=f"V8 检查点不存在: {req.checkpoint_path}")
+    try:
+        rt = activate_v8(resolved, device=req.device, subject_id=req.subject_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"V8 运行时激活失败: {exc}") from exc
+    return {"status": "ok", "runtime": rt.status()}
+
+
+@router.post("/api/taiji/ops/v8/deactivate")
+def taiji_v8_deactivate() -> dict[str, Any]:
+    """Deactivate the active Taiji V8 living runtime."""
+    deactivate_v8()
+    return {"status": "ok", "active": False}
+
+
+@router.post("/api/taiji/ops/v8/interact")
+def taiji_v8_interact(req: V8InteractRequest) -> dict[str, Any]:
+    """Run one living interaction through the active Taiji V8 controller."""
+    rt = get_v8_runtime()
+    if rt is None:
+        raise HTTPException(status_code=409, detail="Taiji V8 runtime is not active")
+    return rt.interact(req.prompt, source_id=req.source_id, access_scope=req.access_scope)
+
+
+@router.post("/api/taiji/ops/v8/tick-idle")
+def taiji_v8_tick_idle(req: V8TickIdleRequest) -> dict[str, Any]:
+    """Advance continuous time and autonomous maintenance on the active Taiji V8 runtime."""
+    rt = get_v8_runtime()
+    if rt is None:
+        raise HTTPException(status_code=409, detail="Taiji V8 runtime is not active")
+    return rt.tick_idle(dt=req.dt)
 
 
 @router.get("/api/taiji/ops/n38-training")
@@ -233,6 +311,12 @@ def taiji_architecture_readiness() -> dict[str, Any]:
                 "status": "wired_in_native_runtime",
                 "wired_by": "taiji.native_runtime.TaijiNativeRuntime",
                 "spec_ref": "VISION §3.4/VX4/GOV-LEARN",
+            },
+            "v8_living_runtime": {
+                "module": "taiji.v8",
+                "status": "wired_in_seed_and_api",
+                "wired_by": "seed.Seed.open_v8_living_controller + api.v8_runtime.V8ProductRuntime",
+                "spec_ref": "DESIGN-TAIJI-V8_20261212",
             },
         },
         "waiting_for_trained_native_base": [

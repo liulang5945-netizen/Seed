@@ -28,27 +28,47 @@ def _health_section() -> dict:
         "startup_error": "",
     }
 
-    seed_active = False
+    v8_active = False
     try:
-        from api.seed_runtime import get_seed_runtime, is_seed_active
+        from api.v8_runtime import get_v8_runtime, is_v8_active
 
-        seed_active = is_seed_active()
-        if seed_active:
-            runtime = get_seed_runtime()
-            if runtime is not None:
-                health["model_name"] = runtime.name
-                health["language_provider"] = runtime.language_provider_status
+        v8_active = is_v8_active()
+        if v8_active:
+            v8_rt = get_v8_runtime()
+            if v8_rt is not None:
+                health["model_name"] = v8_rt.name
+                health["language_provider"] = {
+                    "mode": "native",
+                    "state": "active",
+                    "provider": "taiji-v8",
+                    "backend_id": "taiji-v8-event-graph",
+                    "chat_enabled": "true",
+                }
     except Exception as exc:  # pragma: no cover - defensive
-        logger.warning(f"runtime_service: seed status unavailable: {exc}")
+        logger.warning(f"runtime_service: v8 status unavailable: {exc}")
+
+    seed_active = False
+    if not v8_active:
+        try:
+            from api.seed_runtime import get_seed_runtime, is_seed_active
+
+            seed_active = is_seed_active()
+            if seed_active:
+                runtime = get_seed_runtime()
+                if runtime is not None:
+                    health["model_name"] = runtime.name
+                    health["language_provider"] = runtime.language_provider_status
+        except Exception as exc:  # pragma: no cover - defensive
+            logger.warning(f"runtime_service: seed status unavailable: {exc}")
 
     model = getattr(app_state, "model", None)
-    health["model_loaded"] = model is not None or seed_active
-    health["is_seed"] = seed_active
+    health["model_loaded"] = model is not None or seed_active or v8_active
+    health["is_seed"] = seed_active or v8_active
     try:
         # Seed is the product's Taiji-native runtime.  The old app_state flag
         # only describes the optional Legacy/Cortex object and therefore cannot
         # be the sole source for the public native identity.
-        health["is_taiji"] = seed_active or bool(app_state.is_taiji())
+        health["is_taiji"] = seed_active or v8_active or bool(app_state.is_taiji())
     except Exception as e:
         logger.debug("【_health_section】处理失败（非致命）: %s", e)
     if not health["model_name"]:
@@ -160,6 +180,24 @@ def _native_life_section() -> dict | None:
     ``is_running`` and ``needs``: a tick it never reached stays a schema
     default instead of being reported as a measured zero.
     """
+
+    try:
+        from api.v8_runtime import get_v8_runtime, is_v8_active
+
+        if is_v8_active():
+            v8_rt = get_v8_runtime()
+            if v8_rt is not None:
+                v8_homeo = v8_rt.homeostasis_status()
+                return {
+                    "status": "taiji-v8",
+                    "is_running": True,
+                    "needs": _scaled_organ_values(v8_homeo.get("needs")),
+                    "drives": _scaled_organ_values(v8_homeo.get("drives")),
+                    "mode": str(v8_homeo.get("mode") or ""),
+                    "tick": int(v8_homeo.get("tick", 0)),
+                }
+    except Exception as exc:  # pragma: no cover - defensive status boundary
+        logger.warning(f"runtime_service: v8 life status unavailable: {exc}")
 
     try:
         from api.seed_runtime import get_seed_runtime

@@ -32,6 +32,7 @@ from api.models import (
     TaskSequencePlanningRequest,
 )
 from api.seed_runtime import get_seed_runtime, is_seed_active
+from api.v8_runtime import get_v8_runtime, is_v8_active
 from seed_platform.app_state import app_state
 from seed_platform.paths import get_external_path
 
@@ -475,9 +476,56 @@ async def chat_workbench_language_plan(request: LanguagePlanningRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+def _v8_event_generator(request, v8_runtime):
+    """Taiji V8 原生生活环分支：走 V8LivingController 并以 SSE 返回结果。"""
+
+    import asyncio
+
+    async def event_generator():
+        try:
+            answer = await asyncio.to_thread(
+                v8_runtime.chat,
+                request.prompt,
+                history=request.history or None,
+            )
+            readable = _answer_readable(answer)
+            event = {
+                "type": "final",
+                "data": {
+                    "answer": answer,
+                    "step": 1,
+                    "readable": readable,
+                    "language_backend": "taiji-v8-native",
+                    "runtime": "taiji-v8",
+                    "workbench": None,
+                },
+            }
+            yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+        except Exception as e:
+            logger.error(f"Taiji V8 推理出错: {e}")
+            yield f"data: {json.dumps(f'生成出错: {e}', ensure_ascii=False)}\n\n"
+        yield "data: [DONE]\n\n"
+
+    return event_generator
+
+
 @router.post("/api/chat/stream")
 async def chat_stream(request: ChatRequest):
     """流式聊天端点，支持 SSE 推送"""
+    # Taiji V8 显式激活时优先走 V8 分支；未激活时保持 Seed/Legacy 原行为不变
+    if is_v8_active():
+        v8_runtime = get_v8_runtime()
+        if v8_runtime is not None:
+            return StreamingResponse(
+                _v8_event_generator(request, v8_runtime)(),
+                media_type="text/event-stream",
+                headers={
+                    "Cache-Control": "no-cache",
+                    "X-Accel-Buffering": "no",
+                    "Connection": "keep-alive",
+                },
+            )
+
     # Seed 原生运行时激活时优先走原生分支（与 Cortex 互斥）
     seed_runtime = get_seed_runtime()
     if seed_runtime is not None:
