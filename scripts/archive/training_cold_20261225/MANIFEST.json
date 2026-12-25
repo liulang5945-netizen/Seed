@@ -1,22 +1,12 @@
 {
   "schema": "taiji-scripts-training-cold-archive-v1",
   "created_utc": "2026-12-25T07:00:34Z",
-  "count": 207,
+  "count": 203,
   "removed_untracked_scratch": [
     "scripts/training/_fix_p0cf.py",
     "scripts/training/_fix_p0cz.py"
   ],
   "entries": [
-    {
-      "old_path": "scripts/training/_taiji_n1_group_relative_paired_adam.py",
-      "new_path": "scripts/archive/training_cold_20261225/_taiji_n1_group_relative_paired_adam.py",
-      "reason": "zero_code_test_ci_manifest_active_link_refs"
-    },
-    {
-      "old_path": "scripts/training/analyze_taiji_n1_v15_after_n132_itemwise_attribution.py",
-      "new_path": "scripts/archive/training_cold_20261225/analyze_taiji_n1_v15_after_n132_itemwise_attribution.py",
-      "reason": "zero_code_test_ci_manifest_active_link_refs"
-    },
     {
       "old_path": "scripts/training/baseline_identity_c_20261117.py",
       "new_path": "scripts/archive/training_cold_20261225/baseline_identity_c_20261117.py",
@@ -1008,16 +998,6 @@
       "reason": "zero_code_test_ci_manifest_active_link_refs"
     },
     {
-      "old_path": "scripts/training/run_taiji_n1_expanded_normalized_rwl_length_balanced.py",
-      "new_path": "scripts/archive/training_cold_20261225/run_taiji_n1_expanded_normalized_rwl_length_balanced.py",
-      "reason": "zero_code_test_ci_manifest_active_link_refs"
-    },
-    {
-      "old_path": "scripts/training/run_taiji_n1_transition_factorial_lr_decay_run88.py",
-      "new_path": "scripts/archive/training_cold_20261225/run_taiji_n1_transition_factorial_lr_decay_run88.py",
-      "reason": "zero_code_test_ci_manifest_active_link_refs"
-    },
-    {
       "old_path": "scripts/training/sub_1_01_loop_smoke.py",
       "new_path": "scripts/archive/training_cold_20261225/sub_1_01_loop_smoke.py",
       "reason": "zero_code_test_ci_manifest_active_link_refs"
@@ -1041,6 +1021,44 @@
       "old_path": "scripts/training/unc_1_02_learned_uncertainty.py",
       "new_path": "scripts/archive/training_cold_20261225/unc_1_02_learned_uncertainty.py",
       "reason": "zero_code_test_ci_manifest_active_link_refs"
+    }
+  ],
+  "restored": [
+    {
+      "module": "_taiji_n1_group_relative_paired_adam",
+      "old_path": "scripts/training/_taiji_n1_group_relative_paired_adam.py",
+      "archive_path": "scripts/archive/training_cold_20261225/_taiji_n1_group_relative_paired_adam.py",
+      "reached_via": [
+        "audit_taiji_n1_group_relative_paired"
+      ],
+      "reason": "restored 2026-12-25: still imported transitively from tests/; the archive criterion 'zero refs' was wrong for this module and CI collection failed (run 51745151518, 93 collection errors)"
+    },
+    {
+      "module": "analyze_taiji_n1_v15_after_n132_itemwise_attribution",
+      "old_path": "scripts/training/analyze_taiji_n1_v15_after_n132_itemwise_attribution.py",
+      "archive_path": "scripts/archive/training_cold_20261225/analyze_taiji_n1_v15_after_n132_itemwise_attribution.py",
+      "reached_via": [
+        "build_taiji_n1_v16_transition_direction_position_diagnostic"
+      ],
+      "reason": "restored 2026-12-25: still imported transitively from tests/; the archive criterion 'zero refs' was wrong for this module and CI collection failed (run 51745151518, 93 collection errors)"
+    },
+    {
+      "module": "run_taiji_n1_expanded_normalized_rwl_length_balanced",
+      "old_path": "scripts/training/run_taiji_n1_expanded_normalized_rwl_length_balanced.py",
+      "archive_path": "scripts/archive/training_cold_20261225/run_taiji_n1_expanded_normalized_rwl_length_balanced.py",
+      "reached_via": [
+        "eval_taiji_n1_v11_after_n120"
+      ],
+      "reason": "restored 2026-12-25: still imported transitively from tests/; the archive criterion 'zero refs' was wrong for this module and CI collection failed (run 51745151518, 93 collection errors)"
+    },
+    {
+      "module": "run_taiji_n1_transition_factorial_lr_decay_run88",
+      "old_path": "scripts/training/run_taiji_n1_transition_factorial_lr_decay_run88.py",
+      "archive_path": "scripts/archive/training_cold_20261225/run_taiji_n1_transition_factorial_lr_decay_run88.py",
+      "reached_via": [
+        "run_taiji_n1_transition_factorial_lr_decay_run89"
+      ],
+      "reason": "restored 2026-12-25: still imported transitively from tests/; the archive criterion 'zero refs' was wrong for this module and CI collection failed (run 51745151518, 93 collection errors)"
     }
   ]
 }

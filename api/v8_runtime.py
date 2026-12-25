@@ -12,10 +12,14 @@ import logging
 import threading
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from seed import Seed
-from taiji.v8 import V8LivingController, V8LivingControllerConfig, V8SubjectSession
+# `taiji.v8` pulls numpy at import time (analytic_seed), and numpy lives in the
+# `legacy` extra. The no-legacy startup contract requires `import api.app` to
+# succeed without it, so these annotation-only names must stay behind
+# TYPE_CHECKING and the runtime import stays inside `V8ProductRuntime.load`.
+if TYPE_CHECKING:
+    from taiji.v8 import V8LivingController, V8LivingControllerConfig, V8SubjectSession
 
 logger = logging.getLogger("ApiServer.V8Runtime")
 
@@ -189,6 +193,8 @@ class V8ProductRuntime:
     ) -> V8ProductRuntime:
         """Load a V8 capsule or session checkpoint into a live product runtime."""
         import torch
+
+        from seed import Seed
 
         path = Path(checkpoint_path)
         meta: dict[str, Any] = {}

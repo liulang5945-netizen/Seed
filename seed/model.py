@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import torch
 
@@ -20,12 +20,14 @@ from taiji import (
     WorkbenchTaskBoundary,
 )
 from taiji.native_runtime import TaijiNativeRuntime
-from taiji.v8 import (
-    TaijiEventGraphV8,
-    V8LivingController,
-    V8LivingControllerConfig,
-    V8SubjectSession,
-)
+
+# `taiji.v8` imports numpy at module scope (analytic_seed) and numpy ships in the
+# `legacy` extra, so importing it here would break the no-legacy startup contract
+# (`import api.app` must work without numpy). These names are only used inside
+# `open_v8_session` / `open_v8_living_controller`; annotations stay lazy via
+# `from __future__ import annotations`.
+if TYPE_CHECKING:
+    from taiji.v8 import V8LivingController, V8LivingControllerConfig, V8SubjectSession
 
 from .config import SeedConfig
 
@@ -295,6 +297,8 @@ class Seed:
         subject_id: str = "taiji-v8-subject",
     ) -> V8SubjectSession:
         """Open a `V8SubjectSession` from a V8 capsule checkpoint or saved session."""
+        from taiji.v8 import TaijiEventGraphV8, V8SubjectSession
+
         path = Path(ckpt_path)
         payload = torch.load(path, map_location="cpu", weights_only=False)
         if isinstance(payload, Mapping) and payload.get("schema") == "taiji-v8-session-v1":
@@ -314,5 +318,7 @@ class Seed:
         config: V8LivingControllerConfig | None = None,
     ) -> V8LivingController:
         """Host a `V8LivingController` over a V8 capsule or session without cognitive logic in Seed."""
+        from taiji.v8 import V8LivingController
+
         session = cls.open_v8_session(ckpt_path, device=device, subject_id=subject_id)
         return V8LivingController(session, config=config)
