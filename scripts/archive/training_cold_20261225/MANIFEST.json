@@ -1,0 +1,1046 @@
+{
+  "schema": "taiji-scripts-training-cold-archive-v1",
+  "created_utc": "2026-12-25T07:00:34Z",
+  "count": 207,
+  "removed_untracked_scratch": [
+    "scripts/training/_fix_p0cf.py",
+    "scripts/training/_fix_p0cz.py"
+  ],
+  "entries": [
+    {
+      "old_path": "scripts/training/_taiji_n1_group_relative_paired_adam.py",
+      "new_path": "scripts/archive/training_cold_20261225/_taiji_n1_group_relative_paired_adam.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/analyze_taiji_n1_v15_after_n132_itemwise_attribution.py",
+      "new_path": "scripts/archive/training_cold_20261225/analyze_taiji_n1_v15_after_n132_itemwise_attribution.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/baseline_identity_c_20261117.py",
+      "new_path": "scripts/archive/training_cold_20261225/baseline_identity_c_20261117.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/bench_v4_1to5.py",
+      "new_path": "scripts/archive/training_cold_20261225/bench_v4_1to5.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/build_authored_core_zh_v7.py",
+      "new_path": "scripts/archive/training_cold_20261225/build_authored_core_zh_v7.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/build_curriculum_seed.py",
+      "new_path": "scripts/archive/training_cold_20261225/build_curriculum_seed.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/build_taiji_m4v2_b3_k_c_fixed_large.py",
+      "new_path": "scripts/archive/training_cold_20261225/build_taiji_m4v2_b3_k_c_fixed_large.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/build_taiji_m5_k_v4_parity.py",
+      "new_path": "scripts/archive/training_cold_20261225/build_taiji_m5_k_v4_parity.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/check_colab_bundle_20261201.py",
+      "new_path": "scripts/archive/training_cold_20261225/check_colab_bundle_20261201.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/check_taiji_u2_22_5_0_flops.py",
+      "new_path": "scripts/archive/training_cold_20261225/check_taiji_u2_22_5_0_flops.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/check_taiji_u2_22_5_0_parity.py",
+      "new_path": "scripts/archive/training_cold_20261225/check_taiji_u2_22_5_0_parity.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/clean_legacy_corpus.py",
+      "new_path": "scripts/archive/training_cold_20261225/clean_legacy_corpus.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/closeout_joint_learning_22_5.py",
+      "new_path": "scripts/archive/training_cold_20261225/closeout_joint_learning_22_5.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/closeout_taiji_binding_select_16_1_3.py",
+      "new_path": "scripts/archive/training_cold_20261225/closeout_taiji_binding_select_16_1_3.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/closeout_taiji_u2_22_5_0.py",
+      "new_path": "scripts/archive/training_cold_20261225/closeout_taiji_u2_22_5_0.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/closeout_task_goal_learning_22_5.py",
+      "new_path": "scripts/archive/training_cold_20261225/closeout_task_goal_learning_22_5.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/corpus_byte_scan_mojibake.py",
+      "new_path": "scripts/archive/training_cold_20261225/corpus_byte_scan_mojibake.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/corpus_clean_mojibake.py",
+      "new_path": "scripts/archive/training_cold_20261225/corpus_clean_mojibake.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/corpus_scan_mojibake.py",
+      "new_path": "scripts/archive/training_cold_20261225/corpus_scan_mojibake.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/curate_agent_corpus.py",
+      "new_path": "scripts/archive/training_cold_20261225/curate_agent_corpus.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/curate_corpus.py",
+      "new_path": "scripts/archive/training_cold_20261225/curate_corpus.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/dedup_against_reference.py",
+      "new_path": "scripts/archive/training_cold_20261225/dedup_against_reference.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/diag_p0cf_20261123.py",
+      "new_path": "scripts/archive/training_cold_20261225/diag_p0cf_20261123.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/diag_p0cz_20261123.py",
+      "new_path": "scripts/archive/training_cold_20261225/diag_p0cz_20261123.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/diag_p0dt_8color_real_aug_20261124.py",
+      "new_path": "scripts/archive/training_cold_20261225/diag_p0dt_8color_real_aug_20261124.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/diag_p0dw_pressure_precision_20261124.py",
+      "new_path": "scripts/archive/training_cold_20261225/diag_p0dw_pressure_precision_20261124.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/download_ultrafineweb.py",
+      "new_path": "scripts/archive/training_cold_20261225/download_ultrafineweb.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/ecl_1_01_calibration.py",
+      "new_path": "scripts/archive/training_cold_20261225/ecl_1_01_calibration.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/ecl_1_02_credibility_learning.py",
+      "new_path": "scripts/archive/training_cold_20261225/ecl_1_02_credibility_learning.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/ecl_1_03_credibility_forget.py",
+      "new_path": "scripts/archive/training_cold_20261225/ecl_1_03_credibility_forget.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/eval_taiji_n1_v13_v14_native_question_binding_mass.py",
+      "new_path": "scripts/archive/training_cold_20261225/eval_taiji_n1_v13_v14_native_question_binding_mass.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/eval_v7_1_step16500.py",
+      "new_path": "scripts/archive/training_cold_20261225/eval_v7_1_step16500.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/eval_v7_capability_suite.py",
+      "new_path": "scripts/archive/training_cold_20261225/eval_v7_capability_suite.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/evaluate_taiji_core_algorithm_v11.py",
+      "new_path": "scripts/archive/training_cold_20261225/evaluate_taiji_core_algorithm_v11.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/fetch_curriculum_sources.py",
+      "new_path": "scripts/archive/training_cold_20261225/fetch_curriculum_sources.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/fetch_wikipedia_categories.py",
+      "new_path": "scripts/archive/training_cold_20261225/fetch_wikipedia_categories.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/fetch_wikisource_classics.py",
+      "new_path": "scripts/archive/training_cold_20261225/fetch_wikisource_classics.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/filter_curriculum_difficulty.py",
+      "new_path": "scripts/archive/training_cold_20261225/filter_curriculum_difficulty.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/import_ultrafineweb.py",
+      "new_path": "scripts/archive/training_cold_20261225/import_ultrafineweb.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/measure_corpus_budget.py",
+      "new_path": "scripts/archive/training_cold_20261225/measure_corpus_budget.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/merge_curriculum.py",
+      "new_path": "scripts/archive/training_cold_20261225/merge_curriculum.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n31_1_01_r2x_screen.py",
+      "new_path": "scripts/archive/training_cold_20261225/n31_1_01_r2x_screen.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n31_1_02_routed_gru.py",
+      "new_path": "scripts/archive/training_cold_20261225/n31_1_02_routed_gru.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n31_1_03_routed_topk.py",
+      "new_path": "scripts/archive/training_cold_20261225/n31_1_03_routed_topk.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n31_2_01_unseen_leakfree.py",
+      "new_path": "scripts/archive/training_cold_20261225/n31_2_01_unseen_leakfree.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n31_2_02_unseen_breakdown.py",
+      "new_path": "scripts/archive/training_cold_20261225/n31_2_02_unseen_breakdown.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n31_3_02_growth_net_benefit.py",
+      "new_path": "scripts/archive/training_cold_20261225/n31_3_02_growth_net_benefit.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n32_0_rt_admission.py",
+      "new_path": "scripts/archive/training_cold_20261225/n32_0_rt_admission.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n32_2_01_composition_data.py",
+      "new_path": "scripts/archive/training_cold_20261225/n32_2_01_composition_data.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n32_3_01_learnability_precheck.py",
+      "new_path": "scripts/archive/training_cold_20261225/n32_3_01_learnability_precheck.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n32_3_02_learnability_v2.py",
+      "new_path": "scripts/archive/training_cold_20261225/n32_3_02_learnability_v2.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n32_3_03_learnability_v3.py",
+      "new_path": "scripts/archive/training_cold_20261225/n32_3_03_learnability_v3.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n32_3_diag_mlp_ablation_numpy.py",
+      "new_path": "scripts/archive/training_cold_20261225/n32_3_diag_mlp_ablation_numpy.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n32_3_diag_mlp_q2_numpy.py",
+      "new_path": "scripts/archive/training_cold_20261225/n32_3_diag_mlp_q2_numpy.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n32_4_01_q3_learnability.py",
+      "new_path": "scripts/archive/training_cold_20261225/n32_4_01_q3_learnability.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n32_4_02_q3_learnability.py",
+      "new_path": "scripts/archive/training_cold_20261225/n32_4_02_q3_learnability.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n32_4_03_q3_learnability.py",
+      "new_path": "scripts/archive/training_cold_20261225/n32_4_03_q3_learnability.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n32_4_04_q3_learnability.py",
+      "new_path": "scripts/archive/training_cold_20261225/n32_4_04_q3_learnability.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n32_5_02_slot_hop_q3.py",
+      "new_path": "scripts/archive/training_cold_20261225/n32_5_02_slot_hop_q3.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n32_5_03_gru192_q3.py",
+      "new_path": "scripts/archive/training_cold_20261225/n32_5_03_gru192_q3.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n32_5_04_modality_edge_hop_q3.py",
+      "new_path": "scripts/archive/training_cold_20261225/n32_5_04_modality_edge_hop_q3.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n32_5_05_modality_edge_hop_rep.py",
+      "new_path": "scripts/archive/training_cold_20261225/n32_5_05_modality_edge_hop_rep.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n32_6_02_r1_joint_diag.py",
+      "new_path": "scripts/archive/training_cold_20261225/n32_6_02_r1_joint_diag.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n32_6_03_r1_joint_rep.py",
+      "new_path": "scripts/archive/training_cold_20261225/n32_6_03_r1_joint_rep.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n32_6_90_confirm.py",
+      "new_path": "scripts/archive/training_cold_20261225/n32_6_90_confirm.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n33_1_01_sim_baseline.py",
+      "new_path": "scripts/archive/training_cold_20261225/n33_1_01_sim_baseline.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n33_1_02_learned_policy.py",
+      "new_path": "scripts/archive/training_cold_20261225/n33_1_02_learned_policy.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n33_1_03_learned_policy_v3.py",
+      "new_path": "scripts/archive/training_cold_20261225/n33_1_03_learned_policy_v3.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n33_1_04_gate_calibration.py",
+      "new_path": "scripts/archive/training_cold_20261225/n33_1_04_gate_calibration.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n33_1_05_ppo_policy.py",
+      "new_path": "scripts/archive/training_cold_20261225/n33_1_05_ppo_policy.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n33_1_06_ppo_more_episodes.py",
+      "new_path": "scripts/archive/training_cold_20261225/n33_1_06_ppo_more_episodes.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n33_1_07_fixed_probe.py",
+      "new_path": "scripts/archive/training_cold_20261225/n33_1_07_fixed_probe.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n33_1_07_fixed_probes.py",
+      "new_path": "scripts/archive/training_cold_20261225/n33_1_07_fixed_probes.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n33_1_08_ppo_deterministic.py",
+      "new_path": "scripts/archive/training_cold_20261225/n33_1_08_ppo_deterministic.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n33_1_90_confirm.py",
+      "new_path": "scripts/archive/training_cold_20261225/n33_1_90_confirm.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n33_1_91_confirm.py",
+      "new_path": "scripts/archive/training_cold_20261225/n33_1_91_confirm.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n33_2_01_session_harness.py",
+      "new_path": "scripts/archive/training_cold_20261225/n33_2_01_session_harness.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n33_2_02_cross_session_use.py",
+      "new_path": "scripts/archive/training_cold_20261225/n33_2_02_cross_session_use.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n33_2_03_cross_session_8k.py",
+      "new_path": "scripts/archive/training_cold_20261225/n33_2_03_cross_session_8k.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n33_2_90_confirm.py",
+      "new_path": "scripts/archive/training_cold_20261225/n33_2_90_confirm.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n33_3_01_growth_invariants.py",
+      "new_path": "scripts/archive/training_cold_20261225/n33_3_01_growth_invariants.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n33_3_02_plastic_growth_train.py",
+      "new_path": "scripts/archive/training_cold_20261225/n33_3_02_plastic_growth_train.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n33_3_03_plastic_growth_v2.py",
+      "new_path": "scripts/archive/training_cold_20261225/n33_3_03_plastic_growth_v2.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n33_3_04_plastic_growth_rev1.py",
+      "new_path": "scripts/archive/training_cold_20261225/n33_3_04_plastic_growth_rev1.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n33_3_90_confirm.py",
+      "new_path": "scripts/archive/training_cold_20261225/n33_3_90_confirm.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n33_3_91_confirm.py",
+      "new_path": "scripts/archive/training_cold_20261225/n33_3_91_confirm.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n33_4_01_recursive_env_check.py",
+      "new_path": "scripts/archive/training_cold_20261225/n33_4_01_recursive_env_check.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n33_4_02_recursive_dev.py",
+      "new_path": "scripts/archive/training_cold_20261225/n33_4_02_recursive_dev.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n33_4_03_recursive_dev_v2.py",
+      "new_path": "scripts/archive/training_cold_20261225/n33_4_03_recursive_dev_v2.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n33_4_04_recursive_dev_128.py",
+      "new_path": "scripts/archive/training_cold_20261225/n33_4_04_recursive_dev_128.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n33_4_05_ceiling_probe.py",
+      "new_path": "scripts/archive/training_cold_20261225/n33_4_05_ceiling_probe.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n33_4_06_recursive_dev_scaled.py",
+      "new_path": "scripts/archive/training_cold_20261225/n33_4_06_recursive_dev_scaled.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n33_4_90_confirm.py",
+      "new_path": "scripts/archive/training_cold_20261225/n33_4_90_confirm.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n34_1_01_harness.py",
+      "new_path": "scripts/archive/training_cold_20261225/n34_1_01_harness.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n34_1_02_durability.py",
+      "new_path": "scripts/archive/training_cold_20261225/n34_1_02_durability.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n34_2_01_growth_benefit_v2.py",
+      "new_path": "scripts/archive/training_cold_20261225/n34_2_01_growth_benefit_v2.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n34_2_02_growth_benefit_v2b.py",
+      "new_path": "scripts/archive/training_cold_20261225/n34_2_02_growth_benefit_v2b.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n34_2_03_growth_benefit_v2c.py",
+      "new_path": "scripts/archive/training_cold_20261225/n34_2_03_growth_benefit_v2c.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n34_2_04_growth_benefit_v2d.py",
+      "new_path": "scripts/archive/training_cold_20261225/n34_2_04_growth_benefit_v2d.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n34_3_01_learned_growth_decision.py",
+      "new_path": "scripts/archive/training_cold_20261225/n34_3_01_learned_growth_decision.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n34_3_02_heterogeneous_growth.py",
+      "new_path": "scripts/archive/training_cold_20261225/n34_3_02_heterogeneous_growth.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n34_3_03_state_dependent_growth.py",
+      "new_path": "scripts/archive/training_cold_20261225/n34_3_03_state_dependent_growth.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n34_3_04_state_dependent_growth_cal.py",
+      "new_path": "scripts/archive/training_cold_20261225/n34_3_04_state_dependent_growth_cal.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n34_5_01_long_run_joint.py",
+      "new_path": "scripts/archive/training_cold_20261225/n34_5_01_long_run_joint.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n34_5_90_confirm_long_run.py",
+      "new_path": "scripts/archive/training_cold_20261225/n34_5_90_confirm_long_run.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n34_9_90_confirm_battery.py",
+      "new_path": "scripts/archive/training_cold_20261225/n34_9_90_confirm_battery.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n34_ready_bundle.py",
+      "new_path": "scripts/archive/training_cold_20261225/n34_ready_bundle.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n35_1_90_joint_confirm.py",
+      "new_path": "scripts/archive/training_cold_20261225/n35_1_90_joint_confirm.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n35_1_91_bounded_joint_confirm.py",
+      "new_path": "scripts/archive/training_cold_20261225/n35_1_91_bounded_joint_confirm.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n36_1_01_delivery_drills.py",
+      "new_path": "scripts/archive/training_cold_20261225/n36_1_01_delivery_drills.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n37_1_01_ops_fsm_drills.py",
+      "new_path": "scripts/archive/training_cold_20261225/n37_1_01_ops_fsm_drills.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n38_0_01_stage0_preflight.py",
+      "new_path": "scripts/archive/training_cold_20261225/n38_0_01_stage0_preflight.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n38_1_01_pretrain_open_zh.py",
+      "new_path": "scripts/archive/training_cold_20261225/n38_1_01_pretrain_open_zh.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/n38_2_01_native_backbone_preflight.py",
+      "new_path": "scripts/archive/training_cold_20261225/n38_2_01_native_backbone_preflight.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/nch_1_01_calibration.py",
+      "new_path": "scripts/archive/training_cold_20261225/nch_1_01_calibration.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/nch_1_02_chinese_policy.py",
+      "new_path": "scripts/archive/training_cold_20261225/nch_1_02_chinese_policy.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/nch_1_03_chinese_policy_more.py",
+      "new_path": "scripts/archive/training_cold_20261225/nch_1_03_chinese_policy_more.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/nch_1_04_chinese_policy_gru.py",
+      "new_path": "scripts/archive/training_cold_20261225/nch_1_04_chinese_policy_gru.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/nch_1_05_chinese_policy_bandit.py",
+      "new_path": "scripts/archive/training_cold_20261225/nch_1_05_chinese_policy_bandit.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/nch_1_06_chinese_policy_fixed.py",
+      "new_path": "scripts/archive/training_cold_20261225/nch_1_06_chinese_policy_fixed.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/nch_1_07_chinese_policy_stable.py",
+      "new_path": "scripts/archive/training_cold_20261225/nch_1_07_chinese_policy_stable.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/nch_2_01_continuous_chinese.py",
+      "new_path": "scripts/archive/training_cold_20261225/nch_2_01_continuous_chinese.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/nch_3_01_open_calibration.py",
+      "new_path": "scripts/archive/training_cold_20261225/nch_3_01_open_calibration.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/nch_3_02_open_chinese_explore.py",
+      "new_path": "scripts/archive/training_cold_20261225/nch_3_02_open_chinese_explore.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/nch_3_03_open_chinese_v2.py",
+      "new_path": "scripts/archive/training_cold_20261225/nch_3_03_open_chinese_v2.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/nch_3_04_open_chinese_v3.py",
+      "new_path": "scripts/archive/training_cold_20261225/nch_3_04_open_chinese_v3.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/nch_3_05_open_chinese_v4.py",
+      "new_path": "scripts/archive/training_cold_20261225/nch_3_05_open_chinese_v4.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/nch_3_06_open_chinese_v5.py",
+      "new_path": "scripts/archive/training_cold_20261225/nch_3_06_open_chinese_v5.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/phy_1_01_calibration.py",
+      "new_path": "scripts/archive/training_cold_20261225/phy_1_01_calibration.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/phy_1_02_multimodal_learning.py",
+      "new_path": "scripts/archive/training_cold_20261225/phy_1_02_multimodal_learning.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/phy_2_01_causal_transfer.py",
+      "new_path": "scripts/archive/training_cold_20261225/phy_2_01_causal_transfer.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/preflight_taiji_n1_plan177_5a_checkpoint.py",
+      "new_path": "scripts/archive/training_cold_20261225/preflight_taiji_n1_plan177_5a_checkpoint.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/prepare_joint_learning_22_5.py",
+      "new_path": "scripts/archive/training_cold_20261225/prepare_joint_learning_22_5.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/price_a4_column_read_20261116.py",
+      "new_path": "scripts/archive/training_cold_20261225/price_a4_column_read_20261116.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/price_u2_evidence_read_22_5.py",
+      "new_path": "scripts/archive/training_cold_20261225/price_u2_evidence_read_22_5.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_e5_6_char_channel_20261118.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_e5_6_char_channel_20261118.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_e5_9_organ_20261118.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_e5_9_organ_20261118.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_e5_eos_contrast_v2_20261118.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_e5_eos_contrast_v2_20261118.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_s2_multihead2_20261120.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_s2_multihead2_20261120.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_s2_multihead5_20261120.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_s2_multihead5_20261120.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_s2_multihead7_20261120.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_s2_multihead7_20261120.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_a30_ding3_stop_target_pilot.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_a30_ding3_stop_target_pilot.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_a30_onpolicy_shape_pilot.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_a30_onpolicy_shape_pilot.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_a30_surface_repetition.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_a30_surface_repetition.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_a30_writeback_gate_shipping_face.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_a30_writeback_gate_shipping_face.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_bridge_attach_20261109.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_bridge_attach_20261109.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_bridge_choice_20261109.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_bridge_choice_20261109.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_bridge_observe_20261109.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_bridge_observe_20261109.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_bridge_pair_20261109.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_bridge_pair_20261109.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_bridge_pair_handoff_20261109.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_bridge_pair_handoff_20261109.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_bridge_policy_20261109.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_bridge_policy_20261109.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_bridge_prefix_20261109.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_bridge_prefix_20261109.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_bridge_prefix_use_20261109.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_bridge_prefix_use_20261109.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_bridge_slot_choice_20261109.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_bridge_slot_choice_20261109.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_bridge_snapshot_20261109.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_bridge_snapshot_20261109.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_bridge_snapshot_handoff_20261109.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_bridge_snapshot_handoff_20261109.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_bridge_step_20261109.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_bridge_step_20261109.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_bridge_text_20261109.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_bridge_text_20261109.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_channel_content_20261109.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_channel_content_20261109.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_checkpoint_20261109.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_checkpoint_20261109.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_damping_stage_20261109.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_damping_stage_20261109.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_expression_damping_20261109.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_expression_damping_20261109.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_f_expressive_capacity_20261108.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_f_expressive_capacity_20261108.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_fec1_v3_retest_20261108.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_fec1_v3_retest_20261108.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_fec1_w1r2_retest_20261108.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_fec1_w1r2_retest_20261108.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_gate_generalization_20261108.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_gate_generalization_20261108.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_gate_negative_control_20261108.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_gate_negative_control_20261108.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_gate_simplified_20261108.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_gate_simplified_20261108.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_gate_task_value_20261108.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_gate_task_value_20261108.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_generate_dilution_20261109.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_generate_dilution_20261109.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_gradient_coverage_20261109.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_gradient_coverage_20261109.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_growth_gate_p1_20261108.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_growth_gate_p1_20261108.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_growth_gate_p1b_20261108.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_growth_gate_p1b_20261108.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_growth_gate_p2_20261108.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_growth_gate_p2_20261108.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_memory_dose_20261109.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_memory_dose_20261109.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_memory_usefulness_20261109.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_memory_usefulness_20261109.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_object_length_dense_r60b_20261110.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_object_length_dense_r60b_20261110.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_package19.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_package19.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_r2_readout_conditionality.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_r2_readout_conditionality.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_rebalance_20261109.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_rebalance_20261109.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_scale_free_damping_20261109.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_scale_free_damping_20261109.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_structure_readout_20261109.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_structure_readout_20261109.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_w3_write_timing_20261108.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_w3_write_timing_20261108.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_write_causality_20261109.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_write_causality_20261109.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_write_dependence_20261109.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_write_dependence_20261109.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_write_fidelity_20261109.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_write_fidelity_20261109.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/probe_taiji_write_structure_20261109.py",
+      "new_path": "scripts/archive/training_cold_20261225/probe_taiji_write_structure_20261109.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/reconstruct_taiji_corpus_v7.py",
+      "new_path": "scripts/archive/training_cold_20261225/reconstruct_taiji_corpus_v7.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/reconstruct_taiji_corpus_v7_1.py",
+      "new_path": "scripts/archive/training_cold_20261225/reconstruct_taiji_corpus_v7_1.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/repair_corpus_text.py",
+      "new_path": "scripts/archive/training_cold_20261225/repair_corpus_text.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/report_curated_stats.py",
+      "new_path": "scripts/archive/training_cold_20261225/report_curated_stats.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/review_curriculum_grades.py",
+      "new_path": "scripts/archive/training_cold_20261225/review_curriculum_grades.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/run_joint_learning_22_5.py",
+      "new_path": "scripts/archive/training_cold_20261225/run_joint_learning_22_5.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/run_p3_21_22_5.py",
+      "new_path": "scripts/archive/training_cold_20261225/run_p3_21_22_5.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/run_p3_22_22_5.py",
+      "new_path": "scripts/archive/training_cold_20261225/run_p3_22_22_5.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/run_p3_23_22_5.py",
+      "new_path": "scripts/archive/training_cold_20261225/run_p3_23_22_5.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/run_p3_24_22_5.py",
+      "new_path": "scripts/archive/training_cold_20261225/run_p3_24_22_5.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/run_s2_22_4_2_action_fragment_20261120.py",
+      "new_path": "scripts/archive/training_cold_20261225/run_s2_22_4_2_action_fragment_20261120.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/run_s2_22_4_2b_action_20261120.py",
+      "new_path": "scripts/archive/training_cold_20261225/run_s2_22_4_2b_action_20261120.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/run_s2_22_7d_growth_joint24_20261120.py",
+      "new_path": "scripts/archive/training_cold_20261225/run_s2_22_7d_growth_joint24_20261120.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/run_taiji_n1_expanded_normalized_rwl_length_balanced.py",
+      "new_path": "scripts/archive/training_cold_20261225/run_taiji_n1_expanded_normalized_rwl_length_balanced.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/run_taiji_n1_transition_factorial_lr_decay_run88.py",
+      "new_path": "scripts/archive/training_cold_20261225/run_taiji_n1_transition_factorial_lr_decay_run88.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/sub_1_01_loop_smoke.py",
+      "new_path": "scripts/archive/training_cold_20261225/sub_1_01_loop_smoke.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/sub_1_02_mixed_loop.py",
+      "new_path": "scripts/archive/training_cold_20261225/sub_1_02_mixed_loop.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/subject_registry.py",
+      "new_path": "scripts/archive/training_cold_20261225/subject_registry.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/unc_1_01_calibration.py",
+      "new_path": "scripts/archive/training_cold_20261225/unc_1_01_calibration.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    },
+    {
+      "old_path": "scripts/training/unc_1_02_learned_uncertainty.py",
+      "new_path": "scripts/archive/training_cold_20261225/unc_1_02_learned_uncertainty.py",
+      "reason": "zero_code_test_ci_manifest_active_link_refs"
+    }
+  ]
+}
