@@ -1,0 +1,194 @@
+{
+  "ckpt": "data\\v8_stage1_r2\\best_v8_116k_backup.pt",
+  "opt_step": 116162,
+  "topology": {
+    "d_model": 160,
+    "head_dim": 32,
+    "d_ref": 159.9987,
+    "d_cog": 48,
+    "n_groups": 4,
+    "group_units": [
+      27,
+      36,
+      33,
+      34
+    ],
+    "group_rec_ranks": [
+      8,
+      8,
+      8,
+      8
+    ],
+    "n_serial_stages": 3,
+    "n_expr_layers": 3,
+    "n_residual_groups": 0,
+    "n_evidence_heads": 2,
+    "work_buffer_cap": 32,
+    "expr_recurrence": "gated_deltanet",
+    "total_params": 3199380
+  },
+  "language_val": {
+    "val_v7_8x8x512": {
+      "ce": 1.6495,
+      "bpb": 2.3798
+    },
+    "val_v9_16x8x512": {
+      "ce": 1.3095,
+      "bpb": 1.8891
+    },
+    "context_bpb": {
+      "seq_128": 2.0217,
+      "seq_256": 2.01,
+      "seq_512": 1.9673
+    }
+  },
+  "val_bins": {
+    "val_v7_8x8x512": "data\\colab_l4_bundle_v9\\val_v7_1_clean.bin",
+    "val_v9_16x8x512": "data\\colab_l4_bundle_v9\\val_v9_curriculum_zh.bin"
+  },
+  "in_context_copy": {
+    "gap_75_gain_bpb": 0.0107,
+    "gap_147_gain_bpb": -0.0185,
+    "gap_219_gain_bpb": -0.0289
+  },
+  "domain_bpb": {
+    "modern_zh": 1.337,
+    "qa_dialogue": 2.0848,
+    "math_logic": 1.5268,
+    "python_code": 2.581,
+    "english": 1.7074,
+    "classical_zh": 2.6782
+  },
+  "subsystems": {
+    "group_rates": [
+      {
+        "group": 0,
+        "u_g": 27,
+        "rec_rank": 8,
+        "mean_gh": 10.0,
+        "mean_gz": 10.0,
+        "mean_ga": 10.0
+      },
+      {
+        "group": 1,
+        "u_g": 36,
+        "rec_rank": 8,
+        "mean_gh": 1.0,
+        "mean_gz": 1.0,
+        "mean_ga": 1.0
+      },
+      {
+        "group": 2,
+        "u_g": 33,
+        "rec_rank": 8,
+        "mean_gh": 0.1,
+        "mean_gz": 0.1,
+        "mean_ga": 0.1
+      },
+      {
+        "group": 3,
+        "u_g": 34,
+        "rec_rank": 8,
+        "mean_gh": 0.01,
+        "mean_gz": 0.01,
+        "mean_ga": 0.01
+      }
+    ],
+    "evidence_retrieval": {
+      "discrimination_margin": 0.2448,
+      "cross_topic_margin": 0.3243
+    },
+    "world_pred": {
+      "cos_next": 0.0029,
+      "mse_next": 0.28492,
+      "mse_copy_u0": 0.05695
+    }
+  },
+  "generation": {
+    "greedy": {
+      "zh_narrative": {
+        "utf8": 0.97,
+        "dist3": 0.87,
+        "out": "变得更加大！\n答：天空中的天气变得是一个天气，天气变化，天气变得�"
+      },
+      "zh_fact": {
+        "utf8": 0.97,
+        "dist3": 0.9,
+        "out": "其他地球的关系。\n答：在中国古代，地球和地球的关系可以帮助人们在�"
+      },
+      "zh_qa": {
+        "utf8": 1.0,
+        "dist3": 0.4,
+        "out": "太阳的太阳太阳光是太阳的，太阳太阳太阳太阳太阳太阳太阳太阳太阳太"
+      },
+      "zh_math": {
+        "utf8": 1.0,
+        "dist3": 0.5,
+        "out": "121\n答案：121 + 10 = 121 = ?\n答案：120 + 10 = ?\n计算：50 - 10 = 10\n答案：120 + 10 = "
+      },
+      "zh_commonsense": {
+        "utf8": 0.97,
+        "dist3": 0.45,
+        "out": "着大量的大小。\n小明在大家大家大家大家大家大家大家大家大家大家大�"
+      },
+      "zh_incontext_mem": {
+        "utf8": 0.97,
+        "dist3": 0.74,
+        "out": "小明和小红有5元钱。\n答案：小明和小红的糖果数为10元。\n答案：小明和�"
+      },
+      "en_prose": {
+        "utf8": 1.0,
+        "dist3": 1.0,
+        "out": " the lazy dog.\n答：这个句子的中文翻译为：“敏捷的棕色狐狸跳过了懒狗。"
+      },
+      "py_code": {
+        "utf8": 1.0,
+        "dist3": 0.41,
+        "out": "in is import is in a = self.common.command()\n                                                   "
+      }
+    },
+    "sample_0.7": {
+      "zh_narrative": {
+        "utf8": 0.97,
+        "dist3": 1.0,
+        "out": "过程中的脸汽和构建的元素，就会变得更多的发展。\n最终，孙不仅是一�"
+      },
+      "zh_fact": {
+        "utf8": 1.0,
+        "dist3": 1.0,
+        "out": "中国人的奥兰克生，是一特将来的人在中国经常会有所在这个阶段，以其"
+      },
+      "zh_qa": {
+        "utf8": 1.0,
+        "dist3": 1.0,
+        "out": "我们不能让你的步上去做什么，可以让你有效思考一些努力，也有助于成"
+      },
+      "zh_math": {
+        "utf8": 1.0,
+        "dist3": 0.86,
+        "out": "68\n答案：755 30 = ?\n计算：79 * 238 = 5310\n答案：10000\n104 × 282 = ?\n计算：400 / 133"
+      },
+      "zh_commonsense": {
+        "utf8": 0.97,
+        "dist3": 1.0,
+        "out": "给找到一个问题，以便任何正是最高却什么。\n在此它们，在安静的正方�"
+      },
+      "zh_incontext_mem": {
+        "utf8": 0.97,
+        "dist3": 0.97,
+        "out": "今天打个小朋友们得到5岁。\n答案：每个朋友可以分到2个朋友。\n小明朋�"
+      },
+      "en_prose": {
+        "utf8": 0.97,
+        "dist3": 1.0,
+        "out": " 帆珂取出来：我们需要找到整理一些组数。\n整个的故事情境为：分别的�"
+      },
+      "py_code": {
+        "utf8": 1.0,
+        "dist3": 0.14,
+        "out": "self.start(\n                                                                                    "
+      }
+    }
+  },
+  "eval_wall_s": 13.2
+}

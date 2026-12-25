@@ -42,6 +42,11 @@ Built new for V8 (landing in this package, not inherited):
   with bus/cognitive cosine + `world_up` wake-up anchor.
 """
 
+from taiji.v8.agent_loop import (
+    AutonomousStepOutcome,
+    V8LivingController,
+    V8LivingControllerConfig,
+)
 from taiji.v8.analytic_seed import (
     V8AnalyticSeedConfig,
     V8CorpusTopologySpec,
@@ -58,12 +63,25 @@ from taiji.v8.config import (
     V7GraphConfig,
     V7SubjectState,
 )
+from taiji.v8.consolidation import (
+    V8ConsolidationConfig,
+    V8ConsolidationReport,
+    V8ShadowConsolidator,
+    V8UnlearningReport,
+)
 from taiji.v8.elastic import (
     MatryoshkaLinear,
     PrefixEnergyTracker,
     V7SerialResidualBlock,
     rand_tensor,
     scale_floor_norm_v7,
+)
+from taiji.v8.experience import (
+    ALLOWED_DIRECT_EXPERIENCE_SOURCES,
+    FORBIDDEN_UNVERIFIED_SOURCES,
+    ExperienceLedger,
+    ExperienceRecord,
+    KnowledgeRecallResult,
 )
 from taiji.v8.expr_plane import V7ExprBlock
 from taiji.v8.expr_plane import V7ExpressionPlane as V7ExprPlane
@@ -74,13 +92,27 @@ from taiji.v8.growth_controller import (
     V7ParamGroupWarmupManager,
 )
 from taiji.v8.model import TaijiEventGraphV8
+from taiji.v8.runtime import V8SubjectSession
 
 __all__ = [
+    "ALLOWED_DIRECT_EXPERIENCE_SOURCES",
+    "FORBIDDEN_UNVERIFIED_SOURCES",
+    "AutonomousStepOutcome",
+    "ExperienceLedger",
+    "ExperienceRecord",
+    "KnowledgeRecallResult",
     "MatryoshkaLinear",
     "PrefixEnergyTracker",
     "TaijiEventGraphV8",
     "V8AnalyticSeedConfig",
+    "V8ConsolidationConfig",
+    "V8ConsolidationReport",
     "V8CorpusTopologySpec",
+    "V8LivingController",
+    "V8LivingControllerConfig",
+    "V8ShadowConsolidator",
+    "V8SubjectSession",
+    "V8UnlearningReport",
     "V7ExprBlock",
     "V7ExprPlane",
     "V7GraphConfig",

@@ -520,7 +520,26 @@ class TaijiEventGraphV8(nn.Module):
         }
 
     def encoder_param_digest(self) -> str:
-        return self.cognitive.encoder_param_digest()
+        """Hash active cognitive evidence encoder and text_organ params (bus-growth invariant)."""
+        h = hashlib.sha256()
+        h.update(b"cog:")
+        h.update(self.cognitive.encoder_param_digest().encode("utf-8"))
+        # Hash text_organ while ignoring zero-initialized rows appended by grow_bus_dim_neutral_
+        h.update(b"text_organ:")
+        for name in ("byte_emb.weight", "conv1.weight", "conv1.bias"):
+            p = dict(self.text_organ.named_parameters()).get(name)
+            if p is not None:
+                h.update(name.encode("utf-8"))
+                h.update(p.detach().cpu().float().numpy().tobytes())
+        to_w = self.text_organ.to_event.weight.detach().cpu().float()
+        row_mask = to_w.abs().sum(dim=1) > 0.0
+        h.update(b"to_event.weight.active")
+        h.update(to_w[row_mask].numpy().tobytes())
+        if self.text_organ.to_event.bias is not None:
+            to_b = self.text_organ.to_event.bias.detach().cpu().float()
+            h.update(b"to_event.bias.active")
+            h.update(to_b[row_mask].numpy().tobytes())
+        return h.hexdigest()[:16]
 
     def check_and_bump_enc_rev_(self, state: V7SubjectState) -> bool:
         cur = self.encoder_param_digest()
@@ -816,10 +835,22 @@ class TaijiEventGraphV8(nn.Module):
         nxt = state.clone_detached()
         bumped = self.check_and_bump_enc_rev_(nxt) if bump_if_changed else False
         eff_ev = self._eff_evidence_scalars()
+        dev, dt = self.device, self.lambdas.dtype
+        # Refresh raw_vec/value_vec from verbatim bytes before waking dormant heads or re-encoding
+        for c in nxt.contributions:
+            if not c.active or c.enc_rev == nxt.enc_rev:
+                continue
+            if c.raw_bytes is not None and len(c.raw_bytes) > 0:
+                b_t = torch.tensor(list(c.raw_bytes), device=dev, dtype=torch.long)
+                with torch.no_grad():
+                    c.raw_vec = self.text_organ.encode_bytes(b_t).detach()
+            if c.value_bytes is not None and len(c.value_bytes) > 0:
+                vb_t = torch.tensor(list(c.value_bytes), device=dev, dtype=torch.long)
+                with torch.no_grad():
+                    c.value_vec = self.text_organ.encode_bytes(vb_t).detach()
         woken_dormant = self.cognitive.wake_dormant_contributions_(nxt, eff_ev)
         reencoded = 0
         dropped_no_raw = 0
-        dev, dt = self.device, self.lambdas.dtype
         for c in nxt.contributions:
             if not c.active or c.enc_rev == nxt.enc_rev:
                 continue
@@ -832,7 +863,10 @@ class TaijiEventGraphV8(nn.Module):
                 c.head_dormant = True
                 c.enc_rev = nxt.enc_rev
                 continue
-            ks, vs, _ = self.cognitive.encode_record(c.raw_vec.to(device=dev, dtype=dt))
+            val_in = None if c.value_vec is None else c.value_vec.to(device=dev, dtype=dt)
+            ks, vs, _ = self.cognitive.encode_record(
+                c.raw_vec.to(device=dev, dtype=dt), value_vec=val_in
+            )
             if c.head_id < len(ks):
                 c.k = ks[c.head_id].detach()
                 c.v = vs[c.head_id].detach()
@@ -857,6 +891,9 @@ class TaijiEventGraphV8(nn.Module):
         revision: int = 1,
         source_kind: str | None = None,
         raw_vec: torch.Tensor | None = None,
+        raw_bytes: bytes | None = None,
+        value_vec: torch.Tensor | None = None,
+        value_bytes: bytes | None = None,
         confidence: float = 1.0,
         dependencies: Sequence[str] = (),
         new_weight_scale: float = 1.0,
@@ -872,6 +909,9 @@ class TaijiEventGraphV8(nn.Module):
             revision=revision,
             source_kind=source_kind,
             raw_vec=raw_vec,
+            raw_bytes=raw_bytes,
+            value_vec=value_vec,
+            value_bytes=value_bytes,
             confidence=confidence,
             dependencies=dependencies,
             new_weight_scale=new_weight_scale,
@@ -902,6 +942,39 @@ class TaijiEventGraphV8(nn.Module):
             q_in,
             allowed_scopes=allowed_scopes,
             eff_ev_gates=self._ev_gate_arg(emit_leaves=torch.is_grad_enabled()),
+        )
+
+    def differentiable_evidence_read(
+        self,
+        raw_vecs: Sequence[torch.Tensor],
+        query: torch.Tensor,
+        *,
+        value_vecs: Sequence[torch.Tensor | None] | None = None,
+        confidences: Sequence[float] | None = None,
+        raw_is_cog: bool = False,
+        query_is_cog: bool = False,
+    ) -> torch.Tensor:
+        d_a = self._eff_d_model()
+        r_in = [rv if raw_is_cog or rv.shape[-1] < d_a else rv[..., :d_a] for rv in raw_vecs]
+        v_in: list[torch.Tensor | None] | None = None
+        if value_vecs is not None:
+            v_in = [
+                (
+                    None
+                    if vv is None
+                    else (vv if raw_is_cog or vv.shape[-1] < d_a else vv[..., :d_a])
+                )
+                for vv in value_vecs
+            ]
+        q_in = query if query_is_cog or query.shape[-1] < d_a else query[..., :d_a]
+        return self.cognitive.differentiable_evidence_read(
+            r_in,
+            q_in,
+            value_vecs=v_in,
+            confidences=confidences,
+            eff_ev_gates=self._ev_gate_arg(emit_leaves=torch.is_grad_enabled()),
+            raw_is_cog=raw_is_cog,
+            query_is_cog=query_is_cog,
         )
 
     def read_evidence_support_sets(
@@ -1307,6 +1380,7 @@ class TaijiEventGraphV8(nn.Module):
         goal: torch.Tensor,
         *,
         allowed_scopes: set[str] | None = None,
+        override_mem_cog: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, V7ExpressionState]:
         dev, dt = self.device, self.lambdas.dtype
         d_a = self._eff_d_model()
@@ -1327,12 +1401,16 @@ class TaijiEventGraphV8(nn.Module):
                 obj_p = obj_p * bus_gate_vec
             h_agg = h_agg + obj_p
 
-        mem_r = self.cognitive.read_evidence(
-            state,
-            g_cog,
-            allowed_scopes=allowed_scopes,
-            eff_ev_gates=self._ev_gate_arg(emit_leaves=emit_l),
-            query_is_cog=True,
+        mem_r = (
+            override_mem_cog
+            if override_mem_cog is not None
+            else self.cognitive.read_evidence(
+                state,
+                g_cog,
+                allowed_scopes=allowed_scopes,
+                eff_ev_gates=self._ev_gate_arg(emit_leaves=emit_l),
+                query_is_cog=True,
+            )
         )
         mem_p = self.cognitive.mem_up(mem_r, out_dim=d_a)
         if bus_gate_vec is not None:
@@ -2441,6 +2519,19 @@ class TaijiEventGraphV8(nn.Module):
                     ],
                     dim=-1,
                 )
+            if c.value_vec is not None and c.value_vec.shape[-1] == old_d:
+                c.value_vec = torch.cat(
+                    [
+                        c.value_vec,
+                        torch.zeros(
+                            *c.value_vec.shape[:-1],
+                            k_dim,
+                            device=c.value_vec.device,
+                            dtype=c.value_vec.dtype,
+                        ),
+                    ],
+                    dim=-1,
+                )
         return nxt
 
     @torch.no_grad()
@@ -2472,6 +2563,18 @@ class TaijiEventGraphV8(nn.Module):
         for c in nxt.contributions:
             if c.raw_vec is not None and c.raw_vec.shape[-1] == old_d:
                 c.raw_vec = c.raw_vec.index_select(-1, kt.to(c.raw_vec.device)).clone()
+            if c.value_vec is not None and c.value_vec.shape[-1] == old_d:
+                c.value_vec = c.value_vec.index_select(-1, kt.to(c.value_vec.device)).clone()
+        return nxt
+
+    @torch.no_grad()
+    def align_state_after_expr_layer_growth(
+        self, state: V7SubjectState, *, n_added: int = 1
+    ) -> V7SubjectState:
+        nxt = state.clone_detached()
+        ref = nxt.expr_state.dec_h
+        for _ in range(max(0, int(n_added))):
+            nxt.expr_state.layer_states.append(torch.zeros_like(ref))
         return nxt
 
     @torch.no_grad()
@@ -2481,6 +2584,22 @@ class TaijiEventGraphV8(nn.Module):
         nxt = state.clone_detached()
         if 0 <= int(removed_idx) < len(nxt.expr_state.layer_states):
             nxt.expr_state.layer_states.pop(int(removed_idx))
+        return nxt
+
+    @torch.no_grad()
+    def align_state_after_window_change(self, state: V7SubjectState) -> V7SubjectState:
+        nxt = state.clone_detached()
+        cap = max(1, int(self.cfg.work_buffer_cap))
+        if len(nxt.event_h_history) > cap:
+            nxt.event_h_history = nxt.event_h_history[-cap:]
+        if len(nxt.event_u_history) > cap:
+            nxt.event_u_history = nxt.event_u_history[-cap:]
+        if len(nxt.work_buffer) > cap:
+            nxt.work_buffer = nxt.work_buffer[-cap:]
+        if len(nxt.work_buffer_sources) > cap:
+            nxt.work_buffer_sources = nxt.work_buffer_sources[-cap:]
+        if len(nxt.work_buffer_scopes) > cap:
+            nxt.work_buffer_scopes = nxt.work_buffer_scopes[-cap:]
         return nxt
 
     @torch.no_grad()
@@ -2590,7 +2709,7 @@ class TaijiEventGraphV8(nn.Module):
             "window_thaw_start": int(self._window_thaw_start),
             "window_thaw_remaining": int(self._window_thaw_remaining),
             "dtype": str(self.lambdas.dtype),
-            "state_dict": {k: v.detach().cpu() for k, v in self.state_dict().items()},
+            "state_dict": {k: v.detach().cpu().clone() for k, v in self.state_dict().items()},
         }
 
     @classmethod

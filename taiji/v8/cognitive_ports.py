@@ -314,11 +314,17 @@ class V7CognitiveSubsystem(nn.Module):
         self,
         raw_vec: torch.Tensor,
         *,
+        value_vec: torch.Tensor | None = None,
         head_active_mask: Sequence[bool] | None = None,
         raw_is_cog: bool = False,
     ) -> tuple[list[torch.Tensor], list[torch.Tensor], list[torch.Tensor]]:
         z_in = raw_vec if raw_is_cog else self.bus_to_cog(raw_vec)
-        phi = torch.tanh(self.phi_enc(scale_floor_norm_v7(z_in, d_ref=self.d_cog_ref)))
+        phi_k = torch.tanh(self.phi_enc(scale_floor_norm_v7(z_in, d_ref=self.d_cog_ref)))
+        if value_vec is None:
+            phi_v = phi_k
+        else:
+            v_in = value_vec if raw_is_cog else self.bus_to_cog(value_vec)
+            phi_v = torch.tanh(self.phi_enc(scale_floor_norm_v7(v_in, d_ref=self.d_cog_ref)))
         dev, dt = z_in.device, z_in.dtype
         ks: list[torch.Tensor] = []
         vs: list[torch.Tensor] = []
@@ -334,9 +340,9 @@ class V7CognitiveSubsystem(nn.Module):
                 vs.append(torch.zeros(self.mem_v, device=dev, dtype=dt))
                 ws.append(torch.zeros((), device=dev, dtype=dt))
                 continue
-            ks.append(bound_vec_v7(self.K_heads[j](phi)))
-            vs.append(self.V_heads[j](phi))
-            ws.append(F.softplus(self.write_heads[j](phi)).squeeze(-1) + 1e-4)
+            ks.append(bound_vec_v7(self.K_heads[j](phi_k)))
+            vs.append(self.V_heads[j](phi_v))
+            ws.append(F.softplus(self.write_heads[j](phi_k)).squeeze(-1) + 1e-4)
         return ks, vs, ws
 
     def solve_F(
@@ -475,8 +481,11 @@ class V7CognitiveSubsystem(nn.Module):
             if c.raw_vec is None:
                 continue
             head_mask = [idx == c.head_id for idx in range(len(self.K_heads))]
+            val_on_dev = None if c.value_vec is None else c.value_vec.to(device=dev, dtype=dt)
             ks, vs, ws = self.encode_record(
-                c.raw_vec.to(device=dev, dtype=dt), head_active_mask=head_mask
+                c.raw_vec.to(device=dev, dtype=dt),
+                value_vec=val_on_dev,
+                head_active_mask=head_mask,
             )
             c.k = ks[c.head_id].detach()
             c.v = vs[c.head_id].detach()
@@ -497,6 +506,9 @@ class V7CognitiveSubsystem(nn.Module):
         revision: int = 1,
         source_kind: str | None = None,
         raw_vec: torch.Tensor | None = None,
+        raw_bytes: bytes | None = None,
+        value_vec: torch.Tensor | None = None,
+        value_bytes: bytes | None = None,
         confidence: float = 1.0,
         dependencies: Sequence[str] = (),
         new_weight_scale: float = 1.0,
@@ -548,12 +560,18 @@ class V7CognitiveSubsystem(nn.Module):
             self._ensure_scope_buckets_(nxt, str(eff_scope))
             raw_on_dev = raw_vec.to(device=dev, dtype=dt)
             raw_det = raw_on_dev.detach().clone()
+            raw_bytes_copy = None if raw_bytes is None else bytes(raw_bytes)
+            val_on_dev = None if value_vec is None else value_vec.to(device=dev, dtype=dt)
+            val_det = None if val_on_dev is None else val_on_dev.detach().clone()
+            val_bytes_copy = None if value_bytes is None else bytes(value_bytes)
 
             active_mask = [
                 (eff_ev_gates is None or j >= len(eff_ev_gates) or float(eff_ev_gates[j]) > 0.0)
                 for j in range(len(self.K_heads))
             ]
-            ks, vs, ws = self.encode_record(raw_on_dev, head_active_mask=active_mask)
+            ks, vs, ws = self.encode_record(
+                raw_on_dev, value_vec=val_on_dev, head_active_mask=active_mask
+            )
             eff_conf = 0.0 if is_repost else max(0.0, float(confidence))
             scaled_heads: list[int] = []
             skipped_dormant_heads: list[int] = []
@@ -576,6 +594,9 @@ class V7CognitiveSubsystem(nn.Module):
                             access_scope=str(eff_scope),
                             origin_source_id=str(origin),
                             raw_vec=raw_det,
+                            raw_bytes=raw_bytes_copy,
+                            value_vec=val_det,
+                            value_bytes=val_bytes_copy,
                             head_dormant=True,
                         )
                     )
@@ -605,6 +626,9 @@ class V7CognitiveSubsystem(nn.Module):
                         access_scope=str(eff_scope),
                         origin_source_id=str(origin),
                         raw_vec=raw_det,
+                        raw_bytes=raw_bytes_copy,
+                        value_vec=val_det,
+                        value_bytes=val_bytes_copy,
                         head_dormant=False,
                     )
                 )
@@ -688,6 +712,10 @@ class V7CognitiveSubsystem(nn.Module):
                         c.v.zero_()
                         if c.raw_vec is not None:
                             c.raw_vec.zero_()
+                        c.raw_bytes = None
+                        if c.value_vec is not None:
+                            c.value_vec.zero_()
+                        c.value_bytes = None
                         deleted_keys.add((c.record_id, c.revision))
                         deleted_records.add(c.record_id)
                         continue
@@ -857,6 +885,83 @@ class V7CognitiveSubsystem(nn.Module):
             else:
                 reads.append(torch.zeros(self.mem_v, device=dev, dtype=dt))
         if not any_evidence:
+            return torch.zeros(self.d_cog, device=dev, dtype=dt)
+        return cast(torch.Tensor, self.r_e_out(torch.cat(reads, dim=-1)))
+
+    def differentiable_evidence_read(
+        self,
+        raw_vecs: Sequence[torch.Tensor],
+        query: torch.Tensor,
+        *,
+        value_vecs: Sequence[torch.Tensor | None] | None = None,
+        confidences: Sequence[float] | None = None,
+        eff_ev_gates: Sequence[float | torch.Tensor] | None = None,
+        raw_is_cog: bool = False,
+        query_is_cog: bool = False,
+    ) -> torch.Tensor:
+        """Differentiable ridge-regression evidence solve & read without detaching `k/v/w`."""
+        dev, dt = self.lambdas.device, self.lambdas.dtype
+        if not raw_vecs:
+            return torch.zeros(self.d_cog, device=dev, dtype=dt)
+        n_heads = len(self.K_heads)
+        q_c = query if query_is_cog else self.bus_to_cog(query)
+        active_mask = [
+            (
+                True
+                if eff_ev_gates is None or j >= len(eff_ev_gates)
+                else (
+                    True
+                    if isinstance(eff_ev_gates[j], torch.Tensor)
+                    else float(eff_ev_gates[j]) > 0.0
+                )
+            )
+            for j in range(n_heads)
+        ]
+        A_list = [torch.zeros(self.mem_k, self.mem_k, device=dev, dtype=dt) for _ in range(n_heads)]
+        B_list = [torch.zeros(self.mem_k, self.mem_v, device=dev, dtype=dt) for _ in range(n_heads)]
+        for i, rv in enumerate(raw_vecs):
+            conf_i = (
+                1.0
+                if confidences is None or i >= len(confidences)
+                else max(0.0, float(confidences[i]))
+            )
+            if conf_i <= 0.0:
+                continue
+            val_i = (
+                None
+                if value_vecs is None or i >= len(value_vecs) or value_vecs[i] is None
+                else cast(torch.Tensor, value_vecs[i]).to(device=dev, dtype=dt)
+            )
+            ks, vs, ws = self.encode_record(
+                rv.to(device=dev, dtype=dt),
+                value_vec=val_i,
+                head_active_mask=active_mask,
+                raw_is_cog=raw_is_cog,
+            )
+            for j in range(n_heads):
+                if not active_mask[j]:
+                    continue
+                w_ij = ws[j] * conf_i
+                A_list[j] = A_list[j] + w_ij * torch.outer(ks[j], ks[j])
+                B_list[j] = B_list[j] + w_ij * torch.outer(ks[j], vs[j])
+
+        reads: list[torch.Tensor] = []
+        any_ev = False
+        for j in range(n_heads):
+            head_g: float | torch.Tensor = (
+                1.0 if eff_ev_gates is None or j >= len(eff_ev_gates) else eff_ev_gates[j]
+            )
+            if not active_mask[j]:
+                reads.append(torch.zeros(self.mem_v, device=dev, dtype=dt))
+                continue
+            any_ev = True
+            F_j = self.solve_F(A_list[j], B_list[j], j)
+            q_j = bound_vec_v7(self.Q_heads[j](q_c))
+            r_j = F_j.T @ q_j
+            if isinstance(head_g, torch.Tensor) or float(head_g) != 1.0:
+                r_j = r_j * head_g
+            reads.append(r_j)
+        if not any_ev:
             return torch.zeros(self.d_cog, device=dev, dtype=dt)
         return cast(torch.Tensor, self.r_e_out(torch.cat(reads, dim=-1)))
 

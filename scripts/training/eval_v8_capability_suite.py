@@ -292,10 +292,12 @@ def main() -> None:
     )
     parser.add_argument("--ckpt", type=Path, required=True)
     parser.add_argument(
-        "--val-v7", type=Path, default=Path("data/colab_l4_bundle_v9/val_v7_1_clean.bin")
+        "--val-v7", type=Path, default=Path("data/colab_l4_bundle_v10/val_v7_1_clean.bin")
     )
     parser.add_argument(
-        "--val-v9", type=Path, default=Path("data/colab_l4_bundle_v9/val_v9_curriculum_zh.bin")
+        "--val-v9",
+        type=Path,
+        default=Path("data/colab_l4_bundle_v10/val_v9_clean_curriculum_zh.bin"),
     )
     parser.add_argument("--out-json", type=Path, default=None)
     parser.add_argument("--threads", type=int, default=12)

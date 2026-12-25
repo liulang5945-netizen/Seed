@@ -187,6 +187,9 @@ class V7EvidenceContribution:
     origin_source_id: str = ""
     superseded_by: str = ""
     raw_vec: torch.Tensor | None = None
+    raw_bytes: bytes | None = None
+    value_vec: torch.Tensor | None = None
+    value_bytes: bytes | None = None
     head_dormant: bool = False
 
     def to_dict(self) -> dict[str, Any]:
@@ -206,6 +209,9 @@ class V7EvidenceContribution:
             "origin_source_id": self.origin_source_id,
             "superseded_by": self.superseded_by,
             "raw_vec": None if self.raw_vec is None else self.raw_vec.detach().cpu(),
+            "raw_bytes": None if self.raw_bytes is None else bytes(self.raw_bytes),
+            "value_vec": None if self.value_vec is None else self.value_vec.detach().cpu(),
+            "value_bytes": None if self.value_bytes is None else bytes(self.value_bytes),
             "head_dormant": bool(self.head_dormant),
         }
 
@@ -214,6 +220,23 @@ class V7EvidenceContribution:
         cls, data: dict[str, Any], *, device: torch.device, dtype: torch.dtype
     ) -> V7EvidenceContribution:
         raw_t = data.get("raw_vec")
+        raw_b = data.get("raw_bytes")
+        parsed_bytes: bytes | None
+        if raw_b is None:
+            parsed_bytes = None
+        elif isinstance(raw_b, (bytes, bytearray, memoryview)):
+            parsed_bytes = bytes(raw_b)
+        else:
+            parsed_bytes = bytes(str(raw_b), encoding="utf-8")
+        val_t = data.get("value_vec")
+        val_b = data.get("value_bytes")
+        parsed_val_bytes: bytes | None
+        if val_b is None:
+            parsed_val_bytes = None
+        elif isinstance(val_b, (bytes, bytearray, memoryview)):
+            parsed_val_bytes = bytes(val_b)
+        else:
+            parsed_val_bytes = bytes(str(val_b), encoding="utf-8")
         return cls(
             record_id=str(data["record_id"]),
             revision=int(data["revision"]),
@@ -232,6 +255,11 @@ class V7EvidenceContribution:
             raw_vec=(
                 None if raw_t is None else cast(torch.Tensor, raw_t).to(device=device, dtype=dtype)
             ),
+            raw_bytes=parsed_bytes,
+            value_vec=(
+                None if val_t is None else cast(torch.Tensor, val_t).to(device=device, dtype=dtype)
+            ),
+            value_bytes=parsed_val_bytes,
             head_dormant=bool(data.get("head_dormant", False)),
         )
 
@@ -373,6 +401,9 @@ class V7SubjectState:
                     origin_source_id=c.origin_source_id,
                     superseded_by=c.superseded_by,
                     raw_vec=None if c.raw_vec is None else c.raw_vec.detach().clone(),
+                    raw_bytes=None if c.raw_bytes is None else bytes(c.raw_bytes),
+                    value_vec=None if c.value_vec is None else c.value_vec.detach().clone(),
+                    value_bytes=None if c.value_bytes is None else bytes(c.value_bytes),
                     head_dormant=c.head_dormant,
                 )
                 for c in self.contributions

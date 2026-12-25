@@ -1855,7 +1855,11 @@ def main() -> None:
         torch.set_num_threads(args.threads)
     bf16_cpu_fn = getattr(torch.cpu, "is_bf16_supported", None)
     cpu_bf16_ok = bool(bf16_cpu_fn()) if callable(bf16_cpu_fn) else False
-    use_bf16 = bool(args.bf16 and (device.type == "cuda" or cpu_bf16_ok))
+    bf16_cuda_fn = getattr(torch.cuda, "is_bf16_supported", None)
+    cuda_bf16_ok = (
+        bool(bf16_cuda_fn()) if (device.type == "cuda" and callable(bf16_cuda_fn)) else False
+    )
+    use_bf16 = bool(args.bf16 and (cuda_bf16_ok if device.type == "cuda" else cpu_bf16_ok))
     use_tf32 = bool(device.type == "cuda" and (use_bf16 or bool(args.tf32)))
     if use_tf32:
         torch.backends.cuda.matmul.allow_tf32 = True
