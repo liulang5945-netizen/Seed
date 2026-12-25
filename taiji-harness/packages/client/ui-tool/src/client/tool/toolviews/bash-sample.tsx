@@ -9,7 +9,7 @@ import type { PropsLocale } from '@taiji/dsh-client-ui-slots'
 import type { ToolCallViewProps } from '../../contract/slots.ts'
 import {
   isSettledPersistentShellCall,
-  isSpilledShellCall,
+  isStatuslessShellCall,
   localizeTerminalCardModel,
   terminalBlockLabels,
   terminalCardModel,
@@ -53,10 +53,11 @@ export const BashRow = memo(function BashRow({ toolName, block, sessionId, useSe
     : model.state
   const status = stateStatus(state, t)
   const { expanded, toggle: toggleExpand } = useDisclosure()
-  // Failures, persistent-shell results, and spill previews use a generic body;
-  // background acknowledgements and malformed calls remain collapsed.
+  // Failures, persistent-shell results, spill previews, and commands moved to
+  // a background job use a generic body; background acknowledgements and
+  // malformed calls remain collapsed.
   const genericBody = terminal === null
-    && (model.state === 'error' || isSettledPersistentShellCall(block) || isSpilledShellCall(block))
+    && (model.state === 'error' || isSettledPersistentShellCall(block) || isStatuslessShellCall(block))
     && (model.bodyRaw !== null || model.output !== null)
   const expandable = terminal !== null || genericBody
   const open = expanded && expandable

@@ -350,7 +350,7 @@ describe('bash tool', () => {
   it.each([
     [{}, /missing required property "command"/],
     [{ command: 42, description: 'd' }, /"command" must be a string/],
-    [{ command: 'x' }, /missing required property "description"/],
+    [{ command: 'x', description: null }, /"description" must be a string/],
     [{ command: 'x', description: 7 }, /"description" must be a string/],
     [{ command: 'x', description: 'd', timeoutMs: 'soon' }, /"timeoutMs" must be a number/],
     [{ command: 'x', description: 'd', workdir: 7 }, /"workdir" must be a string/],
@@ -402,6 +402,22 @@ describe('bash tool', () => {
       .toContain('run_in_background')
     expect(bashSchema.description).toContain('job_output')
     expect(bashSchema.description).toContain('A foreground command that reaches its timeout is not killed')
+  })
+
+  it.each([
+    ['foreground-only', setup],
+    ['job-backed', setupWithJobs],
+  ] as const)('keeps description required in the %s schema but runs without it', async (_mode, setupContext) => {
+    const ctx = await setupContext()
+    const args = { command: 'printf ok' }
+    const result = await call(ctx, 'bash', args)
+    expect(result.isError).toBe(false)
+    expect(text(result)).toContain('ok')
+    const bash = ctx.tools.get('bash')!
+    expect(bash.presentCall?.(args)).toStrictEqual({ card: 'terminal', title: args.command })
+    expect(bash.presentResult?.(args, result)).toEqual({ card: 'terminal', output: 'ok', exitCode: 0 })
+    expect(bash.presentCall?.({ command: 'ls', run_in_background: true }))
+      .toStrictEqual({ card: 'generic', title: 'ls', kind: 'execute', rawInput: 'ls' })
   })
 
   it('registers a foreground-only schema without a job registry', async () => {

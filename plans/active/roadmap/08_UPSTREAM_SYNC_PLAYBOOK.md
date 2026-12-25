@@ -6,6 +6,17 @@
 
 本页不再追加逐步对话/命令/审批长流水。新实现的结论、来源和失败写入对应PLAN/SPEC/结案/报告；只在本手册更新实际同步触点，历史标题用于定位。保留752条登记（594中括号、158标题形，最大1128），不把工作树标题审计冒充历史全文审计。更早行内引用按原Git文本查找，不补造登记。
 
+## 2026-12-25 选择性借鉴
+
+本轮核验官方发布标签 `dsh-v0.3.0-rc.4`（commit `8cf7820f06dc0df0ef9372864fb1fac4450551ba`）与 `dsh-v0.3.0-rc.5`（commit `a4b3f482842d7e368ad7149c468db9e069be3813`、`258e1bd9cdfe26fd8b0325ea4d0812ee2c4891c2`），来源为 [dsh-v0.3.0-rc.4](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.4) 与 [dsh-v0.3.0-rc.5](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.5)。本地仍保持 `0.1.7-alpha.1` 基底，所有 `@taiji/*` scope（M1）、品牌规则（M2）与 H1–H3 定制原样保留。
+
+| 更新 | 本轮决定与依据 |
+| --- | --- |
+| `tool-bash` 运行时容忍省略 `description`（`8cf7820f06`） | 已适配：模型 schema 仍保留 `required: ['command', 'description']`，但执行/回放侧允许省略 `description`（非字符串或全空白仍拒绝），`presentBashCall` 在缺失时省略空字段。 |
+| `tool-pwsh` 运行时容忍省略 `description`（`a4b3f48284`） | 已适配：与 `tool-bash` 同构，模型 schema 仍保留 `required`，执行与卡片展示容忍省略 `description`。 |
+| `ui-tool` 超时转后台命令不误标退出码（`258e1bd9cd`） | 已适配：在 `terminal-card-model.ts` 新增 `PROMOTED_MARKER` 与 `isStatuslessShellCall`（保留原 `isSpilledShellCall` 导出），`bash-sample.tsx` 对 `[still running after ...ms; moved to background job ...]` 按无状态通用卡片展开，不伪造退出码 0 / `done`。 |
+| CUA 默认启用 / IM 连接器 / Cordis v0.3 破坏性重构 | 暂不移植：涉及新依赖、产品面扩界与 breaking API，按手册纪律不混入本轮轻量借鉴。 |
+
 ## 2026-10-24 选择性借鉴
 
 本轮核验官方发布标签`dsh-v0.2.1-rc.3`，commit `1f81c047fc48fa190a683e469daa699857e9afe8`，来源为[官方发布说明](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.2.1-rc.3)。本地仍为`0.1.7-alpha.1`基底；下面是选择性适配，不表示整包升级。当前生命页、Taiji路由及源/状态所有权继续保留。

@@ -12,7 +12,7 @@ import { makeTranslate } from '@taiji/dsh-client-test-runtime'
 import { en as commonEn } from '@taiji/dsh-client-locale/src/locales/en.ts'
 import { zh as commonZh } from '@taiji/dsh-client-locale/src/locales/zh.ts'
 import {
-  localizeTerminalCardModel, terminalCardModel, terminalFailed,
+  isStatuslessShellCall, localizeTerminalCardModel, terminalCardModel, terminalFailed,
 } from '../src/client/tool/models/terminal-card-model.ts'
 import { GenericToolCard, type GenericToolCardProps } from '../src/client/tool/toolviews/GenericToolCard.tsx'
 import { BashRow } from '../src/client/tool/toolviews/bash-sample.tsx'
@@ -289,6 +289,31 @@ describe('terminalCardModel', () => {
     expect(terminalCardModel(running({ argsRaw }))).not.toBeNull()
     expect(terminalCardModel(running({ name: 'pwsh', argsRaw }))).not.toBeNull()
   })
+
+  it.each(['bash', 'pwsh'])('does not infer %s exit status from a command moved to a background job', (name) => {
+    const promoted = 'partial\n[still running after 120000ms; moved to background job bash-7]'
+    for (const parentCallId of [undefined, 'parent']) {
+      for (const text of [
+        promoted,
+        promoted.slice(promoted.indexOf('[')),
+        '[still running after 1500.5ms; moved to background job pwsh-0123456789abcdef]',
+      ]) {
+        const block = settled({
+          ...parentCallId === undefined ? {} : { parentCallId },
+          call: { name, argsRaw: ARGS },
+          content: [{ type: 'text', text }],
+        })
+        expect(isStatuslessShellCall(block)).toBe(true)
+        expect(terminalCardModel(block)).toBeNull()
+      }
+    }
+    const earlierLine = settled({
+      call: { name, argsRaw: ARGS },
+      content: [{ type: 'text', text: `${promoted}\nordinary output` }],
+    })
+    expect(isStatuslessShellCall(earlierLine)).toBe(false)
+    expect(terminalCardModel(earlierLine)?.card.exitCode).toBe(0)
+  })
 })
 
 describe('chat row terminal body', () => {
@@ -478,6 +503,20 @@ describe('BashRow terminal card', () => {
     expect(view.container.querySelector('[class*="_ioText_"][data-error]')).toBeNull()
     expect(view.container.querySelectorAll('[class*="_ioText_"]')[1]?.textContent)
       .toBe('a.ts  b.ts\nc.ts  d.ts\n')
+  })
+
+  it('expands a command moved to a background job without a successful terminal indicator', () => {
+    const promoted = 'partial\n[still running after 120000ms; moved to background job bash-7]'
+    const view = render(<BashRow {...rowProps(settled({
+      content: [{ type: 'text', text: promoted }],
+    }))} />)
+    expect(view.container.querySelector('[data-variant="bash"]')?.getAttribute('data-state')).toBe('ok')
+    const row = view.container.querySelector('[data-sample="bash"]')!
+    expect(row.getAttribute('role')).toBe('button')
+    fireEvent.click(row)
+    expect(view.container.querySelector('[data-terminal]')).toBeNull()
+    expect(view.queryByText(t('terminal.done'))).toBeNull()
+    expect(view.container.querySelectorAll('[class*="_ioText_"]')[1]?.textContent).toBe(promoted)
   })
 
   it('expands a spilled child result without a successful terminal indicator', () => {
