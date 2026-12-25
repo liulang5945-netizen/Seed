@@ -1,0 +1,311 @@
+{
+  "schema": "taiji-v8-corpus-diagnosis-v1",
+  "evidence_date": "2026-12-25",
+  "scope": "diagnostic_only_zero_training_no_gate",
+  "checkpoint": {
+    "path": "data/v8_stage1_v12_1_local/best_v8.pt",
+    "opt_step": 458316,
+    "topology": {
+      "d_model": 192,
+      "head_dim": 32,
+      "d_ref": 192.0,
+      "d_cog": 80,
+      "n_groups": 4,
+      "group_units": [
+        29,
+        42,
+        52,
+        65
+      ],
+      "group_rec_ranks": [
+        8,
+        8,
+        8,
+        8
+      ],
+      "n_serial_stages": 4,
+      "n_expr_layers": 5,
+      "n_residual_groups": 0,
+      "n_evidence_heads": 3,
+      "work_buffer_cap": 96,
+      "expr_recurrence": "gated_deltanet",
+      "total_params": 5806842
+    },
+    "sampler_state": {
+      "n_windows": 1953122,
+      "cursor": 856032,
+      "epoch": 0,
+      "consumed_share": 0.4383
+    }
+  },
+  "capability_suite": {
+    "language_val": {
+      "val_v7_8x8x512": {
+        "ce": 1.487,
+        "bpb": 2.1453
+      },
+      "val_v9_16x8x512": {
+        "ce": 1.2572,
+        "bpb": 1.8138
+      },
+      "context_bpb": {
+        "seq_128": 2.0687,
+        "seq_256": 1.9686,
+        "seq_512": 1.9141
+      }
+    },
+    "in_context_copy": {
+      "gap_75_gain_bpb": 0.8238,
+      "gap_147_gain_bpb": 0.8002,
+      "gap_219_gain_bpb": 0.1207
+    },
+    "domain_bpb": {
+      "modern_zh": 1.3026,
+      "qa_dialogue": 1.8139,
+      "math_logic": 1.2198,
+      "python_code": 0.8228,
+      "english": 1.3863,
+      "classical_zh": 2.5231
+    },
+    "evidence_retrieval": {
+      "discrimination_margin": 0.2967,
+      "cross_topic_margin": 0.6384
+    },
+    "world_pred": {
+      "cos_next": 0.9139,
+      "mse_next": 0.00738,
+      "mse_copy_u0": 0.006
+    },
+    "generation_dist3": {
+      "greedy": {
+        "zh_narrative": 0.83,
+        "zh_fact": 0.7,
+        "zh_qa": 0.3,
+        "zh_math": 0.97,
+        "zh_commonsense": 0.27,
+        "zh_incontext_mem": 0.97,
+        "en_prose": 0.39,
+        "py_code": 0.67
+      },
+      "sample_0.7": {
+        "zh_narrative": 0.94,
+        "zh_fact": 0.81,
+        "zh_qa": 0.47,
+        "zh_math": 0.95,
+        "zh_commonsense": 1.0,
+        "zh_incontext_mem": 0.94,
+        "en_prose": 0.87,
+        "py_code": 0.87
+      }
+    }
+  },
+  "per_bucket_heldout_bpb": [
+    {
+      "bucket": "zh_ultrafine",
+      "tokens": 204663,
+      "bpb": 2.2783,
+      "sources": [
+        "data/clean_ultrafineweb/zh_v2/val.jsonl"
+      ]
+    },
+    {
+      "bucket": "en_clean",
+      "tokens": 203155,
+      "bpb": 1.7601,
+      "sources": [
+        "data/clean_ultrafineweb/en_v2/val.jsonl"
+      ]
+    },
+    {
+      "bucket": "chat_zh",
+      "tokens": 200716,
+      "bpb": 1.4782,
+      "sources": [
+        "data/taiji_curated_v1_clean/zh/val.jsonl",
+        "data/taiji_curated_v1_clean/mixed/val.jsonl"
+      ]
+    },
+    {
+      "bucket": "chat_en",
+      "tokens": 200450,
+      "bpb": 1.6032,
+      "sources": [
+        "data/taiji_curated_v1_clean/en/val.jsonl"
+      ]
+    },
+    {
+      "bucket": "agent_en",
+      "tokens": 204284,
+      "bpb": 1.2009,
+      "sources": [
+        "data/taiji_curated_v1_clean/agent/val.jsonl"
+      ]
+    },
+    {
+      "bucket": "classical_prose_zh",
+      "tokens": 201295,
+      "bpb": 1.7485,
+      "sources": [
+        "data/taiji_curated_v1_clean/zh/val.jsonl"
+      ]
+    }
+  ],
+  "per_bucket_train_vs_heldout": [
+    {
+      "bucket": "zh_ultrafine",
+      "weight_v12_1": 0.19,
+      "train_tokens": 200840,
+      "heldout_tokens": 204663,
+      "train_bpb": 2.2486,
+      "heldout_bpb": 2.2783,
+      "gap_bpb": 0.0297
+    },
+    {
+      "bucket": "en_clean",
+      "weight_v12_1": 0.07,
+      "train_tokens": 200581,
+      "heldout_tokens": 203155,
+      "train_bpb": 1.7345,
+      "heldout_bpb": 1.7601,
+      "gap_bpb": 0.0257
+    },
+    {
+      "bucket": "chat_zh",
+      "weight_v12_1": 0.1,
+      "train_tokens": 200963,
+      "heldout_tokens": 200716,
+      "train_bpb": 1.4562,
+      "heldout_bpb": 1.4782,
+      "gap_bpb": 0.0221
+    },
+    {
+      "bucket": "chat_en",
+      "weight_v12_1": 0.04,
+      "train_tokens": 200204,
+      "heldout_tokens": 200450,
+      "train_bpb": 1.5955,
+      "heldout_bpb": 1.6032,
+      "gap_bpb": 0.0077
+    },
+    {
+      "bucket": "agent_en",
+      "weight_v12_1": 0.08,
+      "train_tokens": 204348,
+      "heldout_tokens": 204284,
+      "train_bpb": 1.0627,
+      "heldout_bpb": 1.2009,
+      "gap_bpb": 0.1381
+    },
+    {
+      "bucket": "classical_prose_zh",
+      "weight_v12_1": 0.05,
+      "train_tokens": 201411,
+      "heldout_tokens": 201295,
+      "train_bpb": 2.0635,
+      "heldout_bpb": 1.7485,
+      "gap_bpb": -0.315
+    }
+  ],
+  "classical_chinese_scan": {
+    "_detector_validation": {
+      "classical_chars": "之乎者也矣焉哉曰兮其乃於而为则所",
+      "modern_chars": "的了吗呢吧啊哦嘛这那我你他她它们",
+      "rule": "classical_particles >= 10 and classical/modern >= 1.5",
+      "known_classical": {
+        "cls": 22,
+        "mod": 0,
+        "ratio": 22.0,
+        "fires": true
+      },
+      "known_modern": {
+        "cls": 1,
+        "mod": 9,
+        "ratio": 0.111,
+        "fires": false
+      }
+    },
+    "classical_prose_zh(v12.1 bucket)": {
+      "docs_scanned": 3000,
+      "classical_chars": 36751,
+      "modern_chars": 189527,
+      "classical_to_modern_ratio": 0.1939,
+      "classical_docs": 1,
+      "classical_doc_share": 0.00033,
+      "examples": [
+        "晁错\n\n圣王在上，而民不冻饥者，非能耕而食之，织而衣之也，为开其资财之道也。故尧禹有九年之水，汤有七年之旱，而国无捐瘠者，以畜积多，而备先具也。今海内为一，土地人民之众，不避汤禹，加以亡天灾数年之水旱，而畜积未及者，何也？地有遗利，民有余力，生谷之土未尽垦，山泽之利未尽出也，游食"
+      ]
+    },
+    "zh_wiki_knowledge(v12.1 bucket)": {
+      "docs_scanned": 3000,
+      "classical_chars": 89641,
+      "modern_chars": 158812,
+      "classical_to_modern_ratio": 0.5644,
+      "classical_docs": 205,
+      "classical_doc_share": 0.06833,
+      "examples": [
+        "晋十六国南北朝历史年表\n\n晋十六国南北朝历史年表列出两晋南北朝]时期的历史年表。\n\n概况\n<table\nstyle=\"width: 100%; text-align: left; margin-left: auto; margin-right: auto; font-size:9",
+        "宋辽金夏历史年表\n\n宋辽金夏历史年表為宋辽金夏四朝的历史年表。\n\n宋朝（960-1279年）\n\n  1300             1200              1 100              1000              900\n ....*........"
+      ]
+    },
+    "zh_edu_textbook(v12.1 bucket)": {
+      "docs_scanned": 3000,
+      "classical_chars": 125860,
+      "modern_chars": 300743,
+      "classical_to_modern_ratio": 0.4185,
+      "classical_docs": 37,
+      "classical_doc_share": 0.01233,
+      "examples": [
+        "下列民事诉讼程序，请连结参考：\n民事诉讼，就是一般人所说的民事官司，是国家设立的法院民事法庭（包括民事庭、家事庭、简易庭），依当事人（包括原告、被告及诉讼参加人）的请求，就民事纠纷事件（例如买卖、租赁、僱佣、委任、保证、合会、旅游、不动产所有权及其他物权、婚姻、收养、继承、票据、",
+        "求曾国藩的历史事迹\n曾国藩作为近代著名的政治家，对“乾嘉盛世”后清王朝的腐败衰落，洞若观火，他说：“国贫不足患，惟民心涣散，则为患甚大。”对于“士大夫习于忧容苟安”，“昌为一种不白不黑、不痛不痒之风”，“痛恨次骨”。他认为，“吏治之坏，由于群幕，求吏才以剔幕弊，诚为探源之论”。基"
+      ]
+    },
+    "zh_ultrafine(v12.1 bucket)": {
+      "docs_scanned": 3000,
+      "classical_chars": 70795,
+      "modern_chars": 239937,
+      "classical_to_modern_ratio": 0.2951,
+      "classical_docs": 46,
+      "classical_doc_share": 0.01533,
+      "examples": [
+        "【论坛】书法术语丨中锋,聚墨痕,侧锋,折锋,裹锋\n\n弘扬鲁公精神,学习颜体书法\n中锋\n书法术语。指行笔时将毛笔的主锋保持在点画的中线,以区别于偏锋。用中锋写出的钱条圆浑而有质感。北宋沈括《梦溪笔谈》载:宋徐铉善小篆,映日观之。画之中心有一缕浓墨,正当其中,至于屈折处,亦当其中,无",
+        "每日一题(220211) | 可可西里卓乃湖(选)\n\n可可西里卓乃湖位于国家级自然保护区境内,是国家一级保护动物藏羚羊集中产仔的主要地区之一。2011年9月15日,卓乃湖发生溃决事件,导致卓乃湖面积缩减,退水湖床在风蚀作用下,形成了区域内一处新的沙尘源区。这些变化对区域内生物构成"
+      ]
+    },
+    "chat_zh(v12.1 bucket)": {
+      "docs_scanned": 3000,
+      "classical_chars": 31635,
+      "modern_chars": 108100,
+      "classical_to_modern_ratio": 0.2926,
+      "classical_docs": 13,
+      "classical_doc_share": 0.00433,
+      "examples": [
+        "用户：设$A$是一个$n \times n$的实对称矩阵，并且$A$的所有特征值均为正。考虑以下关于矩阵$A$的陈述：\n1. $A$是正定矩阵。\n2. 对于任意非零向量$\\vec{x}$，$\\vec{x}^T A \\vec{x} > 0$。\n3. 存在一个正交矩阵$Q$使得$Q^T",
+        "用户：请构造一个相反的二难推理，来破斥下列二难推理：如果有朋友来访，那么会由于交谈而耽误时间，从而写不出文章来；如果没有朋友来访，那么会由于孤独而思想僵化，从而也写不出文章来；或者有朋友来访，或者没有朋友来访；总之，都写不出文章来。\n助手：可以构造如下二难推理来进行破斥：如果有朋"
+      ]
+    }
+  },
+  "eval_grid": {
+    "bucket_probe": {
+      "n_batches": 8,
+      "batch_size": 8,
+      "seq_len": 512,
+      "tokens_per_bucket_target": 200000
+    },
+    "gap_probe": {
+      "n_batches": 8,
+      "batch_size": 8,
+      "seq_len": 512,
+      "tokens_per_side_target": 200000
+    }
+  },
+  "threads": {
+    "capability_suite": 6,
+    "bucket_probe": 6,
+    "gap_probe": 6
+  },
+  "notes": [
+    "Per-bucket BPB is measured through the production adapter/clean pipeline on each pool's own val.jsonl.",
+    "Buckets without a held-out split are not scored; v12.1 consumed 100% of the four high-quality supplement pools.",
+    "The classical-Chinese detector was validated on a known classical passage (fires) and a known modern passage (silent) before use."
+  ]
+}
