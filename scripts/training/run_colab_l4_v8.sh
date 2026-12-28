@@ -21,6 +21,8 @@ WARMUP_STEPS="${WARMUP_STEPS:-300}"
 GROW_MAX_PARAMS="${GROW_MAX_PARAMS:-32000000}"
 ENABLE_COMPILE="${ENABLE_COMPILE:-0}"
 COMPILE_MODE="${COMPILE_MODE:-default}"
+ENABLE_GRAD_CHECKPOINT="${ENABLE_GRAD_CHECKPOINT:-0}"
+GRAD_CHECKPOINT_CHUNK="${GRAD_CHECKPOINT_CHUNK:-16}"
 RESET_CORPUS_ON_SEED="${RESET_CORPUS_ON_SEED:-1}"
 
 echo "[colab_v8_l4] DRIVE_BUNDLE=${DRIVE_BUNDLE}"
@@ -29,7 +31,7 @@ echo "[colab_v8_l4] WORK_DIR=${WORK_DIR}"
 echo "[colab_v8_l4] OUT_DIR=${OUT_DIR}"
 echo "[colab_v8_l4] SYNC_DIR=${SYNC_DIR}"
 echo "[colab_v8_l4] TRAIN_BIN=${TRAIN_BIN_NAME} VAL_BIN=${VAL_BIN_NAME}"
-echo "[colab_v8_l4] B=${BATCH_SIZE} L=${SEQ_LEN} STEPS=${STEPS} MAX_WALL_S=${MAX_WALL_S} GROW_MAX_PARAMS=${GROW_MAX_PARAMS}"
+echo "[colab_v8_l4] B=${BATCH_SIZE} L=${SEQ_LEN} STEPS=${STEPS} MAX_WALL_S=${MAX_WALL_S} GROW_MAX_PARAMS=${GROW_MAX_PARAMS} ENABLE_GRAD_CHECKPOINT=${ENABLE_GRAD_CHECKPOINT} GRAD_CHECKPOINT_CHUNK=${GRAD_CHECKPOINT_CHUNK}"
 
 if [ -n "${GIT_REPO:-}" ]; then
   if [ ! -d "${WORK_DIR}/.git" ]; then
@@ -134,6 +136,11 @@ if [ "${ENABLE_COMPILE}" = "1" ]; then
   COMPILE_FLAGS=(--compile --compile-mode "${COMPILE_MODE}")
 fi
 
+GC_FLAGS=()
+if [ "${ENABLE_GRAD_CHECKPOINT}" = "1" ]; then
+  GC_FLAGS=(--grad-checkpoint --grad-checkpoint-chunk "${GRAD_CHECKPOINT_CHUNK}")
+fi
+
 python3 -u -m scripts.training.train_v8_stage1 \
   --r2-protocol \
   --train-bin "/content/${TRAIN_BIN_NAME}" \
@@ -163,6 +170,7 @@ python3 -u -m scripts.training.train_v8_stage1 \
   --bf16 \
   --tf32 \
   "${COMPILE_FLAGS[@]+"${COMPILE_FLAGS[@]}"}" \
+  "${GC_FLAGS[@]+"${GC_FLAGS[@]}"}" \
   "${RESUME_FLAGS[@]+"${RESUME_FLAGS[@]}"}"
 
 BEST_CKPT="${SYNC_DIR}/best_v8.pt"

@@ -332,6 +332,8 @@ export interface LifeSnapshot {
   readonly workbench?: LifeWorkbenchView
   /** Runtime authentication state, absent on a runtime that does not report the section. */
   readonly auth?: LifeAuthView
+  /** Local Taiji V8 Stage-1 closed-loop pipeline state, absent when the runtime does not serve it. */
+  readonly v8Pipeline?: LifeV8PipelineView
   /** Availability of every source behind this snapshot. */
   readonly availability: LifeAvailability
   /** One line per source that did not answer, in operator-readable form. */
@@ -443,4 +445,391 @@ export interface LifeActionRequest {
 export interface LifeControlValue {
   /** Message the runtime returned for the accepted verb. */
   readonly message: string
+}
+
+/** Device selector for local Taiji V8 Stage-1 training. */
+export type LifeV8DeviceChoice = 'auto' | 'cpu' | 'cuda'
+
+/** Precision selector for local Taiji V8 Stage-1 training. */
+export type LifeV8PrecisionChoice = 'auto' | 'fp32' | 'bf16'
+
+/** Validation set handling mode during V8 corpus pack construction. */
+export type LifeV8ValMode = 'auto' | 'reuse_frozen' | 'split_new'
+
+/** Recommended hyperparameter preset for one compute device class. */
+export interface LifeV8ComputePreset {
+  /** Resolved compute device (`cpu` or `cuda`). */
+  readonly device: 'cpu' | 'cuda'
+  /** Resolved numeric precision (`fp32` or `bf16`). */
+  readonly precision: 'fp32' | 'bf16'
+  /** Whether BF16 autocast is enabled. */
+  readonly bf16: boolean
+  /** Whether TF32 math is enabled. */
+  readonly tf32: boolean
+  /** CPU thread count (0 means unused on CUDA). */
+  readonly threads: number
+  /** Recommended batch size. */
+  readonly batchSize: number
+  /** Recommended sequence length in bytes. */
+  readonly seqLen: number
+  /** Recommended default step count. */
+  readonly steps: number
+  /** Evaluation interval in steps. */
+  readonly evalEvery: number
+  /** Validation batches per evaluation. */
+  readonly valBatches: number
+  /** Peak learning rate. */
+  readonly lr: number
+  /** Minimum cosine learning rate. */
+  readonly minLr: number
+  /** Warmup step count. */
+  readonly warmupSteps: number
+}
+
+/** Detected local CPU and CUDA capabilities for V8 training. */
+export interface LifeV8HardwareView {
+  /** Logical CPU core count. */
+  readonly cpuCores: number
+  /** Total system memory in GiB. */
+  readonly ramGb: number
+  /** Whether CUDA is available to PyTorch. */
+  readonly cudaAvailable: boolean
+  /** Detected CUDA GPU name, empty when unavailable. */
+  readonly gpuName: string
+  /** Detected CUDA VRAM in GiB. */
+  readonly vramGb: number
+  /** CUDA compute capability string (e.g. `8.9`), empty when unavailable. */
+  readonly cudaCapability: string
+  /** Whether CUDA hardware supports native (non-emulated) BF16. */
+  readonly cudaBf16Supported: boolean
+  /** Whether CUDA hardware supports TF32 tensor cores. */
+  readonly cudaTf32Supported: boolean
+  /** Whether the CPU reports BF16 support. */
+  readonly cpuBf16Supported: boolean
+  /** Device the runtime recommends for `auto`. */
+  readonly recommendedDevice: 'cpu' | 'cuda'
+  /** Concrete CPU and CUDA default presets. */
+  readonly presets: Readonly<{ cpu: LifeV8ComputePreset; cuda: LifeV8ComputePreset }>
+}
+
+/** One frozen benchmark validation ruler discovered under `data/`. */
+export interface LifeV8RulerView {
+  /** POSIX path relative to the runtime's `data/` directory. */
+  readonly path: string
+  /** File name of the validation ruler. */
+  readonly name: string
+  /** File size in bytes. */
+  readonly sizeBytes: number
+  /** Number of uint16 byte-tokens in the ruler. */
+  readonly tokenCount: number
+  /** Last modification time in UTC ISO-8601 format. */
+  readonly modifiedUtc: string
+}
+
+/** Cleaning, deduplication, and anti-leakage counters for one V8 corpus pack. */
+export interface LifeV8PackStatsView {
+  /** Total raw documents scanned before filtering. */
+  readonly rawDocs: number
+  /** Documents dropped for being shorter than `minBytes`. */
+  readonly droppedShort: number
+  /** Documents dropped by boilerplate/persona noise filters. */
+  readonly droppedNoise: number
+  /** Documents dropped for matching capability-suite eval prompts. */
+  readonly droppedEvalPrompt: number
+  /** Training documents dropped for exact overlap with val or frozen rulers. */
+  readonly droppedValLeakExact: number
+  /** Training documents dropped for prefix overlap with val or frozen rulers. */
+  readonly droppedValLeakPrefix: number
+  /** Duplicate documents removed by exact digest inside training. */
+  readonly droppedTrainDupExact: number
+  /** Near-duplicate documents removed by prefix digest inside training. */
+  readonly droppedTrainDupPrefix: number
+  /** Retained training documents written to `train.bin`. */
+  readonly keptTrainDocs: number
+  /** Retained or reused validation documents. */
+  readonly keptValDocs: number
+  /** Number of uint16 tokens in `train.bin`. */
+  readonly trainTokens: number
+  /** Number of uint16 tokens in `val.bin`. */
+  readonly valTokens: number
+}
+
+/** One prepared V8 corpus pack ready for Stage-1 training. */
+export interface LifeV8PackView {
+  /** Unique pack identifier. */
+  readonly packId: string
+  /** Operator-visible pack name. */
+  readonly name: string
+  /** Creation time in UTC ISO-8601 format, empty for prebuilt canonical packs. */
+  readonly createdAtUtc: string
+  /** Raw source dataset paths relative to `data/`. */
+  readonly sourceDatasets: readonly string[]
+  /** Validation strategy used (`reuse_frozen` or `split_new`). */
+  readonly valMode: string
+  /** Relative path to `train.bin` under `data/`. */
+  readonly trainBin: string
+  /** Relative path to `val.bin` under `data/`. */
+  readonly valBin: string
+  /** Size of `train.bin` in bytes. */
+  readonly trainBytes: number
+  /** Size of `val.bin` in bytes. */
+  readonly valBytes: number
+  /** Token count of `train.bin`. */
+  readonly trainTokens: number
+  /** Token count of `val.bin`. */
+  readonly valTokens: number
+  /** Frozen rulers checked during decontamination. */
+  readonly frozenRulersChecked: readonly string[]
+  /** Whether `val.bin` yields disjoint `val`/`ctrl` halves at `seq_len=256`. */
+  readonly valCtrlDisjointSeq256: boolean
+  /** Whether `val.bin` yields disjoint `val`/`ctrl` halves at `seq_len=512`. */
+  readonly valCtrlDisjointSeq512: boolean
+  /** Whether the pack may be deleted by the operator. */
+  readonly deletable: boolean
+  /** Cleaning and decontamination statistics. */
+  readonly stats: LifeV8PackStatsView
+}
+
+/** Status of the latest corpus packing & decontamination background job. */
+export interface LifeV8PrepareJobView {
+  /** Unique job identifier. */
+  readonly jobId: string
+  /** Job state (`running`, `completed`, or `failed`). */
+  readonly status: string
+  /** Start timestamp in UTC ISO-8601 format. */
+  readonly startedAtUtc: string
+  /** Completion timestamp in UTC ISO-8601 format, empty while running. */
+  readonly finishedAtUtc: string
+  /** Source dataset paths requested. */
+  readonly datasets: readonly string[]
+  /** Validation mode requested. */
+  readonly valMode: string
+  /** Produced pack manifest, null until completed. */
+  readonly manifest: LifeV8PackView | null
+  /** Error message when failed, empty otherwise. */
+  readonly error: string
+  /** Whether an auto-chained Stage-1 training run started after packing. */
+  readonly autoTrainStarted: boolean
+  /** Error message if auto-chained training failed to launch. */
+  readonly autoTrainError: string
+}
+
+/** Live telemetry for the latest managed local V8 Stage-1 training run. */
+export interface LifeV8RunView {
+  /** Unique run identifier. */
+  readonly runId: string
+  /** Lifecycle status (`running`, `paused`, `stopping`, `stopped`, `completed`, or `failed`). */
+  readonly status: string
+  /** Whether the subprocess currently holds the training lock. */
+  readonly active: boolean
+  /** OS process id of the trainer subprocess. */
+  readonly pid: number
+  /** Pack id used for training. */
+  readonly packId: string
+  /** Output directory path relative to the project root. */
+  readonly outDir: string
+  /** Resolved compute device (`cpu` or `cuda`). */
+  readonly device: 'cpu' | 'cuda'
+  /** Resolved numeric precision (`fp32` or `bf16`). */
+  readonly precision: 'fp32' | 'bf16'
+  /** Runtime explanation for the chosen device and precision. */
+  readonly deviceReason: string
+  /** Active batch size. */
+  readonly batchSize: number
+  /** Active sequence length. */
+  readonly seqLen: number
+  /** Target step budget for this run. */
+  readonly targetSteps: number
+  /** Starting global optimizer step. */
+  readonly startStep: number
+  /** Current global optimizer step. */
+  readonly step: number
+  /** Steps finished in this run. */
+  readonly stepsDone: number
+  /** Completed fraction in `0..1`. */
+  readonly fraction: number
+  /** Active training elapsed seconds (pause time excluded). */
+  readonly elapsedS: number
+  /** Estimated remaining seconds, null when unavailable. */
+  readonly etaS: number | null
+  /** Measured throughput in bytes per second. */
+  readonly bps: number
+  /** Latest training loss, null before first eval. */
+  readonly trainLoss: number | null
+  /** Latest selection validation loss, null before first eval. */
+  readonly valLoss: number | null
+  /** Latest validation bits-per-byte, null before first eval. */
+  readonly valBpb: number | null
+  /** Latest disjoint control validation loss, null before first eval. */
+  readonly ctrlValLoss: number | null
+  /** Best validation loss observed during the run. */
+  readonly bestValLoss: number | null
+  /** Current model parameter count, null before reported. */
+  readonly params: number | null
+  /** Natural topology growth events recorded in this run. */
+  readonly growthEvents: number
+  /** Whether `val.bin` split into disjoint `val` and `ctrl` halves for `seqLen`. */
+  readonly valCtrlDisjoint: boolean
+  /** Project-relative path to `best_v8.pt`, empty until saved. */
+  readonly bestCheckpoint: string
+  /** Project-relative path to `latest_v8.pt`, empty until saved. */
+  readonly latestCheckpoint: string
+  /** Start timestamp in UTC ISO-8601 format. */
+  readonly startedAtUtc: string
+  /** Finish timestamp in UTC ISO-8601 format, empty while running. */
+  readonly finishedAtUtc: string
+  /** Process exit code, null while running. */
+  readonly exitCode: number | null
+  /** Error summary when failed, empty otherwise. */
+  readonly error: string
+}
+
+/** One discoverable V8 checkpoint capsule or session file. */
+export interface LifeV8CheckpointView {
+  /** Project-relative path (e.g. `data/v8_runs/.../best_v8.pt`). */
+  readonly path: string
+  /** Checkpoint file name. */
+  readonly name: string
+  /** Logical directory group. */
+  readonly group: string
+  /** File size in bytes. */
+  readonly sizeBytes: number
+  /** Last modification Unix timestamp in seconds. */
+  readonly mtimeEpoch: number
+}
+
+/** Active Taiji V8 living runtime summary. */
+export interface LifeV8RuntimeView {
+  /** Whether a V8 living runtime is currently activated. */
+  readonly active: boolean
+  /** Runtime display name when active. */
+  readonly name: string
+  /** Activated checkpoint path, empty when inactive. */
+  readonly checkpointPath: string
+  /** Parameter count when active, zero otherwise. */
+  readonly parameters: number
+}
+
+/** Full projection of `GET /api/train/v8/status`. */
+export interface LifeV8PipelineView {
+  /** Detected local CPU and CUDA capabilities. */
+  readonly hardware: LifeV8HardwareView
+  /** Discovered frozen validation rulers under `data/`. */
+  readonly frozenRulers: readonly LifeV8RulerView[]
+  /** Available V8 corpus packs (user-built and prebuilt canonical). */
+  readonly packs: readonly LifeV8PackView[]
+  /** Latest corpus preparation job, null before any run. */
+  readonly prepareJob: LifeV8PrepareJobView | null
+  /** Latest V8 Stage-1 training run, null before any run. */
+  readonly run: LifeV8RunView | null
+  /** Discoverable V8 checkpoints for resume or activation. */
+  readonly checkpoints: readonly LifeV8CheckpointView[]
+  /** Current active V8 living runtime state. */
+  readonly runtime: LifeV8RuntimeView
+}
+
+/** Optional Stage-1 training parameters chained immediately after packing completes. */
+export interface LifeV8AutoTrainConfig {
+  /** Optional V8 checkpoint path to resume from. */
+  readonly resumeCheckpoint?: string
+  /** Target compute device (`auto`, `cpu`, or `cuda`). */
+  readonly device?: LifeV8DeviceChoice
+  /** Target numeric precision (`auto`, `fp32`, or `bf16`). */
+  readonly precision?: LifeV8PrecisionChoice
+  /** Optimizer step budget. */
+  readonly steps?: number
+  /** Optional batch size override. */
+  readonly batchSize?: number
+  /** Optional sequence length override. */
+  readonly seqLen?: number
+  /** Optional peak learning rate override. */
+  readonly lr?: number
+  /** Optional minimum learning rate override. */
+  readonly minLr?: number
+  /** Optional warmup steps override. */
+  readonly warmupSteps?: number
+  /** Optional evaluation interval in steps. */
+  readonly evalEvery?: number
+  /** Optional validation batches per evaluation. */
+  readonly valBatches?: number
+  /** Enable organic V8 multi-axis growth. */
+  readonly autoGrow?: boolean
+  /** Maximum parameter ceiling for organic growth. */
+  readonly growMaxParams?: number
+  /** Enable V8 R2 unified protocol. */
+  readonly r2Protocol?: boolean
+  /** Reset rolling growth/sampler state when switching corpora. */
+  readonly resetCorpusState?: boolean
+  /** Optional friendly run name. */
+  readonly runName?: string
+}
+
+/** Request to deduplicate, decontaminate, and pack raw datasets for V8 Stage-1. */
+export interface LifeV8PrepareCorpusRequest {
+  /** Dataset paths relative to the runtime's `data/` directory. */
+  readonly datasets: readonly string[]
+  /** Optional operator label for the output pack. */
+  readonly packName?: string
+  /** Validation strategy (`auto`, `reuse_frozen`, or `split_new`). */
+  readonly valMode?: LifeV8ValMode
+  /** Frozen validation ruler path when `valMode` is `reuse_frozen`. */
+  readonly frozenValBin?: string
+  /** Whether to decontaminate against all discovered frozen rulers. */
+  readonly decontaminateAllRulers?: boolean
+  /** Validation split fraction when `valMode` is `split_new`. */
+  readonly valRatio?: number
+  /** Optional auto-chained Stage-1 training configuration. */
+  readonly autoTrain?: LifeV8AutoTrainConfig
+}
+
+/** Request to start a managed local V8 Stage-1 training run. */
+export interface LifeV8StartTrainingRequest {
+  /** Prepared pack identifier to train on. */
+  readonly packId?: string
+  /** Direct `train.bin` path relative to `data/` when not using `packId`. */
+  readonly trainBin?: string
+  /** Direct `val.bin` path relative to `data/` when not using `packId`. */
+  readonly valBin?: string
+  /** Optional V8 checkpoint path to resume from. */
+  readonly resumeCheckpoint?: string
+  /** Target compute device (`auto`, `cpu`, or `cuda`). */
+  readonly device?: LifeV8DeviceChoice
+  /** Target numeric precision (`auto`, `fp32`, or `bf16`). */
+  readonly precision?: LifeV8PrecisionChoice
+  /** Optimizer step budget. */
+  readonly steps?: number
+  /** Optional batch size override. */
+  readonly batchSize?: number
+  /** Optional sequence length override. */
+  readonly seqLen?: number
+  /** Optional peak learning rate override. */
+  readonly lr?: number
+  /** Optional minimum learning rate override. */
+  readonly minLr?: number
+  /** Optional warmup steps override. */
+  readonly warmupSteps?: number
+  /** Optional evaluation interval in steps. */
+  readonly evalEvery?: number
+  /** Optional validation batches per evaluation. */
+  readonly valBatches?: number
+  /** Enable organic V8 multi-axis growth. */
+  readonly autoGrow?: boolean
+  /** Maximum parameter ceiling for organic growth. */
+  readonly growMaxParams?: number
+  /** Enable V8 R2 unified protocol. */
+  readonly r2Protocol?: boolean
+  /** Reset rolling growth/sampler state when resuming on a new corpus. */
+  readonly resetCorpusState?: boolean
+  /** Optional friendly run name. */
+  readonly runName?: string
+}
+
+/** Request to activate a trained Taiji V8 living checkpoint. */
+export interface LifeV8ActivateRequest {
+  /** Project-relative V8 checkpoint path inside `data/`, `checkpoints/`, or `output/`. */
+  readonly checkpointPath: string
+  /** Inference device (`cpu` or `cuda`). */
+  readonly device?: 'cpu' | 'cuda'
+  /** Optional living subject identifier. */
+  readonly subjectId?: string
 }

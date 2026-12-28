@@ -1840,6 +1840,438 @@
         "title": "TrainingPayload",
         "type": "object"
       },
+      "V8ActivateRequest": {
+        "properties": {
+          "checkpoint_path": {
+            "title": "Checkpoint Path",
+            "type": "string"
+          },
+          "device": {
+            "default": "cpu",
+            "title": "Device",
+            "type": "string"
+          },
+          "subject_id": {
+            "default": "taiji-v8-subject",
+            "title": "Subject Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "checkpoint_path"
+        ],
+        "title": "V8ActivateRequest",
+        "type": "object"
+      },
+      "V8AutoTrainConfig": {
+        "properties": {
+          "auto_grow": {
+            "default": true,
+            "title": "Auto Grow",
+            "type": "boolean"
+          },
+          "batch_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Size"
+          },
+          "device": {
+            "default": "auto",
+            "title": "Device",
+            "type": "string"
+          },
+          "eval_every": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eval Every"
+          },
+          "grow_max_params": {
+            "default": 20000000,
+            "title": "Grow Max Params",
+            "type": "integer"
+          },
+          "lr": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lr"
+          },
+          "min_lr": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Lr"
+          },
+          "precision": {
+            "default": "auto",
+            "title": "Precision",
+            "type": "string"
+          },
+          "r2_protocol": {
+            "default": true,
+            "title": "R2 Protocol",
+            "type": "boolean"
+          },
+          "reset_corpus_state": {
+            "default": true,
+            "title": "Reset Corpus State",
+            "type": "boolean"
+          },
+          "resume_checkpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resume Checkpoint"
+          },
+          "run_name": {
+            "default": "",
+            "title": "Run Name",
+            "type": "string"
+          },
+          "seq_len": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seq Len"
+          },
+          "steps": {
+            "default": 1000,
+            "title": "Steps",
+            "type": "integer"
+          },
+          "val_batches": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Val Batches"
+          },
+          "warmup_steps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warmup Steps"
+          }
+        },
+        "title": "V8AutoTrainConfig",
+        "type": "object"
+      },
+      "V8InteractRequest": {
+        "properties": {
+          "access_scope": {
+            "default": "public",
+            "title": "Access Scope",
+            "type": "string"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "source_id": {
+            "default": "user",
+            "title": "Source Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "title": "V8InteractRequest",
+        "type": "object"
+      },
+      "V8PrepareCorpusRequest": {
+        "properties": {
+          "auto_train": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/V8AutoTrainConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "datasets": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Datasets",
+            "type": "array"
+          },
+          "decontaminate_all_rulers": {
+            "default": true,
+            "title": "Decontaminate All Rulers",
+            "type": "boolean"
+          },
+          "frozen_val_bin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frozen Val Bin"
+          },
+          "max_chars": {
+            "default": 6000,
+            "title": "Max Chars",
+            "type": "integer"
+          },
+          "min_bytes": {
+            "default": 20,
+            "title": "Min Bytes",
+            "type": "integer"
+          },
+          "pack_name": {
+            "default": "",
+            "title": "Pack Name",
+            "type": "string"
+          },
+          "seed": {
+            "default": 20261228,
+            "title": "Seed",
+            "type": "integer"
+          },
+          "sync": {
+            "default": false,
+            "title": "Sync",
+            "type": "boolean"
+          },
+          "val_mode": {
+            "default": "auto",
+            "title": "Val Mode",
+            "type": "string"
+          },
+          "val_ratio": {
+            "default": 0.05,
+            "title": "Val Ratio",
+            "type": "number"
+          }
+        },
+        "title": "V8PrepareCorpusRequest",
+        "type": "object"
+      },
+      "V8StartTrainingRequest": {
+        "properties": {
+          "auto_grow": {
+            "default": true,
+            "title": "Auto Grow",
+            "type": "boolean"
+          },
+          "batch_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Size"
+          },
+          "device": {
+            "default": "auto",
+            "title": "Device",
+            "type": "string"
+          },
+          "eval_every": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eval Every"
+          },
+          "grow_max_params": {
+            "default": 20000000,
+            "title": "Grow Max Params",
+            "type": "integer"
+          },
+          "lr": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lr"
+          },
+          "min_lr": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Lr"
+          },
+          "pack_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pack Id"
+          },
+          "precision": {
+            "default": "auto",
+            "title": "Precision",
+            "type": "string"
+          },
+          "r2_protocol": {
+            "default": true,
+            "title": "R2 Protocol",
+            "type": "boolean"
+          },
+          "reset_corpus_state": {
+            "default": false,
+            "title": "Reset Corpus State",
+            "type": "boolean"
+          },
+          "resume_checkpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resume Checkpoint"
+          },
+          "run_name": {
+            "default": "",
+            "title": "Run Name",
+            "type": "string"
+          },
+          "seq_len": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seq Len"
+          },
+          "steps": {
+            "default": 1000,
+            "title": "Steps",
+            "type": "integer"
+          },
+          "train_bin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Train Bin"
+          },
+          "val_batches": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Val Batches"
+          },
+          "val_bin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Val Bin"
+          },
+          "warmup_steps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warmup Steps"
+          }
+        },
+        "title": "V8StartTrainingRequest",
+        "type": "object"
+      },
+      "V8TickIdleRequest": {
+        "properties": {
+          "dt": {
+            "default": 1.0,
+            "title": "Dt",
+            "type": "number"
+          }
+        },
+        "title": "V8TickIdleRequest",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -5307,6 +5739,186 @@
         ]
       }
     },
+    "/api/taiji/ops/v8-runtime": {
+      "get": {
+        "description": "Return active Taiji V8 living runtime state and discoverable checkpoints.",
+        "operationId": "taiji_v8_runtime_status_api_taiji_ops_v8_runtime_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Taiji V8 Runtime Status Api Taiji Ops V8 Runtime Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Taiji V8 Runtime Status",
+        "tags": [
+          "taiji-ops"
+        ]
+      }
+    },
+    "/api/taiji/ops/v8/activate": {
+      "post": {
+        "description": "Activate a Taiji V8 living runtime from a validated project checkpoint path.",
+        "operationId": "taiji_v8_activate_api_taiji_ops_v8_activate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V8ActivateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Taiji V8 Activate Api Taiji Ops V8 Activate Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Taiji V8 Activate",
+        "tags": [
+          "taiji-ops"
+        ]
+      }
+    },
+    "/api/taiji/ops/v8/deactivate": {
+      "post": {
+        "description": "Deactivate the active Taiji V8 living runtime.",
+        "operationId": "taiji_v8_deactivate_api_taiji_ops_v8_deactivate_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Taiji V8 Deactivate Api Taiji Ops V8 Deactivate Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Taiji V8 Deactivate",
+        "tags": [
+          "taiji-ops"
+        ]
+      }
+    },
+    "/api/taiji/ops/v8/interact": {
+      "post": {
+        "description": "Run one living interaction through the active Taiji V8 controller.",
+        "operationId": "taiji_v8_interact_api_taiji_ops_v8_interact_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V8InteractRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Taiji V8 Interact Api Taiji Ops V8 Interact Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Taiji V8 Interact",
+        "tags": [
+          "taiji-ops"
+        ]
+      }
+    },
+    "/api/taiji/ops/v8/tick-idle": {
+      "post": {
+        "description": "Advance continuous time and autonomous maintenance on the active Taiji V8 runtime.",
+        "operationId": "taiji_v8_tick_idle_api_taiji_ops_v8_tick_idle_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V8TickIdleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Taiji V8 Tick Idle Api Taiji Ops V8 Tick Idle Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Taiji V8 Tick Idle",
+        "tags": [
+          "taiji-ops"
+        ]
+      }
+    },
     "/api/tools/web_search": {
       "post": {
         "description": "用原生爬虫搜索网页（多引擎竞速，无需任何搜索 API 凭证）。",
@@ -5671,6 +6283,214 @@
           }
         },
         "summary": "Upload Dataset"
+      }
+    },
+    "/api/train/v8/pack/{pack_id}": {
+      "delete": {
+        "description": "Delete a user-built corpus pack under ``data/v8_packs/``.",
+        "operationId": "v8_delete_pack_api_train_v8_pack__pack_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pack_id",
+            "required": true,
+            "schema": {
+              "title": "Pack Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response V8 Delete Pack Api Train V8 Pack  Pack Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "V8 Delete Pack"
+      }
+    },
+    "/api/train/v8/pause": {
+      "post": {
+        "description": "Pause the active local V8 Stage-1 training subprocess.",
+        "operationId": "v8_pause_training_api_train_v8_pause_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response V8 Pause Training Api Train V8 Pause Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "V8 Pause Training"
+      }
+    },
+    "/api/train/v8/prepare_corpus": {
+      "post": {
+        "description": "Deduplicate, decontaminate against frozen rulers, and pack raw corpora for V8.",
+        "operationId": "v8_prepare_corpus_api_train_v8_prepare_corpus_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V8PrepareCorpusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response V8 Prepare Corpus Api Train V8 Prepare Corpus Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "V8 Prepare Corpus"
+      }
+    },
+    "/api/train/v8/resume": {
+      "post": {
+        "description": "Resume a paused local V8 Stage-1 training subprocess.",
+        "operationId": "v8_resume_training_api_train_v8_resume_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response V8 Resume Training Api Train V8 Resume Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "V8 Resume Training"
+      }
+    },
+    "/api/train/v8/start": {
+      "post": {
+        "description": "Launch a managed local Taiji V8 Stage-1 training run (CPU or CUDA).",
+        "operationId": "v8_start_training_api_train_v8_start_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V8StartTrainingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response V8 Start Training Api Train V8 Start Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "V8 Start Training"
+      }
+    },
+    "/api/train/v8/status": {
+      "get": {
+        "description": "Return hardware profile, frozen rulers, packs, prep/run status, and V8 checkpoints.",
+        "operationId": "v8_pipeline_status_api_train_v8_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response V8 Pipeline Status Api Train V8 Status Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "V8 Pipeline Status"
+      }
+    },
+    "/api/train/v8/stop": {
+      "post": {
+        "description": "Gracefully stop the active local V8 Stage-1 training subprocess.",
+        "operationId": "v8_stop_training_api_train_v8_stop_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response V8 Stop Training Api Train V8 Stop Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "V8 Stop Training"
       }
     },
     "/api/training/check_dataset": {

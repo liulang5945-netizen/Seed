@@ -21,12 +21,14 @@ eps_noise = max(eps_fp, 2*SE)); a structural verdict rebuilds the optimizer.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import copy
 import dataclasses
 import json
 import math
 import os
 import shutil
+import signal
 import time
 from pathlib import Path
 from typing import Any, cast
@@ -72,6 +74,25 @@ _MHA_QKV_PREFIXES = (
     "expr_plane.ctx_v_u.",
 )
 _MHA_OUT_PREFIXES = ("wb_out.", "expr_plane.ctx_out.")
+
+
+def _cuda_native_bf16_supported() -> bool:
+    """Return True only when CUDA hardware natively accelerates BF16 (SM >= 8.0)."""
+    if not torch.cuda.is_available():
+        return False
+    try:
+        major = int(getattr(torch.cuda.get_device_properties(0), "major", 0))
+    except Exception:
+        return False
+    if major < 8:
+        return False
+    bf16_cuda_fn = getattr(torch.cuda, "is_bf16_supported", None)
+    if not callable(bf16_cuda_fn):
+        return False
+    try:
+        return bool(bf16_cuda_fn(including_emulation=False))
+    except TypeError:
+        return bool(bf16_cuda_fn())
 
 
 def _atomic_torch_save(payload: dict[str, Any], path: Path) -> None:
@@ -1427,6 +1448,9 @@ def _try_equal_standing_prune_v7(
     )
     if post_ctrl_loss > pre_ctrl_loss + float(args.prune_max_val_regress):
         restored = TaijiEventGraphV8.from_capsule(cap_snap, device=device)
+        restored.set_grad_checkpointing(
+            model.grad_checkpointing, event_core_chunk=model.grad_checkpoint_chunk
+        )
         restored_opt = _rebuild_adamw_preserving_state_v7(
             optimizer, list(old_named_params), restored, lr=cur_lr, weight_decay=args.weight_decay
         )
@@ -1699,6 +1723,18 @@ def main() -> None:
     parser.add_argument("--sync-dir", type=Path, default=None)
     parser.add_argument("--steps", type=int, default=12000)
     parser.add_argument("--max-wall-s", type=float, default=0.0)
+    parser.add_argument(
+        "--stop-file",
+        type=Path,
+        default=None,
+        help="Optional sentinel file; when present the trainer saves latest_v8.pt and exits 0 cleanly.",
+    )
+    parser.add_argument(
+        "--pause-file",
+        type=Path,
+        default=None,
+        help="Optional sentinel file; while present (and stop-file absent) training pauses between steps.",
+    )
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--seq-len", type=int, default=512)
     parser.add_argument("--lr", type=float, default=3e-4)
@@ -1736,6 +1772,17 @@ def main() -> None:
         "--compile-mode",
         choices=["default", "reduce-overhead", "max-autotune-no-cudagraphs"],
         default="default",
+    )
+    parser.add_argument(
+        "--grad-checkpoint",
+        action="store_true",
+        help="Enable segmented gradient checkpointing across event-core and expression-plane boundaries.",
+    )
+    parser.add_argument(
+        "--grad-checkpoint-chunk",
+        type=int,
+        default=16,
+        help="Patch segment length for event-core gradient checkpointing.",
     )
     parser.add_argument("--threads", type=int, default=12)
     parser.add_argument("--seed", type=int, default=20261210)
@@ -1855,10 +1902,7 @@ def main() -> None:
         torch.set_num_threads(args.threads)
     bf16_cpu_fn = getattr(torch.cpu, "is_bf16_supported", None)
     cpu_bf16_ok = bool(bf16_cpu_fn()) if callable(bf16_cpu_fn) else False
-    bf16_cuda_fn = getattr(torch.cuda, "is_bf16_supported", None)
-    cuda_bf16_ok = (
-        bool(bf16_cuda_fn()) if (device.type == "cuda" and callable(bf16_cuda_fn)) else False
-    )
+    cuda_bf16_ok = _cuda_native_bf16_supported() if device.type == "cuda" else False
     use_bf16 = bool(args.bf16 and (cuda_bf16_ok if device.type == "cuda" else cpu_bf16_ok))
     use_tf32 = bool(device.type == "cuda" and (use_bf16 or bool(args.tf32)))
     if use_tf32:
@@ -1914,6 +1958,10 @@ def main() -> None:
         preset_label = (
             "corpus_derived" if bool(args.corpus_seed) else str(args.preset or "v7_seed_224")
         )
+    model.set_grad_checkpointing(
+        bool(args.grad_checkpoint),
+        event_core_chunk=max(1, int(args.grad_checkpoint_chunk)),
+    )
     args.prune_min_units = _resolve_prune_min_units(
         model,
         cli_prune_min_units=args.prune_min_units,
@@ -2152,6 +2200,7 @@ def main() -> None:
     print(
         f"[v8_stage1] start device={device} bf16={use_bf16} tf32={use_tf32} "
         f"fused_adamw={bool(optimizer.defaults.get('fused'))} compile={compiled_lm.enabled} "
+        f"grad_ckpt={bool(model.grad_checkpointing)}/{model.grad_checkpoint_chunk} "
         f"tracked_axes={tracked_axes_init} preset={preset_label} "
         f"prune_min_units={args.prune_min_units} "
         f"topo={model.topology_summary()} start_step={start_step} "
@@ -2306,6 +2355,7 @@ def main() -> None:
                     shutil.copy2(src_f, dst_f)
 
     t0 = time.perf_counter()
+    paused_wall_s = 0.0
     bytes_done = 0
     eval_counter = 0
     evals_since_growth = int(args.prune_grace_evals)
@@ -2314,9 +2364,27 @@ def main() -> None:
     last_val_loss = best_val
     last_val_bpb = (best_val / math.log(2.0)) if math.isfinite(best_val) else float("inf")
 
+    def _sigterm_to_interrupt(_signum: int, _frame: Any) -> None:
+        raise KeyboardInterrupt
+
+    prev_sigterm = None
+    try:
+        prev_sigterm = signal.getsignal(signal.SIGTERM)
+        signal.signal(signal.SIGTERM, _sigterm_to_interrupt)
+    except (ValueError, OSError, AttributeError):
+        prev_sigterm = None
+
     model.train()
     try:
         for local_idx in range(1, args.steps + 1):
+            if args.pause_file is not None and args.pause_file.exists():
+                pause_started = time.perf_counter()
+                while args.pause_file.exists():
+                    if args.stop_file is not None and args.stop_file.exists():
+                        break
+                    time.sleep(0.5)
+                paused_wall_s += max(0.0, time.perf_counter() - pause_started)
+
             step = start_step + local_idx
             sched_step = sched_offset + local_idx
             cur_lr = _compute_scheduled_lr(
@@ -2424,20 +2492,26 @@ def main() -> None:
             last_step = step
             last_sched_step = sched_step
             bytes_done += int(inp.numel())
-            hit_wall_limit = args.max_wall_s > 0.0 and (time.perf_counter() - t0) >= float(
-                args.max_wall_s
-            )
+            active_elapsed = max(0.0, time.perf_counter() - t0 - paused_wall_s)
+            hit_wall_limit = args.max_wall_s > 0.0 and active_elapsed >= float(args.max_wall_s)
+            hit_stop_file = args.stop_file is not None and args.stop_file.exists()
 
             if bool(args.opt_action_mode):
                 is_scheduled_eval = cur_action + 1e-12 >= next_eval_action
             else:
                 is_scheduled_eval = local_idx % cadence["eval_every"] == 0
 
-            if local_idx == 1 or is_scheduled_eval or local_idx == args.steps or hit_wall_limit:
+            if (
+                local_idx == 1
+                or is_scheduled_eval
+                or local_idx == args.steps
+                or hit_wall_limit
+                or hit_stop_file
+            ):
                 if bool(args.opt_action_mode) and is_scheduled_eval:
                     while next_eval_action <= cur_action + 1e-12:
                         next_eval_action += eff_eval_action
-                elapsed = max(1e-6, time.perf_counter() - t0)
+                elapsed = max(1e-6, time.perf_counter() - t0 - paused_wall_s)
                 bps = bytes_done / elapsed
                 val_loss, val_bpb = _eval_val_v7(
                     model,
@@ -2492,7 +2566,7 @@ def main() -> None:
                 grew_this_eval = False
                 calibrated_excised_this_eval = False
                 settled_structural = False
-                if is_scheduled_eval and not hit_wall_limit:
+                if is_scheduled_eval and not hit_wall_limit and not hit_stop_file:
                     eval_counter += 1
                     evals_since_growth += 1
                     calib_active = calib_ctrl is not None and calib_ctrl.has_active_calibration()
@@ -2952,6 +3026,12 @@ def main() -> None:
                     args.out_dir / "latest_v8.pt",
                 )
                 _sync_out_dir()
+                if hit_stop_file:
+                    print(
+                        f"[v8_stage1] stop_file_reached step={step}; stopping cleanly",
+                        flush=True,
+                    )
+                    break
                 if hit_wall_limit:
                     print(
                         f"[v8_stage1] wall_limit_reached step={step} "
@@ -2968,6 +3048,10 @@ def main() -> None:
             _sync_out_dir()
         print(f"[v8_stage1] interrupted at step={last_step}; saved latest_v8.pt", flush=True)
         return
+    finally:
+        if prev_sigterm is not None:
+            with contextlib.suppress(ValueError, OSError, AttributeError):
+                signal.signal(signal.SIGTERM, prev_sigterm)
 
 
 if __name__ == "__main__":

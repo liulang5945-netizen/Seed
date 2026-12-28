@@ -148,7 +148,10 @@ export class LifeFeed {
 
   /** Interval in force: the active cadence while training holds the runtime. */
   private interval(): number {
-    const training = this.snapshot?.training?.isTraining === true || this.stream === 'streaming'
+    const training = this.snapshot?.training?.isTraining === true
+      || this.snapshot?.v8Pipeline?.run?.active === true
+      || this.snapshot?.v8Pipeline?.prepareJob?.status === 'running'
+      || this.stream === 'streaming'
     return training ? this.options.activePollIntervalMs : this.options.pollIntervalMs
   }
 

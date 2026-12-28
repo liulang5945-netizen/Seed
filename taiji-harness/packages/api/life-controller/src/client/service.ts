@@ -15,6 +15,9 @@ import type {
   LifeTrainStartRequest,
   LifeUploadDatasetRequest,
   LifeUploadKnowledgeRequest,
+  LifeV8ActivateRequest,
+  LifeV8PrepareCorpusRequest,
+  LifeV8StartTrainingRequest,
 } from '../types.ts'
 import { failureOf, type ClientLifeModel, type LifeSnapshotState } from './model.ts'
 
@@ -159,6 +162,45 @@ export interface ILife {
    * @returns the runtime's message.
    */
   lifeAction(request: LifeActionRequest, signal?: AbortSignal): Promise<LifeControlValue>
+  /**
+   * Deduplicate, decontaminate against frozen rulers, and pack raw datasets for V8 Stage-1.
+   * @param request - dataset selection, validation strategy, and optional auto-train config.
+   * @param signal - caller lifetime.
+   * @returns the runtime's acceptance message.
+   */
+  prepareV8Corpus(request: LifeV8PrepareCorpusRequest, signal?: AbortSignal): Promise<LifeControlValue>
+  /**
+   * Start a managed local Taiji V8 Stage-1 training run (CPU or CUDA).
+   * @param request - pack or bin paths, compute device/precision, and hyperparameters.
+   * @param signal - caller lifetime.
+   * @returns the runtime's acceptance message.
+   */
+  startV8Training(request: LifeV8StartTrainingRequest, signal?: AbortSignal): Promise<LifeControlValue>
+  /**
+   * Pause the active local V8 Stage-1 training run.
+   * @param signal - caller lifetime.
+   * @returns the runtime's message.
+   */
+  pauseV8Training(signal?: AbortSignal): Promise<LifeControlValue>
+  /**
+   * Resume a paused local V8 Stage-1 training run.
+   * @param signal - caller lifetime.
+   * @returns the runtime's message.
+   */
+  resumeV8Training(signal?: AbortSignal): Promise<LifeControlValue>
+  /**
+   * Gracefully stop the active local V8 Stage-1 training run.
+   * @param signal - caller lifetime.
+   * @returns the runtime's message.
+   */
+  stopV8Training(signal?: AbortSignal): Promise<LifeControlValue>
+  /**
+   * Activate a trained Taiji V8 living checkpoint inside the runtime.
+   * @param request - project-relative checkpoint path and optional device/subjectId.
+   * @param signal - caller lifetime.
+   * @returns the runtime's acceptance message.
+   */
+  activateV8Checkpoint(request: LifeV8ActivateRequest, signal?: AbortSignal): Promise<LifeControlValue>
 }
 
 /** Client Life state projection and command facade. */
@@ -247,6 +289,30 @@ export class LifeClient extends Service implements ILife {
 
   async lifeAction(request: LifeActionRequest, signal?: AbortSignal): Promise<LifeControlValue> {
     return await this.unwrap(this.model.lifeAction(request, signal))
+  }
+
+  async prepareV8Corpus(request: LifeV8PrepareCorpusRequest, signal?: AbortSignal): Promise<LifeControlValue> {
+    return await this.unwrap(this.model.prepareV8Corpus(request, signal))
+  }
+
+  async startV8Training(request: LifeV8StartTrainingRequest, signal?: AbortSignal): Promise<LifeControlValue> {
+    return await this.unwrap(this.model.startV8Training(request, signal))
+  }
+
+  async pauseV8Training(signal?: AbortSignal): Promise<LifeControlValue> {
+    return await this.unwrap(this.model.pauseV8Training(signal))
+  }
+
+  async resumeV8Training(signal?: AbortSignal): Promise<LifeControlValue> {
+    return await this.unwrap(this.model.resumeV8Training(signal))
+  }
+
+  async stopV8Training(signal?: AbortSignal): Promise<LifeControlValue> {
+    return await this.unwrap(this.model.stopV8Training(signal))
+  }
+
+  async activateV8Checkpoint(request: LifeV8ActivateRequest, signal?: AbortSignal): Promise<LifeControlValue> {
+    return await this.unwrap(this.model.activateV8Checkpoint(request, signal))
   }
 
   /** Unwrap one Host result, raising the structured control failure. */

@@ -64,6 +64,12 @@ The active cadence applies while the runtime reports training or a progress stre
 | `lifeStart` | unary | Start the gated legacy life scheduler. | `life/unavailable` when the legacy surface is not mounted, plus the runtime's refusal codes. |
 | `lifeStop` | unary | Stop the gated legacy life scheduler. | `life/unavailable` when the legacy surface is not mounted, plus the runtime's refusal codes. |
 | `lifeAction` | unary | Force one gated legacy activity — `feed`, `sleep`, or `play` — with an operator-visible reason. | `life/bad-request` for another activity name, `life/unavailable` when the legacy surface is not mounted. |
+| `prepareV8Corpus` | unary | Deduplicate, decontaminate against frozen rulers, and pack raw datasets for local V8 Stage-1 training (`POST /api/train/v8/prepare_corpus`), optionally chaining training automatically. | `life/bad-request`, `life/conflict`, `life/runtime-error`, `life/runtime-unreachable`. |
+| `startV8Training` | unary | Launch a managed local V8 Stage-1 training subprocess (`POST /api/train/v8/start`) on CPU or CUDA (`auto`, `cpu`, or `cuda`). | `life/bad-request`, `life/conflict`, `life/runtime-error`, `life/runtime-unreachable`. |
+| `pauseV8Training` | unary | Pause the active local V8 Stage-1 training run (`POST /api/train/v8/pause`). | `life/runtime-error`, `life/conflict`, `life/runtime-unreachable`. |
+| `resumeV8Training` | unary | Resume a paused local V8 Stage-1 training run (`POST /api/train/v8/resume`). | `life/runtime-error`, `life/conflict`, `life/runtime-unreachable`. |
+| `stopV8Training` | unary | Gracefully stop the active local V8 Stage-1 training run after saving `latest_v8.pt` (`POST /api/train/v8/stop`). | `life/runtime-error`, `life/conflict`, `life/runtime-unreachable`. |
+| `activateV8Checkpoint` | unary | Activate a trained Taiji V8 living checkpoint inside the runtime (`POST /api/taiji/ops/v8/activate`). | `life/bad-request`, `life/runtime-error`, `life/runtime-unreachable`. |
 
 The Client entry installs `ctx.life`, the `ILife` facade, and one reconnecting state stream. `ClientLifeModel` keeps the latest snapshot behind one identity-stable state object (`loading`, `ready`, or `error` with the last snapshot retained) and hands out `getSnapshot()` plus `subscribe()`; `LifeClient` unwraps each Host result and raises `LifeControlError` carrying the structured `rpcError` on refusal.
 

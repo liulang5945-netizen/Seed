@@ -1450,6 +1450,42 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'request', description: 'activity and operator-visible reason.' }, { name: 'signal', description: 'caller lifetime.' }],
         returns: 'the runtime\'s message.',
       },
+      {
+        signature: '@Remote async prepareV8Corpus(request: LifeV8PrepareCorpusRequest, signal: AbortSignal): Promise<LifeControlValue>',
+        description: 'Deduplicate, decontaminate against frozen rulers, and pack raw datasets for V8 Stage-1.',
+        parameters: [{ name: 'request', description: 'dataset selection, validation strategy, and optional auto-train config.' }, { name: 'signal', description: 'caller lifetime.' }],
+        returns: 'the runtime\'s acceptance message.',
+      },
+      {
+        signature: '@Remote async startV8Training(request: LifeV8StartTrainingRequest, signal: AbortSignal): Promise<LifeControlValue>',
+        description: 'Start a managed local Taiji V8 Stage-1 training run (CPU or CUDA).',
+        parameters: [{ name: 'request', description: 'pack or bin paths, compute device/precision, and hyperparameters.' }, { name: 'signal', description: 'caller lifetime.' }],
+        returns: 'the runtime\'s acceptance message.',
+      },
+      {
+        signature: '@Remote async pauseV8Training(signal: AbortSignal): Promise<LifeControlValue>',
+        description: 'Pause the active local V8 Stage-1 training run.',
+        parameters: [{ name: 'signal', description: 'caller lifetime.' }],
+        returns: 'the runtime\'s message.',
+      },
+      {
+        signature: '@Remote async resumeV8Training(signal: AbortSignal): Promise<LifeControlValue>',
+        description: 'Resume a paused local V8 Stage-1 training run.',
+        parameters: [{ name: 'signal', description: 'caller lifetime.' }],
+        returns: 'the runtime\'s message.',
+      },
+      {
+        signature: '@Remote async stopV8Training(signal: AbortSignal): Promise<LifeControlValue>',
+        description: 'Gracefully stop the active local V8 Stage-1 training run.',
+        parameters: [{ name: 'signal', description: 'caller lifetime.' }],
+        returns: 'the runtime\'s message.',
+      },
+      {
+        signature: '@Remote async activateV8Checkpoint(request: LifeV8ActivateRequest, signal: AbortSignal): Promise<LifeControlValue>',
+        description: 'Activate a trained Taiji V8 living checkpoint inside the runtime.',
+        parameters: [{ name: 'request', description: 'project-relative checkpoint path and optional device/subjectId.' }, { name: 'signal', description: 'caller lifetime.' }],
+        returns: 'the runtime\'s acceptance message.',
+      },
     ],
   },
   {
@@ -5538,7 +5574,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LifeSnapshot',
-    declaration: 'export interface LifeSnapshot {\n    readonly source: LifeSource;\n    readonly observedAt: string;\n    readonly fresh: boolean;\n    readonly pollIntervalMs: number;\n    readonly health?: LifeHealthView;\n    readonly memory?: LifeMemoryView;\n    readonly life?: LifeLifeView;\n    readonly training?: LifeTrainingView;\n    readonly knowledge?: LifeKnowledgeView;\n    readonly consolidation?: LifeConsolidationView;\n    readonly artifacts?: LifeArtifactsView;\n    readonly workbench?: LifeWorkbenchView;\n    readonly auth?: LifeAuthView;\n    readonly availability: LifeAvailability;\n    readonly unavailable: readonly string[];\n}',
+    declaration: 'export interface LifeSnapshot {\n    readonly source: LifeSource;\n    readonly observedAt: string;\n    readonly fresh: boolean;\n    readonly pollIntervalMs: number;\n    readonly health?: LifeHealthView;\n    readonly memory?: LifeMemoryView;\n    readonly life?: LifeLifeView;\n    readonly training?: LifeTrainingView;\n    readonly knowledge?: LifeKnowledgeView;\n    readonly consolidation?: LifeConsolidationView;\n    readonly artifacts?: LifeArtifactsView;\n    readonly workbench?: LifeWorkbenchView;\n    readonly auth?: LifeAuthView;\n    readonly v8Pipeline?: LifeV8PipelineView;\n    readonly availability: LifeAvailability;\n    readonly unavailable: readonly string[];\n}',
   },
   {
     name: 'LifeSnapshotValue',
@@ -5571,6 +5607,74 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'LifeUploadKnowledgeRequest',
     declaration: 'export interface LifeUploadKnowledgeRequest {\n    readonly name: string;\n    readonly data: string;\n}',
+  },
+  {
+    name: 'LifeV8ActivateRequest',
+    declaration: 'export interface LifeV8ActivateRequest {\n    readonly checkpointPath: string;\n    readonly device?: \'cpu\' | \'cuda\';\n    readonly subjectId?: string;\n}',
+  },
+  {
+    name: 'LifeV8AutoTrainConfig',
+    declaration: 'export interface LifeV8AutoTrainConfig {\n    readonly resumeCheckpoint?: string;\n    readonly device?: LifeV8DeviceChoice;\n    readonly precision?: LifeV8PrecisionChoice;\n    readonly steps?: number;\n    readonly batchSize?: number;\n    readonly seqLen?: number;\n    readonly lr?: number;\n    readonly minLr?: number;\n    readonly warmupSteps?: number;\n    readonly evalEvery?: number;\n    readonly valBatches?: number;\n    readonly autoGrow?: boolean;\n    readonly growMaxParams?: number;\n    readonly r2Protocol?: boolean;\n    readonly resetCorpusState?: boolean;\n    readonly runName?: string;\n}',
+  },
+  {
+    name: 'LifeV8CheckpointView',
+    declaration: 'export interface LifeV8CheckpointView {\n    readonly path: string;\n    readonly name: string;\n    readonly group: string;\n    readonly sizeBytes: number;\n    readonly mtimeEpoch: number;\n}',
+  },
+  {
+    name: 'LifeV8ComputePreset',
+    declaration: 'export interface LifeV8ComputePreset {\n    readonly device: \'cpu\' | \'cuda\';\n    readonly precision: \'fp32\' | \'bf16\';\n    readonly bf16: boolean;\n    readonly tf32: boolean;\n    readonly threads: number;\n    readonly batchSize: number;\n    readonly seqLen: number;\n    readonly steps: number;\n    readonly evalEvery: number;\n    readonly valBatches: number;\n    readonly lr: number;\n    readonly minLr: number;\n    readonly warmupSteps: number;\n}',
+  },
+  {
+    name: 'LifeV8DeviceChoice',
+    declaration: 'export type LifeV8DeviceChoice = \'auto\' | \'cpu\' | \'cuda\';',
+  },
+  {
+    name: 'LifeV8HardwareView',
+    declaration: 'export interface LifeV8HardwareView {\n    readonly cpuCores: number;\n    readonly ramGb: number;\n    readonly cudaAvailable: boolean;\n    readonly gpuName: string;\n    readonly vramGb: number;\n    readonly cudaCapability: string;\n    readonly cudaBf16Supported: boolean;\n    readonly cudaTf32Supported: boolean;\n    readonly cpuBf16Supported: boolean;\n    readonly recommendedDevice: \'cpu\' | \'cuda\';\n    readonly presets: Readonly<{\n        cpu: LifeV8ComputePreset;\n        cuda: LifeV8ComputePreset;\n    }>;\n}',
+  },
+  {
+    name: 'LifeV8PackStatsView',
+    declaration: 'export interface LifeV8PackStatsView {\n    readonly rawDocs: number;\n    readonly droppedShort: number;\n    readonly droppedNoise: number;\n    readonly droppedEvalPrompt: number;\n    readonly droppedValLeakExact: number;\n    readonly droppedValLeakPrefix: number;\n    readonly droppedTrainDupExact: number;\n    readonly droppedTrainDupPrefix: number;\n    readonly keptTrainDocs: number;\n    readonly keptValDocs: number;\n    readonly trainTokens: number;\n    readonly valTokens: number;\n}',
+  },
+  {
+    name: 'LifeV8PackView',
+    declaration: 'export interface LifeV8PackView {\n    readonly packId: string;\n    readonly name: string;\n    readonly createdAtUtc: string;\n    readonly sourceDatasets: readonly string[];\n    readonly valMode: string;\n    readonly trainBin: string;\n    readonly valBin: string;\n    readonly trainBytes: number;\n    readonly valBytes: number;\n    readonly trainTokens: number;\n    readonly valTokens: number;\n    readonly frozenRulersChecked: readonly string[];\n    readonly valCtrlDisjointSeq256: boolean;\n    readonly valCtrlDisjointSeq512: boolean;\n    readonly deletable: boolean;\n    readonly stats: LifeV8PackStatsView;\n}',
+  },
+  {
+    name: 'LifeV8PipelineView',
+    declaration: 'export interface LifeV8PipelineView {\n    readonly hardware: LifeV8HardwareView;\n    readonly frozenRulers: readonly LifeV8RulerView[];\n    readonly packs: readonly LifeV8PackView[];\n    readonly prepareJob: LifeV8PrepareJobView | null;\n    readonly run: LifeV8RunView | null;\n    readonly checkpoints: readonly LifeV8CheckpointView[];\n    readonly runtime: LifeV8RuntimeView;\n}',
+  },
+  {
+    name: 'LifeV8PrecisionChoice',
+    declaration: 'export type LifeV8PrecisionChoice = \'auto\' | \'fp32\' | \'bf16\';',
+  },
+  {
+    name: 'LifeV8PrepareCorpusRequest',
+    declaration: 'export interface LifeV8PrepareCorpusRequest {\n    readonly datasets: readonly string[];\n    readonly packName?: string;\n    readonly valMode?: LifeV8ValMode;\n    readonly frozenValBin?: string;\n    readonly decontaminateAllRulers?: boolean;\n    readonly valRatio?: number;\n    readonly autoTrain?: LifeV8AutoTrainConfig;\n}',
+  },
+  {
+    name: 'LifeV8PrepareJobView',
+    declaration: 'export interface LifeV8PrepareJobView {\n    readonly jobId: string;\n    readonly status: string;\n    readonly startedAtUtc: string;\n    readonly finishedAtUtc: string;\n    readonly datasets: readonly string[];\n    readonly valMode: string;\n    readonly manifest: LifeV8PackView | null;\n    readonly error: string;\n    readonly autoTrainStarted: boolean;\n    readonly autoTrainError: string;\n}',
+  },
+  {
+    name: 'LifeV8RulerView',
+    declaration: 'export interface LifeV8RulerView {\n    readonly path: string;\n    readonly name: string;\n    readonly sizeBytes: number;\n    readonly tokenCount: number;\n    readonly modifiedUtc: string;\n}',
+  },
+  {
+    name: 'LifeV8RuntimeView',
+    declaration: 'export interface LifeV8RuntimeView {\n    readonly active: boolean;\n    readonly name: string;\n    readonly checkpointPath: string;\n    readonly parameters: number;\n}',
+  },
+  {
+    name: 'LifeV8RunView',
+    declaration: 'export interface LifeV8RunView {\n    readonly runId: string;\n    readonly status: string;\n    readonly active: boolean;\n    readonly pid: number;\n    readonly packId: string;\n    readonly outDir: string;\n    readonly device: \'cpu\' | \'cuda\';\n    readonly precision: \'fp32\' | \'bf16\';\n    readonly deviceReason: string;\n    readonly batchSize: number;\n    readonly seqLen: number;\n    readonly targetSteps: number;\n    readonly startStep: number;\n    readonly step: number;\n    readonly stepsDone: number;\n    readonly fraction: number;\n    readonly elapsedS: number;\n    readonly etaS: number | null;\n    readonly bps: number;\n    readonly trainLoss: number | null;\n    readonly valLoss: number | null;\n    readonly valBpb: number | null;\n    readonly ctrlValLoss: number | null;\n    readonly bestValLoss: number | null;\n    readonly params: number | null;\n    readonly growthEvents: number;\n    readonly valCtrlDisjoint: boolean;\n    readonly bestCheckpoint: string;\n    readonly latestCheckpoint: string;\n    readonly startedAtUtc: string;\n    readonly finishedAtUtc: string;\n    readonly exitCode: number | null;\n    readonly error: string;\n}',
+  },
+  {
+    name: 'LifeV8StartTrainingRequest',
+    declaration: 'export interface LifeV8StartTrainingRequest {\n    readonly packId?: string;\n    readonly trainBin?: string;\n    readonly valBin?: string;\n    readonly resumeCheckpoint?: string;\n    readonly device?: LifeV8DeviceChoice;\n    readonly precision?: LifeV8PrecisionChoice;\n    readonly steps?: number;\n    readonly batchSize?: number;\n    readonly seqLen?: number;\n    readonly lr?: number;\n    readonly minLr?: number;\n    readonly warmupSteps?: number;\n    readonly evalEvery?: number;\n    readonly valBatches?: number;\n    readonly autoGrow?: boolean;\n    readonly growMaxParams?: number;\n    readonly r2Protocol?: boolean;\n    readonly resetCorpusState?: boolean;\n    readonly runName?: string;\n}',
+  },
+  {
+    name: 'LifeV8ValMode',
+    declaration: 'export type LifeV8ValMode = \'auto\' | \'reuse_frozen\' | \'split_new\';',
   },
   {
     name: 'LifeWorkbenchView',

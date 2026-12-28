@@ -18,6 +18,7 @@ from typing import Any, cast
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from torch.utils.checkpoint import checkpoint as torch_checkpoint
 
 from taiji.v8.elastic import (
     MatryoshkaLinear,
@@ -304,6 +305,8 @@ class V7EventGraphCore(nn.Module):
         self.p_drives = int(p_drives)
         self.gamma_min = float(gamma_min)
         self.gamma_max = float(gamma_max)
+        self.grad_checkpointing: bool = False
+        self.grad_checkpoint_chunk: int = 16
 
         self.u_counts: list[int] = [int(u_per_group) for _ in range(self.n_groups)]
         self.r_counts: list[int] = [int(rec_rank) for _ in range(self.n_groups)]
@@ -700,65 +703,167 @@ class V7EventGraphCore(nn.Module):
         res_seq_steps: list[torch.Tensor] = []
         h_steps: list[torch.Tensor] = []
 
-        q_steps = q_static.contiguous().unbind(0)
-        x_steps = x_static.contiguous().unbind(0)
         step_fn = getattr(self, "_compiled_step_patch_fn", None) or self.step_patch_batched
-        for p_idx in range(n_patches):
-            res_delta: torch.Tensor | None = None
-            if has_res:
-                assert residual_groups is not None
-                u_raw_p = u_patches[:, p_idx, :]
-                res_sum = torch.zeros(bsz, d_a, device=dev, dtype=dt)
-                res_d = torch.zeros(bsz, d_a, device=dev, dtype=dt)
-                for r_idx, rg_mod in enumerate(residual_groups):
-                    rg = cast(V7AdditiveResidualGroup, rg_mod)
-                    nxt_rh, d_rh = rg.step(
-                        res_states[r_idx],
-                        u_raw_p,
-                        dt=0.0,
-                        d_active=d_a,
+        chunk_len = max(1, int(self.grad_checkpoint_chunk))
+        use_ckpt = bool(
+            self.grad_checkpointing
+            and self.training
+            and torch.is_grad_enabled()
+            and not has_res
+            and n_patches > chunk_len
+        )
+        if use_ckpt:
+            q_contig = q_static.contiguous()
+            x_contig = x_static.contiguous()
+
+            def _run_patch_segment(
+                h_in: torch.Tensor,
+                z_in: torch.Tensor,
+                a_in: torch.Tensor,
+                q_chunk: torch.Tensor,
+                x_chunk: torch.Tensor,
+                kvqp_w: torch.Tensor,
+                pm_w: torch.Tensor,
+                rclw_w: torch.Tensor,
+                w_out_w: torch.Tensor,
+                w_in_w: torch.Tensor,
+                p_w: torch.Tensor,
+                c_b_t: torch.Tensor,
+                l_b_t: torch.Tensor,
+                w_b_t: torch.Tensor,
+                b_s_t: torch.Tensor,
+                eta_s_t: torch.Tensor,
+                u_m_t: torch.Tensor | None,
+                r_m_t: torch.Tensor | None,
+                bg_v: torch.Tensor | None,
+                dm_t: torch.Tensor | None,
+            ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+                h_c, z_c, a_c = h_in, z_in, a_in
+                seg_h: list[torch.Tensor] = []
+                for q_p, x_p in zip(q_chunk.unbind(0), x_chunk.unbind(0), strict=True):
+                    h_c, z_c, a_c = step_fn(
+                        h_c,
+                        z_c,
+                        a_c,
+                        q_p,
+                        x_p,
+                        KVQP_w=kvqp_w,
+                        Pm_w=pm_w,
+                        RCLW_w=rclw_w,
+                        W_out_w=w_out_w,
+                        W_in_w=w_in_w,
+                        P_w=p_w,
+                        c_b=c_b_t,
+                        L_b=l_b_t,
+                        W_b=w_b_t,
+                        b_s=b_s_t,
+                        eta_s=eta_s_t,
+                        u_m=u_m,
+                        d_a=d_a,
                         d_ref=d_ref,
                         energy_ratio=energy_ratio,
-                        bus_gate_vec=bus_gate_vec,
-                        dead_mask=dead_mask,
+                        res_delta=None,
+                        u_mask=u_m_t,
+                        r_mask=r_m_t,
+                        bus_gate_vec=bg_v,
+                        dead_mask=dm_t,
                     )
-                    res_states[r_idx] = nxt_rh
-                    res_sum = res_sum + nxt_rh
-                    res_d = res_d + d_rh
-                res_delta = res_d
-                res_seq_steps.append(res_sum)
+                    seg_h.append(h_c)
+                return h_c, z_c, a_c, torch.stack(seg_h, dim=0)
 
-            H, Z, A = step_fn(
-                H,
-                Z,
-                A,
-                q_steps[p_idx],
-                x_steps[p_idx],
-                KVQP_w=KVQP_w,
-                Pm_w=Pm_w,
-                RCLW_w=RCLW_w,
-                W_out_w=W_out_w,
-                W_in_w=W_in_w,
-                P_w=P_w,
-                c_b=c_b,
-                L_b=L_b,
-                W_b=W_b,
-                b_s=b_s,
-                eta_s=eta_s,
-                u_m=u_m,
-                d_a=d_a,
-                d_ref=d_ref,
-                energy_ratio=energy_ratio,
-                res_delta=res_delta,
-                u_mask=u_mask,
-                r_mask=r_mask,
-                bus_gate_vec=bus_gate_vec,
-                dead_mask=dead_mask,
-            )
-            h_steps.append(H)
+            h_chunks: list[torch.Tensor] = []
+            for s in range(0, n_patches, chunk_len):
+                e = min(n_patches, s + chunk_len)
+                H, Z, A, h_seg = cast(
+                    tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor],
+                    torch_checkpoint(
+                        _run_patch_segment,
+                        H,
+                        Z,
+                        A,
+                        q_contig[s:e],
+                        x_contig[s:e],
+                        KVQP_w,
+                        Pm_w,
+                        RCLW_w,
+                        W_out_w,
+                        W_in_w,
+                        P_w,
+                        c_b,
+                        L_b,
+                        W_b,
+                        b_s,
+                        eta_s,
+                        u_mask,
+                        r_mask,
+                        bus_gate_vec,
+                        dead_mask,
+                        use_reentrant=False,
+                        preserve_rng_state=False,
+                    ),
+                )
+                h_chunks.append(h_seg)
+            # Return H_all: (B, N_p, G, d_a)
+            H_all = torch.cat(h_chunks, dim=0).permute(2, 0, 1, 3).contiguous()
+        else:
+            q_steps = q_static.contiguous().unbind(0)
+            x_steps = x_static.contiguous().unbind(0)
+            for p_idx in range(n_patches):
+                res_delta: torch.Tensor | None = None
+                if has_res:
+                    assert residual_groups is not None
+                    u_raw_p = u_patches[:, p_idx, :]
+                    res_sum = torch.zeros(bsz, d_a, device=dev, dtype=dt)
+                    res_d = torch.zeros(bsz, d_a, device=dev, dtype=dt)
+                    for r_idx, rg_mod in enumerate(residual_groups):
+                        rg = cast(V7AdditiveResidualGroup, rg_mod)
+                        nxt_rh, d_rh = rg.step(
+                            res_states[r_idx],
+                            u_raw_p,
+                            dt=0.0,
+                            d_active=d_a,
+                            d_ref=d_ref,
+                            energy_ratio=energy_ratio,
+                            bus_gate_vec=bus_gate_vec,
+                            dead_mask=dead_mask,
+                        )
+                        res_states[r_idx] = nxt_rh
+                        res_sum = res_sum + nxt_rh
+                        res_d = res_d + d_rh
+                    res_delta = res_d
+                    res_seq_steps.append(res_sum)
 
-        # Return H_all: (B, N_p, G, d_a)
-        H_all = torch.stack(h_steps, dim=0).permute(2, 0, 1, 3).contiguous()
+                H, Z, A = step_fn(
+                    H,
+                    Z,
+                    A,
+                    q_steps[p_idx],
+                    x_steps[p_idx],
+                    KVQP_w=KVQP_w,
+                    Pm_w=Pm_w,
+                    RCLW_w=RCLW_w,
+                    W_out_w=W_out_w,
+                    W_in_w=W_in_w,
+                    P_w=P_w,
+                    c_b=c_b,
+                    L_b=L_b,
+                    W_b=W_b,
+                    b_s=b_s,
+                    eta_s=eta_s,
+                    u_m=u_m,
+                    d_a=d_a,
+                    d_ref=d_ref,
+                    energy_ratio=energy_ratio,
+                    res_delta=res_delta,
+                    u_mask=u_mask,
+                    r_mask=r_mask,
+                    bus_gate_vec=bus_gate_vec,
+                    dead_mask=dead_mask,
+                )
+                h_steps.append(H)
+
+            # Return H_all: (B, N_p, G, d_a)
+            H_all = torch.stack(h_steps, dim=0).permute(2, 0, 1, 3).contiguous()
         final_h = [
             F.pad(H[gi], (0, self.d_model - d_a)) if d_a < self.d_model else H[gi]
             for gi in range(G)

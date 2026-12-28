@@ -15,6 +15,7 @@ from typing import Literal, cast
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from torch.utils.checkpoint import checkpoint as torch_checkpoint
 
 from taiji.v8.elastic import (
     MatryoshkaLinear,
@@ -687,6 +688,7 @@ class V7ExpressionPlane(nn.Module):
         self.work_buffer_cap = int(work_buffer_cap)
         self.serial_hidden_mult = float(serial_hidden_mult)
         self.recurrence_kind: str = str(recurrence)
+        self.grad_checkpointing: bool = False
 
         self.expr_byte_emb = nn.Embedding(self.vocab_size, self.d_model, dtype=dtype)
         self.conv = CausalDepthwiseConv1d(self.d_model, kernel_size=conv_kernel, dtype=dtype)
@@ -745,20 +747,53 @@ class V7ExpressionPlane(nn.Module):
         energy_ratio: float,
     ) -> torch.Tensor:
         out = x if dead_mask is None else x * dead_mask
+        use_ckpt = bool(self.grad_checkpointing and self.training and torch.is_grad_enabled())
         for idx, blk_m in enumerate(self.expr_layers):
             g: torch.Tensor | float = eff_gates[idx] if idx < len(eff_gates) else 1.0
             if not isinstance(g, torch.Tensor) and float(g) <= 0.0:
                 continue
             blk = cast(V7ExprBlock, blk_m)
-            out = blk.forward_seq(
-                out,
-                d_active=d_active,
-                gate=g,
-                bus_gate_vec=bus_gate_vec,
-                dead_mask=dead_mask,
-                d_ref=d_ref,
-                energy_ratio=energy_ratio,
-            )
+            if use_ckpt:
+
+                def _run_expr_block(
+                    x_in: torch.Tensor,
+                    gate_in: torch.Tensor | float,
+                    bg_v: torch.Tensor | None,
+                    dm_t: torch.Tensor | None,
+                    _blk: V7ExprBlock = blk,
+                ) -> torch.Tensor:
+                    return _blk.forward_seq(
+                        x_in,
+                        d_active=d_active,
+                        gate=gate_in,
+                        bus_gate_vec=bg_v,
+                        dead_mask=dm_t,
+                        d_ref=d_ref,
+                        energy_ratio=energy_ratio,
+                    )
+
+                out = cast(
+                    torch.Tensor,
+                    torch_checkpoint(
+                        _run_expr_block,
+                        out,
+                        g,
+                        bus_gate_vec,
+                        dead_mask,
+                        use_reentrant=False,
+                        preserve_rng_state=False,
+                    ),
+                )
+            else:
+                out = blk.forward_seq(
+                    out,
+                    d_active=d_active,
+                    gate=g,
+                    bus_gate_vec=bus_gate_vec,
+                    dead_mask=dead_mask,
+                    d_ref=d_ref,
+                    energy_ratio=energy_ratio,
+                )
         return out
 
     def apply_expr_layers_single(
@@ -833,56 +868,109 @@ class V7ExpressionPlane(nn.Module):
         if dead_mask is not None:
             conv_out = conv_out * dead_mask
 
-        h0 = self.recurrence.init_batch_state(bsz, d_active, device=dev, dtype=dt)
-        dec_seq = self.recurrence.forward_seq(
-            conv_out,
-            h0,
-            d_active=d_active,
-            bus_gate_vec=bus_gate_vec,
-            dead_mask=dead_mask,
-            s0_is_zero=True,
-        )
+        use_ckpt = bool(self.grad_checkpointing and self.training and torch.is_grad_enabled())
 
-        dec_n = scale_floor_norm_v7(dec_seq, d_ref=d_ref, energy_ratio=energy_ratio)
-        q_ec = (
-            self.ctx_q(dec_n, in_dim=d_active, out_dim=d_active)
-            .reshape(bsz, seq_len, nh_a, hd)
-            .transpose(1, 2)
-        )
-        w_kh = torch.cat(
-            [self.ctx_k_h.weight[:d_active, :d_active], self.ctx_v_h.weight[:d_active, :d_active]],
-            dim=0,
-        )
-        w_ku = torch.cat(
-            [self.ctx_k_u.weight[:d_active, :d_active], self.ctx_v_u.weight[:d_active, :d_active]],
-            dim=0,
-        )
-        kv_ec = F.linear(h_wb_in, w_kh) + F.linear(u_wb_in, w_ku)
-        k_ec, v_ec = kv_ec.reshape(bsz, n_patches, 2, nh_a, hd).permute(2, 0, 3, 1, 4).unbind(0)
-        if bus_gate_vec is not None:
-            hg = bus_gate_vec.reshape(1, nh_a, 1, hd)
-            q_ec = q_ec * hg
-            k_ec = k_ec * hg
-            v_ec = v_ec * hg
-
-        ec_mask, ec_clamped = _get_ec_masks(seq_len, n_patches, patch_size, eff_cap, dev)
-        neg_inf = torch.finfo(q_ec.dtype).min
-        ec_rb = ec_rel_bias if ec_rel_bias.dtype == q_ec.dtype else ec_rel_bias.to(dtype=q_ec.dtype)
-        attn_bias = torch.where(
-            ec_mask.unsqueeze(0),
-            ec_rb[:nh_a, ec_clamped],
-            torch.full((), neg_inf, device=dev, dtype=q_ec.dtype),
-        ).unsqueeze(0)
-        ec_ctx = (
-            F.scaled_dot_product_attention(
-                q_ec, k_ec, v_ec, attn_mask=attn_bias, scale=1.0 / math.sqrt(float(hd))
+        def _run_base_recurrence(
+            x_in: torch.Tensor,
+            bg_v: torch.Tensor | None,
+            dm_t: torch.Tensor | None,
+        ) -> torch.Tensor:
+            h0 = self.recurrence.init_batch_state(bsz, d_active, device=dev, dtype=dt)
+            return self.recurrence.forward_seq(
+                x_in,
+                h0,
+                d_active=d_active,
+                bus_gate_vec=bg_v,
+                dead_mask=dm_t,
+                s0_is_zero=True,
             )
-            .transpose(1, 2)
-            .reshape(bsz, seq_len, d_active)
-        )
-        ec_proj = self.ctx_out(ec_ctx, in_dim=d_active, out_dim=d_active)
-        if bus_gate_vec is not None:
-            ec_proj = ec_proj * bus_gate_vec
+
+        if use_ckpt:
+            dec_seq = cast(
+                torch.Tensor,
+                torch_checkpoint(
+                    _run_base_recurrence,
+                    conv_out,
+                    bus_gate_vec,
+                    dead_mask,
+                    use_reentrant=False,
+                    preserve_rng_state=False,
+                ),
+            )
+        else:
+            dec_seq = _run_base_recurrence(conv_out, bus_gate_vec, dead_mask)
+
+        def _run_cross_event_attn(
+            dec_in: torch.Tensor,
+            h_wb: torch.Tensor,
+            u_wb: torch.Tensor,
+            ec_rb_in: torch.Tensor,
+            bg_v: torch.Tensor | None,
+        ) -> torch.Tensor:
+            dec_n = scale_floor_norm_v7(dec_in, d_ref=d_ref, energy_ratio=energy_ratio)
+            q_ec = (
+                self.ctx_q(dec_n, in_dim=d_active, out_dim=d_active)
+                .reshape(bsz, seq_len, nh_a, hd)
+                .transpose(1, 2)
+            )
+            w_kh = torch.cat(
+                [
+                    self.ctx_k_h.weight[:d_active, :d_active],
+                    self.ctx_v_h.weight[:d_active, :d_active],
+                ],
+                dim=0,
+            )
+            w_ku = torch.cat(
+                [
+                    self.ctx_k_u.weight[:d_active, :d_active],
+                    self.ctx_v_u.weight[:d_active, :d_active],
+                ],
+                dim=0,
+            )
+            kv_ec = F.linear(h_wb, w_kh) + F.linear(u_wb, w_ku)
+            k_ec, v_ec = kv_ec.reshape(bsz, n_patches, 2, nh_a, hd).permute(2, 0, 3, 1, 4).unbind(0)
+            if bg_v is not None:
+                hg = bg_v.reshape(1, nh_a, 1, hd)
+                q_ec = q_ec * hg
+                k_ec = k_ec * hg
+                v_ec = v_ec * hg
+
+            ec_mask, ec_clamped = _get_ec_masks(seq_len, n_patches, patch_size, eff_cap, dev)
+            neg_inf = torch.finfo(q_ec.dtype).min
+            ec_rb = ec_rb_in if ec_rb_in.dtype == q_ec.dtype else ec_rb_in.to(dtype=q_ec.dtype)
+            attn_bias = torch.where(
+                ec_mask.unsqueeze(0),
+                ec_rb[:nh_a, ec_clamped],
+                torch.full((), neg_inf, device=dev, dtype=q_ec.dtype),
+            ).unsqueeze(0)
+            ec_ctx = (
+                F.scaled_dot_product_attention(
+                    q_ec, k_ec, v_ec, attn_mask=attn_bias, scale=1.0 / math.sqrt(float(hd))
+                )
+                .transpose(1, 2)
+                .reshape(bsz, seq_len, d_active)
+            )
+            out_proj = cast(torch.Tensor, self.ctx_out(ec_ctx, in_dim=d_active, out_dim=d_active))
+            if bg_v is not None:
+                out_proj = out_proj * bg_v
+            return out_proj
+
+        if use_ckpt:
+            ec_proj = cast(
+                torch.Tensor,
+                torch_checkpoint(
+                    _run_cross_event_attn,
+                    dec_seq,
+                    h_wb_in,
+                    u_wb_in,
+                    ec_rel_bias,
+                    bus_gate_vec,
+                    use_reentrant=False,
+                    preserve_rng_state=False,
+                ),
+            )
+        else:
+            ec_proj = _run_cross_event_attn(dec_seq, h_wb_in, u_wb_in, ec_rel_bias, bus_gate_vec)
 
         dec_out = self.apply_expr_layers(
             dec_seq + ec_proj,

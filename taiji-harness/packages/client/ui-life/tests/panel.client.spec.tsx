@@ -5,6 +5,7 @@ import { LifeControlError, type ILife } from '@taiji/dsh-api-life-controller/cli
 import type {
   LifeSnapshot,
   LifeSnapshotState,
+  LifeV8PrepareCorpusRequest,
 } from '@taiji/dsh-api-life-controller/client'
 import { RemoteError, type RemoteFailure } from '@taiji/dsh-typert-protocol'
 import { LifePanel, type LifePanelProps } from '../src/client/LifePanel.tsx'
@@ -152,6 +153,12 @@ function stubLife(snapshot: LifeSnapshot | undefined, state: LifeSnapshotState['
     lifeStart: vi.fn(accept),
     lifeStop: vi.fn(accept),
     lifeAction: vi.fn(accept),
+    prepareV8Corpus: vi.fn(async (_request: LifeV8PrepareCorpusRequest) => ({ message: 'accepted' })),
+    startV8Training: vi.fn(accept),
+    pauseV8Training: vi.fn(accept),
+    resumeV8Training: vi.fn(accept),
+    stopV8Training: vi.fn(accept),
+    activateV8Checkpoint: vi.fn(accept),
   }
   const life: ILife = {
     getSnapshot: () => current,
@@ -1510,5 +1517,200 @@ describe('LifePanel edge readings', () => {
     expect(screen.getByText(en.modelNone)).not.toBeNull()
     expect(screen.getByText(en.seedInactive)).not.toBeNull()
     expect(screen.queryByText(en.authDisabled)).toBeNull()
+  })
+
+  it('renders V8 closed-loop pipeline, runs upload -> pack -> auto-train, and switches CPU/GPU presets', async () => {
+    const v8Snapshot = nativeSnapshot({
+      v8Pipeline: {
+        hardware: {
+          cpuCores: 12,
+          ramGb: 32,
+          cudaAvailable: true,
+          gpuName: 'NVIDIA L4',
+          vramGb: 22.0,
+          cudaCapability: '8.9',
+          cudaBf16Supported: true,
+          cudaTf32Supported: true,
+          cpuBf16Supported: false,
+          recommendedDevice: 'cuda',
+          presets: {
+            cpu: { device: 'cpu', precision: 'fp32', bf16: false, tf32: false, threads: 11, batchSize: 4, seqLen: 256, steps: 1000, evalEvery: 50, valBatches: 4, lr: 3e-4, minLr: 3e-5, warmupSteps: 50 },
+            cuda: { device: 'cuda', precision: 'bf16', bf16: true, tf32: true, threads: 0, batchSize: 48, seqLen: 1024, steps: 4000, evalEvery: 100, valBatches: 8, lr: 2e-4, minLr: 2e-5, warmupSteps: 150 },
+          },
+        },
+        frozenRulers: [{
+          path: 'v12_1_balanced_zh/val_v12_1_balanced_zh.bin',
+          name: 'val_v12_1_balanced_zh.bin',
+          sizeBytes: 3_998_276,
+          tokenCount: 1_999_138,
+          modifiedUtc: '2026-12-23T00:00:00Z',
+        }],
+        packs: [{
+          packId: 'pack-demo',
+          name: 'Demo Pack',
+          createdAtUtc: '2026-12-28T09:00:00Z',
+          sourceDatasets: ['raw.jsonl'],
+          valMode: 'reuse_frozen',
+          trainBin: 'v8_packs/pack-demo/train.bin',
+          valBin: 'v12_1_balanced_zh/val_v12_1_balanced_zh.bin',
+          trainBytes: 10_240,
+          valBytes: 3_998_276,
+          trainTokens: 5_120,
+          valTokens: 1_999_138,
+          frozenRulersChecked: ['v12_1_balanced_zh/val_v12_1_balanced_zh.bin'],
+          valCtrlDisjointSeq256: true,
+          valCtrlDisjointSeq512: true,
+          deletable: true,
+          stats: {
+            rawDocs: 12,
+            droppedShort: 0,
+            droppedNoise: 1,
+            droppedEvalPrompt: 1,
+            droppedValLeakExact: 1,
+            droppedValLeakPrefix: 0,
+            droppedTrainDupExact: 1,
+            droppedTrainDupPrefix: 0,
+            keptTrainDocs: 8,
+            keptValDocs: 100,
+            trainTokens: 5_120,
+            valTokens: 1_999_138,
+          },
+        }],
+        prepareJob: {
+          jobId: 'prep-1',
+          status: 'completed',
+          startedAtUtc: '2026-12-28T09:00:00Z',
+          finishedAtUtc: '2026-12-28T09:00:05Z',
+          datasets: ['raw.jsonl'],
+          valMode: 'reuse_frozen',
+          manifest: {
+            packId: 'pack-demo',
+            name: 'Demo Pack',
+            createdAtUtc: '2026-12-28T09:00:00Z',
+            sourceDatasets: ['raw.jsonl'],
+            valMode: 'reuse_frozen',
+            trainBin: 'v8_packs/pack-demo/train.bin',
+            valBin: 'v12_1_balanced_zh/val_v12_1_balanced_zh.bin',
+            trainBytes: 10_240,
+            valBytes: 3_998_276,
+            trainTokens: 5_120,
+            valTokens: 1_999_138,
+            frozenRulersChecked: ['v12_1_balanced_zh/val_v12_1_balanced_zh.bin'],
+            valCtrlDisjointSeq256: true,
+            valCtrlDisjointSeq512: true,
+            deletable: true,
+            stats: {
+              rawDocs: 12,
+              droppedShort: 0,
+              droppedNoise: 1,
+              droppedEvalPrompt: 1,
+              droppedValLeakExact: 1,
+              droppedValLeakPrefix: 0,
+              droppedTrainDupExact: 1,
+              droppedTrainDupPrefix: 0,
+              keptTrainDocs: 8,
+              keptValDocs: 100,
+              trainTokens: 5_120,
+              valTokens: 1_999_138,
+            },
+          },
+          error: '',
+          autoTrainStarted: true,
+          autoTrainError: '',
+        },
+        run: {
+          runId: 'run-1',
+          status: 'completed',
+          active: false,
+          pid: 1234,
+          packId: 'pack-demo',
+          outDir: 'data/v8_runs/run-1',
+          device: 'cuda',
+          precision: 'bf16',
+          deviceReason: 'auto CUDA BF16',
+          batchSize: 48,
+          seqLen: 1024,
+          targetSteps: 100,
+          startStep: 0,
+          step: 100,
+          stepsDone: 100,
+          fraction: 1,
+          elapsedS: 10,
+          etaS: 0,
+          bps: 25000,
+          trainLoss: 1.5,
+          valLoss: 1.4,
+          valBpb: 2.02,
+          ctrlValLoss: 1.45,
+          bestValLoss: 1.4,
+          params: 5_800_000,
+          growthEvents: 1,
+          valCtrlDisjoint: true,
+          bestCheckpoint: 'data/v8_runs/run-1/best_v8.pt',
+          latestCheckpoint: 'data/v8_runs/run-1/latest_v8.pt',
+          startedAtUtc: '2026-12-28T09:00:05Z',
+          finishedAtUtc: '2026-12-28T09:00:15Z',
+          exitCode: 0,
+          error: '',
+        },
+        checkpoints: [{
+          path: 'data/v8_runs/run-1/best_v8.pt',
+          name: 'best_v8.pt',
+          group: 'v8_runs/run-1',
+          sizeBytes: 66_000_000,
+          mtimeEpoch: 1_760_000_000,
+        }],
+        runtime: { active: false, name: '', checkpointPath: '', parameters: 0 },
+      },
+    })
+    const { life, mocks } = stubLife(v8Snapshot)
+    mountPanel(life)
+
+    expect(screen.getByText(/NVIDIA L4/)).not.toBeNull()
+    expect(screen.getByText(/Kept 8 train docs/)).not.toBeNull()
+    expect(screen.getByText(en.v8PrepareAutoStarted)).not.toBeNull()
+    expect(screen.getByText('1.4000 / 2.0200')).not.toBeNull()
+
+    // Switch device to CPU and verify preset updates batch size/seq len/steps
+    const deviceSelect = screen.getByLabelText(en.v8DeviceLabel) as HTMLSelectElement
+    fireEvent.change(deviceSelect, { target: { value: 'cpu' } })
+    expect(screen.getByLabelText(en.v8BatchSizeLabel)).toHaveProperty('value', '4')
+    expect(screen.getByLabelText(en.v8SeqLenLabel)).toHaveProperty('value', '256')
+
+    // Upload raw file + auto pack & auto-train
+    const v8Picker = filePickers()[2]
+    if (v8Picker === undefined) throw new Error('expected third file picker inside #life-v8-pipeline')
+    const rawFile = new File(['hello world'], 'new_corpus.jsonl', { type: 'application/jsonl' })
+    fireEvent.change(v8Picker, { target: { files: [rawFile] } })
+    fireEvent.click(screen.getByRole('button', { name: en.v8PrepareAction }))
+    await waitFor(() => {
+      expect(mocks.uploadDataset).toHaveBeenCalledTimes(1)
+      expect(mocks.prepareV8Corpus).toHaveBeenCalledTimes(1)
+    })
+    const prepareCall = mocks.prepareV8Corpus.mock.calls[0]?.[0]
+    expect(prepareCall).toMatchObject({
+      datasets: ['new_corpus.jsonl'],
+      valMode: 'reuse_frozen',
+      frozenValBin: 'v12_1_balanced_zh/val_v12_1_balanced_zh.bin',
+    })
+    expect(prepareCall?.autoTrain).toMatchObject({
+      device: 'cpu',
+      precision: 'auto',
+      batchSize: 4,
+      seqLen: 256,
+    })
+
+    // Confirm V8 checkpoint activation (two clicks)
+    const activateBtn = screen.getByRole('button', { name: en.v8Activate })
+    fireEvent.click(activateBtn)
+    expect(screen.getByText(en.v8ConfirmActivate)).not.toBeNull()
+    expect(mocks.activateV8Checkpoint).not.toHaveBeenCalled()
+    fireEvent.click(activateBtn)
+    await waitFor(() => {
+      expect(mocks.activateV8Checkpoint).toHaveBeenCalledWith({
+        checkpointPath: 'data/v8_runs/run-1/best_v8.pt',
+        device: 'cpu',
+      })
+    })
   })
 })

@@ -77,6 +77,12 @@ async function mount(options: MountOptions = {}): Promise<{ ctx: Context; opened
     lifeStart: controlReply,
     lifeStop: controlReply,
     lifeAction: controlReply,
+    prepareV8Corpus: controlReply,
+    startV8Training: controlReply,
+    pauseV8Training: controlReply,
+    resumeV8Training: controlReply,
+    stopV8Training: controlReply,
+    activateV8Checkpoint: controlReply,
   }
   const life = {
     ...verbs,

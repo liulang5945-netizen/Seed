@@ -26,6 +26,9 @@ import type {
   LifeTrainStartRequest,
   LifeUploadDatasetRequest,
   LifeUploadKnowledgeRequest,
+  LifeV8ActivateRequest,
+  LifeV8PrepareCorpusRequest,
+  LifeV8StartTrainingRequest,
 } from './types.ts'
 
 export type * from './types.ts'
@@ -362,6 +365,116 @@ export class LifeController extends TypertRemoteService {
     return await this.command(() => this.client.lifeAction(request, signal))
   }
 
+  /**
+   * Deduplicate, decontaminate against frozen rulers, and pack raw datasets for V8 Stage-1.
+   * @param request - dataset selection, validation strategy, and optional auto-train config.
+   * @param signal - caller lifetime.
+   * @returns the runtime's acceptance message.
+   */
+  @Remote
+  async prepareV8Corpus(request: LifeV8PrepareCorpusRequest, signal: AbortSignal): Promise<LifeControlValue> {
+    if (request.datasets.length === 0) {
+      throw new RemoteError('life/bad-request', 'at least one dataset is required', {
+        field: 'datasets',
+        reason: 'select one or more raw datasets',
+      })
+    }
+    const datasets = request.datasets.map(entry => datasetPath(entry))
+    if (request.valMode !== undefined && !['auto', 'reuse_frozen', 'split_new'].includes(request.valMode)) {
+      throw new RemoteError('life/bad-request', `unsupported valMode "${request.valMode}"`, {
+        field: 'valMode',
+        reason: 'one of auto, reuse_frozen, split_new',
+      })
+    }
+    if (request.frozenValBin !== undefined && request.frozenValBin !== '') {
+      v8RelativePath(request.frozenValBin, 'frozenValBin')
+    }
+    if (request.autoTrain !== undefined) {
+      validateV8DevicePrecision(request.autoTrain.device, request.autoTrain.precision)
+      if (request.autoTrain.resumeCheckpoint !== undefined && request.autoTrain.resumeCheckpoint !== '') {
+        v8CheckpointPath(request.autoTrain.resumeCheckpoint, 'autoTrain.resumeCheckpoint')
+      }
+    }
+    return await this.command(() => this.client.prepareV8Corpus({ ...request, datasets }, signal))
+  }
+
+  /**
+   * Start a managed local Taiji V8 Stage-1 training run (CPU or CUDA).
+   * @param request - pack or bin paths, compute device/precision, and hyperparameters.
+   * @param signal - caller lifetime.
+   * @returns the runtime's acceptance message.
+   */
+  @Remote
+  async startV8Training(request: LifeV8StartTrainingRequest, signal: AbortSignal): Promise<LifeControlValue> {
+    const hasPack = request.packId !== undefined && request.packId.trim() !== ''
+    const trainBin = request.trainBin?.trim()
+    const valBin = request.valBin?.trim()
+    const hasBins = trainBin !== undefined && trainBin !== '' && valBin !== undefined && valBin !== ''
+    if (!hasPack && !hasBins) {
+      throw new RemoteError('life/bad-request', 'packId or trainBin+valBin is required', {
+        field: 'packId',
+        reason: 'choose a prepared corpus pack first',
+      })
+    }
+    if (trainBin !== undefined && trainBin !== '' && valBin !== undefined && valBin !== '') {
+      v8RelativePath(trainBin, 'trainBin')
+      v8RelativePath(valBin, 'valBin')
+    }
+    if (request.resumeCheckpoint !== undefined && request.resumeCheckpoint !== '') {
+      v8CheckpointPath(request.resumeCheckpoint, 'resumeCheckpoint')
+    }
+    validateV8DevicePrecision(request.device, request.precision)
+    if (request.steps !== undefined && (!Number.isFinite(request.steps) || request.steps <= 0)) {
+      throw new RemoteError('life/bad-request', 'steps must be a positive integer', {
+        field: 'steps',
+        reason: 'a positive number of training steps',
+      })
+    }
+    return await this.command(() => this.client.startV8Training(request, signal))
+  }
+
+  /**
+   * Pause the active local V8 Stage-1 training run.
+   * @param signal - caller lifetime.
+   * @returns the runtime's message.
+   */
+  @Remote
+  async pauseV8Training(signal: AbortSignal): Promise<LifeControlValue> {
+    return await this.command(() => this.client.pauseV8Training(signal))
+  }
+
+  /**
+   * Resume a paused local V8 Stage-1 training run.
+   * @param signal - caller lifetime.
+   * @returns the runtime's message.
+   */
+  @Remote
+  async resumeV8Training(signal: AbortSignal): Promise<LifeControlValue> {
+    return await this.command(() => this.client.resumeV8Training(signal))
+  }
+
+  /**
+   * Gracefully stop the active local V8 Stage-1 training run.
+   * @param signal - caller lifetime.
+   * @returns the runtime's message.
+   */
+  @Remote
+  async stopV8Training(signal: AbortSignal): Promise<LifeControlValue> {
+    return await this.command(() => this.client.stopV8Training(signal))
+  }
+
+  /**
+   * Activate a trained Taiji V8 living checkpoint inside the runtime.
+   * @param request - project-relative checkpoint path and optional device/subjectId.
+   * @param signal - caller lifetime.
+   * @returns the runtime's acceptance message.
+   */
+  @Remote
+  async activateV8Checkpoint(request: LifeV8ActivateRequest, signal: AbortSignal): Promise<LifeControlValue> {
+    const checkpointPath = v8CheckpointPath(request.checkpointPath, 'checkpointPath')
+    return await this.command(() => this.client.activateV8Checkpoint({ ...request, checkpointPath }, signal))
+  }
+
   /** Run one control verb, then re-read so the panel sees the effect immediately. */
   private async command(verb: () => Promise<LifeControlValue>): Promise<LifeControlValue> {
     const value = await verb()
@@ -504,6 +617,56 @@ function checkpointFileName(raw: string): string {
     })
   }
   return name
+}
+
+function validateV8DevicePrecision(device: string | undefined, precision: string | undefined): void {
+  if (device !== undefined && !['auto', 'cpu', 'cuda'].includes(device)) {
+    throw new RemoteError('life/bad-request', `unsupported device "${device}"`, {
+      field: 'device',
+      reason: 'one of auto, cpu, cuda',
+    })
+  }
+  if (precision !== undefined && !['auto', 'fp32', 'bf16'].includes(precision)) {
+    throw new RemoteError('life/bad-request', `unsupported precision "${precision}"`, {
+      field: 'precision',
+      reason: 'one of auto, fp32, bf16',
+    })
+  }
+}
+
+function v8RelativePath(raw: string, field: string): string {
+  const path = raw.replace(/\\/gu, '/').replace(/^\.\//u, '')
+  const segments = path.split('/')
+  if (
+    path === ''
+    || path.startsWith('/')
+    || /^[A-Za-z]:/u.test(path)
+    || segments.some(segment => segment === '' || segment === '.' || segment === '..')
+  ) {
+    throw new RemoteError('life/bad-request', `invalid relative path "${raw}"`, {
+      field,
+      reason: 'a relative path without traversal segments',
+    })
+  }
+  return path
+}
+
+function v8CheckpointPath(raw: string, field: string): string {
+  const path = v8RelativePath(raw, field)
+  const root = path.split('/')[0]
+  if (root !== 'data' && root !== 'checkpoints' && root !== 'output') {
+    throw new RemoteError('life/bad-request', `checkpoint path "${raw}" must stay under data/, checkpoints/, or output/`, {
+      field,
+      reason: 'inside data/, checkpoints/, or output/',
+    })
+  }
+  if (!path.toLowerCase().endsWith('.pt')) {
+    throw new RemoteError('life/bad-request', `checkpoint path "${raw}" must end with .pt`, {
+      field,
+      reason: 'a *.pt checkpoint file',
+    })
+  }
+  return path
 }
 
 /**

@@ -15,6 +15,9 @@ import type {
   LifeTrainStartRequest,
   LifeUploadDatasetRequest,
   LifeUploadKnowledgeRequest,
+  LifeV8ActivateRequest,
+  LifeV8PrepareCorpusRequest,
+  LifeV8StartTrainingRequest,
 } from '../types.ts'
 
 /** Complete generated `ctx.remote.life` namespace. */
@@ -250,6 +253,63 @@ export class ClientLifeModel implements LifeStreamSink {
    */
   lifeAction(request: LifeActionRequest, signal?: AbortSignal): Promise<RemoteResult<LifeControlValue>> {
     return this.remote.lifeAction(request, signal)
+  }
+
+  /**
+   * Deduplicate, decontaminate against frozen rulers, and pack raw datasets for V8 Stage-1.
+   * @param request - dataset selection, validation strategy, and optional auto-train config.
+   * @param signal - caller lifetime.
+   * @returns the runtime's message or the Host failure.
+   */
+  prepareV8Corpus(request: LifeV8PrepareCorpusRequest, signal?: AbortSignal): Promise<RemoteResult<LifeControlValue>> {
+    return this.remote.prepareV8Corpus(request, signal)
+  }
+
+  /**
+   * Start a managed local Taiji V8 Stage-1 training run (CPU or CUDA).
+   * @param request - pack or bin paths, compute device/precision, and hyperparameters.
+   * @param signal - caller lifetime.
+   * @returns the runtime's message or the Host failure.
+   */
+  startV8Training(request: LifeV8StartTrainingRequest, signal?: AbortSignal): Promise<RemoteResult<LifeControlValue>> {
+    return this.remote.startV8Training(request, signal)
+  }
+
+  /**
+   * Pause the active local V8 Stage-1 training run.
+   * @param signal - caller lifetime.
+   * @returns the runtime's message or the Host failure.
+   */
+  pauseV8Training(signal?: AbortSignal): Promise<RemoteResult<LifeControlValue>> {
+    return this.remote.pauseV8Training(signal)
+  }
+
+  /**
+   * Resume a paused local V8 Stage-1 training run.
+   * @param signal - caller lifetime.
+   * @returns the runtime's message or the Host failure.
+   */
+  resumeV8Training(signal?: AbortSignal): Promise<RemoteResult<LifeControlValue>> {
+    return this.remote.resumeV8Training(signal)
+  }
+
+  /**
+   * Gracefully stop the active local V8 Stage-1 training run.
+   * @param signal - caller lifetime.
+   * @returns the runtime's message or the Host failure.
+   */
+  stopV8Training(signal?: AbortSignal): Promise<RemoteResult<LifeControlValue>> {
+    return this.remote.stopV8Training(signal)
+  }
+
+  /**
+   * Activate a trained Taiji V8 living checkpoint.
+   * @param request - project-relative checkpoint path and optional device/subjectId.
+   * @param signal - caller lifetime.
+   * @returns the runtime's message or the Host failure.
+   */
+  activateV8Checkpoint(request: LifeV8ActivateRequest, signal?: AbortSignal): Promise<RemoteResult<LifeControlValue>> {
+    return this.remote.activateV8Checkpoint(request, signal)
   }
 
   /** Swap the state object once, then wake every subscriber. */

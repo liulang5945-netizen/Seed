@@ -60,6 +60,8 @@ None; the page renders for the operator and contributes nothing to any model req
 - The knowledge section uploads and deletes documents; an index rebuild or a full clear belongs to the runtime's own surface.
 - The poll interval is displayed but not editable here; it is a property of the controller's configuration.
 
+The **V8 Stage-1 Closed Loop** section sits beside Knowledge and drives the local `train_v8_stage1` pipeline on both CPU and CUDA (`auto`, `cpu`, or `cuda` with native SM≥8 BF16 detection): upload or select raw datasets, deduplicate and decontaminate against frozen validation rulers (or split a new `val.bin`), optionally chain training automatically, monitor disjoint `val` / `ctrl` progress and growth receipts, pause/resume/safely stop, and activate trained V8 checkpoints.
+
 <a id="dev-note"></a>
 ### Dev Note
 

@@ -34,6 +34,7 @@ from typing import Any, Literal, cast
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from torch.utils.checkpoint import checkpoint as torch_checkpoint
 
 from taiji.event_graph_v5 import (
     annealed_distill_alpha,
@@ -213,6 +214,8 @@ class TaijiEventGraphV8(nn.Module):
         self.growth_lineage: list[dict[str, Any]] = []
         self._window_thaw_start: int = int(c.work_buffer_cap)
         self._window_thaw_remaining: int = 0
+        self._grad_checkpointing: bool = False
+        self._grad_checkpoint_chunk: int = 16
         self._last_enc_digest: str = self.encoder_param_digest()
 
     @property
@@ -231,6 +234,25 @@ class TaijiEventGraphV8(nn.Module):
     def groups(self) -> list[int]:
         """Compatibility accessor returning per-group active unit counts if queried directly."""
         return list(self.event_core.u_counts)
+
+    @property
+    def grad_checkpointing(self) -> bool:
+        return self._grad_checkpointing
+
+    @property
+    def grad_checkpoint_chunk(self) -> int:
+        return self._grad_checkpoint_chunk
+
+    def set_grad_checkpointing(
+        self, enabled: bool = True, *, event_core_chunk: int | None = None
+    ) -> None:
+        """Toggle runtime-only segmented gradient checkpointing (not stored in capsules)."""
+        self._grad_checkpointing = bool(enabled)
+        if event_core_chunk is not None:
+            self._grad_checkpoint_chunk = max(1, int(event_core_chunk))
+        self.event_core.grad_checkpointing = self._grad_checkpointing
+        self.event_core.grad_checkpoint_chunk = self._grad_checkpoint_chunk
+        self.expr_plane.grad_checkpointing = self._grad_checkpointing
 
     # =========================================================================
     # Device Profile, Matryoshka Prefix Energy Ratio & Gate Accessors
@@ -569,19 +591,56 @@ class TaijiEventGraphV8(nn.Module):
         energy_ratio: float,
     ) -> torch.Tensor:
         out = x if dead_mask is None else x * dead_mask
+        use_ckpt = bool(self._grad_checkpointing and self.training and torch.is_grad_enabled())
         for idx, blk_m in enumerate(self.serial_stages):
             g: torch.Tensor | float = eff_gates[idx] if idx < len(eff_gates) else 1.0
             if not isinstance(g, torch.Tensor) and float(g) <= 0.0:
                 continue
-            out = cast(V7SerialResidualBlock, blk_m)(
-                out,
-                d_active=d_a,
-                gate=g,
-                bus_gate_vec=bus_gate_vec,
-                dead_mask=dead_mask,
-                d_ref=self.d_ref,
-                energy_ratio=energy_ratio,
-            )
+            blk = cast(V7SerialResidualBlock, blk_m)
+            if use_ckpt:
+
+                def _run_serial_stage(
+                    x_in: torch.Tensor,
+                    gate_in: torch.Tensor | float,
+                    bg_v: torch.Tensor | None,
+                    dm_t: torch.Tensor | None,
+                    _blk: V7SerialResidualBlock = blk,
+                ) -> torch.Tensor:
+                    return cast(
+                        torch.Tensor,
+                        _blk(
+                            x_in,
+                            d_active=d_a,
+                            gate=gate_in,
+                            bus_gate_vec=bg_v,
+                            dead_mask=dm_t,
+                            d_ref=self.d_ref,
+                            energy_ratio=energy_ratio,
+                        ),
+                    )
+
+                out = cast(
+                    torch.Tensor,
+                    torch_checkpoint(
+                        _run_serial_stage,
+                        out,
+                        g,
+                        bus_gate_vec,
+                        dead_mask,
+                        use_reentrant=False,
+                        preserve_rng_state=False,
+                    ),
+                )
+            else:
+                out = blk(
+                    out,
+                    d_active=d_a,
+                    gate=g,
+                    bus_gate_vec=bus_gate_vec,
+                    dead_mask=dead_mask,
+                    d_ref=self.d_ref,
+                    energy_ratio=energy_ratio,
+                )
         return out
 
     def common_group_readout(

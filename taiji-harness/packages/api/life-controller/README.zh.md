@@ -64,6 +64,12 @@ status 读取失败或载荷未提供该分节时，`training` 保持缺失。�
 | `lifeStart` | 一元 | 启动受门控的 legacy 生命调度器。 | legacy surface 未挂载时为 `life/unavailable`，以及 runtime 自身的拒绝码。 |
 | `lifeStop` | 一元 | 停止受门控的 legacy 生命调度器。 | legacy surface 未挂载时为 `life/unavailable`，以及 runtime 自身的拒绝码。 |
 | `lifeAction` | 一元 | 携带运维可见的原因，强制执行一次受门控的 legacy 活动——`feed`、`sleep` 或 `play`。 | 活动名不在其中时为 `life/bad-request`，legacy surface 未挂载时为 `life/unavailable`。 |
+| `prepareV8Corpus` | 一元 | 对原始语料执行去重、跨冻结标尺防泄题并打包为本地 V8 Stage-1 语料包（`POST /api/train/v8/prepare_corpus`），可选完成后自动衔接开训。 | `life/bad-request`、`life/conflict`、`life/runtime-error`、`life/runtime-unreachable`。 |
+| `startV8Training` | 一元 | 启动受托管的本地 V8 Stage-1 训练子进程（`POST /api/train/v8/start`），支持 CPU 与 CUDA（`auto` / `cpu` / `cuda`）。 | `life/bad-request`、`life/conflict`、`life/runtime-error`、`life/runtime-unreachable`。 |
+| `pauseV8Training` | 一元 | 暂停当前运行中的本地 V8 Stage-1 训练（`POST /api/train/v8/pause`）。 | `life/runtime-error`、`life/conflict`、`life/runtime-unreachable`。 |
+| `resumeV8Training` | 一元 | 恢复已暂停的本地 V8 Stage-1 训练（`POST /api/train/v8/resume`）。 | `life/runtime-error`、`life/conflict`、`life/runtime-unreachable`。 |
+| `stopV8Training` | 一元 | 请求本地 V8 Stage-1 训练安全保存 `latest_v8.pt` 后退出（`POST /api/train/v8/stop`）。 | `life/runtime-error`、`life/conflict`、`life/runtime-unreachable`。 |
+| `activateV8Checkpoint` | 一元 | 将已训练的 Taiji V8 检查点激活为活体运行时（`POST /api/taiji/ops/v8/activate`）。 | `life/bad-request`、`life/runtime-error`、`life/runtime-unreachable`。 |
 
 Client 入口安装 `ctx.life`、`ILife` 门面以及一条可重连状态流。`ClientLifeModel` 用一个身份稳定的状态对象持有最新快照（`loading`、`ready`，或保留最后快照的 `error`），并提供 `getSnapshot()` 与 `subscribe()`；`LifeClient` 解开每个 Host 结果，并在被拒绝时抛出携带结构化 `rpcError` 的 `LifeControlError`。
 

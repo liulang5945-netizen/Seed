@@ -146,6 +146,25 @@ def discover_v8_checkpoints(project_root: Path | None = None) -> list[dict[str, 
                             "mtime_epoch": int(stat.st_mtime),
                         }
                     )
+        runs_dir = data_dir / "v8_runs"
+        if runs_dir.is_dir():
+            for run_dir in sorted(runs_dir.iterdir()):
+                if not run_dir.is_dir() or run_dir.name.startswith("."):
+                    continue
+                for fn in ("best_v8.pt", "latest_v8.pt"):
+                    p = run_dir / fn
+                    if p.is_file() and p not in seen:
+                        seen.add(p)
+                        stat = p.stat()
+                        found.append(
+                            {
+                                "path": p.relative_to(root).as_posix(),
+                                "name": p.name,
+                                "group": f"v8_runs/{run_dir.name}",
+                                "size_bytes": int(stat.st_size),
+                                "mtime_epoch": int(stat.st_mtime),
+                            }
+                        )
     ckpt_dir = root / "checkpoints"
     if ckpt_dir.is_dir():
         for p in sorted(ckpt_dir.glob("*v8*.pt")):
@@ -161,6 +180,7 @@ def discover_v8_checkpoints(project_root: Path | None = None) -> list[dict[str, 
                         "mtime_epoch": int(stat.st_mtime),
                     }
                 )
+    found.sort(key=lambda item: (item["mtime_epoch"], item["path"]), reverse=True)
     return found
 
 

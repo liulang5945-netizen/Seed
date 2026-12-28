@@ -18,6 +18,10 @@ import type {
   LifeNativeView,
   LifeProgressView,
   LifeSnapshot,
+  LifeV8DeviceChoice,
+  LifeV8PipelineView,
+  LifeV8PrecisionChoice,
+  LifeV8ValMode,
 } from '@taiji/dsh-api-life-controller/client'
 import type { RemoteFailure } from '@taiji/dsh-typert-protocol'
 import { Button, StateDot, Tag, type StateDotState } from '@taiji/dsh-client-ui-primitives'
@@ -38,10 +42,10 @@ export type LifePanelProps =
   & InjectFace<LifePanelInjected>
 
 /** A control the panel is waiting on, or one awaiting its confirming click. */
-type PendingVerb = 'lifeStart' | 'lifeStop' | 'feed' | 'sleep' | 'play' | 'trainStart' | 'trainResumeCheckpoint' | 'trainPause' | 'trainResume' | 'trainStop' | 'trainReset' | 'consolidate' | 'activateCheckpoint' | 'uploadDataset' | 'deleteDataset' | 'deleteCheckpoint' | 'uploadKnowledge' | 'deleteKnowledge'
+type PendingVerb = 'lifeStart' | 'lifeStop' | 'feed' | 'sleep' | 'play' | 'trainStart' | 'trainResumeCheckpoint' | 'trainPause' | 'trainResume' | 'trainStop' | 'trainReset' | 'consolidate' | 'activateCheckpoint' | 'uploadDataset' | 'deleteDataset' | 'deleteCheckpoint' | 'uploadKnowledge' | 'deleteKnowledge' | 'prepareV8Corpus' | 'startV8Training' | 'pauseV8Training' | 'resumeV8Training' | 'stopV8Training' | 'activateV8Checkpoint'
 
 /** The verbs a confirming second click protects. */
-const CONFIRMED: ReadonlySet<PendingVerb> = new Set(['trainStop', 'trainReset', 'activateCheckpoint', 'deleteDataset', 'deleteCheckpoint', 'deleteKnowledge'])
+const CONFIRMED: ReadonlySet<PendingVerb> = new Set(['trainStop', 'trainReset', 'activateCheckpoint', 'deleteDataset', 'deleteCheckpoint', 'deleteKnowledge', 'stopV8Training', 'activateV8Checkpoint'])
 
 /** Suffixes the runtime's dataset roster trains on; the picker also filters by them. */
 const DATASET_ACCEPT = '.jsonl,.ndjson,.json,.txt,.text,.md,.csv'
@@ -217,6 +221,7 @@ export function LifePanel({ t, life }: LifePanelProps): ReactNode {
         <LifeSection {...shared} />
         <TrainingSection {...shared} />
         <KnowledgeSection {...shared} />
+        <V8PipelineSection {...shared} />
         <ConsolidationSection {...shared} />
         <HostSection t={t} snapshot={snapshot} />
 
@@ -1178,6 +1183,525 @@ function LineList({ title, lines, empty }: { title: string; lines: readonly stri
         ? <p className={css.muted}>{empty}</p>
         : <ul className={css.unavailableList}>{lines.map(line => <li key={line}>{line}</li>)}</ul>}
     </>
+  )
+}
+
+/** Localized badge text for one V8 job/run status string. */
+function v8StatusLabel(status: string, t: LifePanelProps['t']): string {
+  switch (status) {
+    case 'running': return t('v8StatusRunning')
+    case 'paused': return t('v8StatusPaused')
+    case 'stopping': return t('v8StatusStopping')
+    case 'stopped': return t('v8StatusStopped')
+    case 'completed': return t('v8StatusCompleted')
+    case 'failed': return t('v8StatusFailed')
+    default: return status
+  }
+}
+
+/** Section 4.5: end-to-end local Taiji V8 Stage-1 closed loop (CPU & GPU). */
+function V8PipelineSection({ t, snapshot, pending, confirming, run, life }: SectionControlProps): ReactNode {
+  const headingId = useId()
+  const v8: LifeV8PipelineView | undefined = snapshot.v8Pipeline
+  const busy = pending !== null
+  const [device, setDevice] = useState<LifeV8DeviceChoice>('auto')
+  const [precision, setPrecision] = useState<LifeV8PrecisionChoice>('auto')
+  const [steps, setSteps] = useState<number>(1000)
+  const [batchSize, setBatchSize] = useState<number>(4)
+  const [seqLen, setSeqLen] = useState<number>(256)
+  const [autoGrow, setAutoGrow] = useState<boolean>(true)
+  const [packName, setPackName] = useState<string>('')
+  const [valMode, setValMode] = useState<LifeV8ValMode>('split_new')
+  const [frozenValBin, setFrozenValBin] = useState<string>('')
+  const [valRatio, setValRatio] = useState<number>(0.05)
+  const [decontaminateAll, setDecontaminateAll] = useState<boolean>(true)
+  const [autoTrain, setAutoTrain] = useState<boolean>(true)
+  const [rawPicked, setRawPicked] = useState<File | null>(null)
+  const [rawError, setRawError] = useState<string | null>(null)
+  const [selectedRaw, setSelectedRaw] = useState<ReadonlySet<string>>(() => new Set())
+  const [selectedPackId, setSelectedPackId] = useState<string>('')
+  const [resumeCheckpoint, setResumeCheckpoint] = useState<string>('')
+  const [v8Ack, setV8Ack] = useState<string | null>(null)
+  const [presetSynced, setPresetSynced] = useState<boolean>(false)
+  const rawInput = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (v8 === undefined || presetSynced) return
+    const rec = v8.hardware.recommendedDevice
+    const preset = v8.hardware.presets[rec]
+    setSteps(preset.steps)
+    setBatchSize(preset.batchSize)
+    setSeqLen(preset.seqLen)
+    if (v8.frozenRulers.length > 0) {
+      setValMode('reuse_frozen')
+      setFrozenValBin(v8.frozenRulers[0]?.path ?? '')
+    } else {
+      setValMode('split_new')
+    }
+    setPresetSynced(true)
+  }, [v8, presetSynced])
+
+  useEffect(() => {
+    if (v8 === undefined) return
+    if (selectedPackId === '' && v8.packs.length > 0) {
+      setSelectedPackId(v8.packs[0]?.packId ?? '')
+    }
+    if (frozenValBin === '' && v8.frozenRulers.length > 0) {
+      setFrozenValBin(v8.frozenRulers[0]?.path ?? '')
+    }
+  }, [v8, selectedPackId, frozenValBin])
+
+  const handleDeviceChange = (nextDevice: LifeV8DeviceChoice): void => {
+    setDevice(nextDevice)
+    if (v8 === undefined) return
+    const target = nextDevice === 'auto' ? v8.hardware.recommendedDevice : nextDevice
+    const preset = v8.hardware.presets[target]
+    setBatchSize(preset.batchSize)
+    setSeqLen(preset.seqLen)
+    setSteps(preset.steps)
+  }
+
+  const pickRawFile = (event: ChangeEvent<HTMLInputElement>): void => {
+    const file = event.target.files?.[0] ?? null
+    event.target.value = ''
+    setRawError(null)
+    setV8Ack(null)
+    if (file === null) return
+    if (file.size > UPLOAD_MAX_BYTES) {
+      setRawPicked(null)
+      setRawError(t('uploadTooLarge', { limit: `${String(UPLOAD_MAX_BYTES / (1024 * 1024))} MB` }))
+      return
+    }
+    setRawPicked(file)
+  }
+
+  const toggleRawDataset = (path: string): void => {
+    setSelectedRaw((current) => {
+      const next = new Set(current)
+      if (next.has(path)) next.delete(path)
+      else next.add(path)
+      return next
+    })
+  }
+
+  const runPrepare = (): void => {
+    setRawError(null)
+    setV8Ack(null)
+    run('prepareV8Corpus', async () => {
+      const targetDatasets = new Set<string>(selectedRaw)
+      if (rawPicked !== null) {
+        const up = await life.uploadDataset({ name: rawPicked.name, data: await readBase64(rawPicked) })
+        if (up.message !== '') setV8Ack(up.message)
+        targetDatasets.add(basenameOf(rawPicked.name))
+        setRawPicked(null)
+      }
+      const list = [...targetDatasets]
+      const res = await life.prepareV8Corpus({
+        datasets: list,
+        ...(packName.trim() === '' ? {} : { packName: packName.trim() }),
+        valMode,
+        ...(valMode === 'reuse_frozen' && frozenValBin !== '' ? { frozenValBin } : {}),
+        decontaminateAllRulers: decontaminateAll,
+        valRatio,
+        ...(autoTrain
+          ? {
+            autoTrain: {
+              ...(resumeCheckpoint === '' ? {} : { resumeCheckpoint }),
+              device,
+              precision,
+              steps,
+              batchSize,
+              seqLen,
+              autoGrow,
+              r2Protocol: true,
+              resetCorpusState: true,
+            },
+          }
+          : {}),
+      })
+      setV8Ack(res.message)
+      await life.refresh().catch(() => undefined)
+    })
+  }
+
+  const hw = v8?.hardware
+  const prep = v8?.prepareJob ?? null
+  const activeRun = v8?.run ?? null
+  const isPrepRunning = prep?.status === 'running'
+  const isRunActive = activeRun?.active === true
+  const isOtherTraining = snapshot.training?.isTraining === true && !isRunActive
+  const canStartPrepare = v8 !== undefined && !busy && !isPrepRunning && (rawPicked !== null || selectedRaw.size > 0)
+  const canStartTrain = v8 !== undefined && !busy && !isRunActive && !isOtherTraining && selectedPackId !== ''
+  const rawRoster = snapshot.training?.datasets ?? []
+
+  return (
+    <details className={css.section} id="life-v8-pipeline" aria-labelledby={headingId} open={v8 !== undefined}>
+      <summary className={css.sectionSummary}>
+        <h3 className={css.sectionTitle} id={headingId}>{t('sectionV8Pipeline')}</h3>
+        {v8 === undefined && <span className={css.summaryStatus}>{t('notReadBadge')}</span>}
+      </summary>
+      {v8 === undefined || hw === undefined
+        ? <p className={css.unavailableNote}>{t('v8Unavailable')}</p>
+        : (
+          <>
+            <div className={css.organ}>
+              <h4 className={css.organTitle}>{t('v8HardwareTitle')}</h4>
+              <dl className={css.facts}>
+                <Fact label={t('v8CpuLabel')}>
+                  {t('v8CpuValue', { cores: String(hw.cpuCores), ram: hw.ramGb.toFixed(1) })}
+                </Fact>
+                <Fact label={t('v8GpuLabel')}>
+                  {hw.cudaAvailable
+                    ? t('v8GpuValue', {
+                      name: hw.gpuName,
+                      vram: hw.vramGb.toFixed(1),
+                      cap: hw.cudaCapability || '-',
+                      bf16: hw.cudaBf16Supported ? t('v8Yes') : t('v8No'),
+                    })
+                    : t('v8GpuNone')}
+                </Fact>
+                <Fact label={t('v8RecommendedLabel')}>
+                  {`${hw.recommendedDevice.toUpperCase()} / ${hw.presets[hw.recommendedDevice].precision.toUpperCase()}`}
+                </Fact>
+              </dl>
+              <div className={css.formGrid}>
+                <label className={css.formField}>
+                  <span className={css.factLabel}>{t('v8DeviceLabel')}</span>
+                  <select
+                    className={css.controlInput}
+                    value={device}
+                    onChange={(e) => { handleDeviceChange(e.target.value as LifeV8DeviceChoice) }}
+                  >
+                    <option value="auto">{t('v8DeviceAuto')}</option>
+                    <option value="cpu">{t('v8DeviceCpu')}</option>
+                    <option value="cuda" disabled={!hw.cudaAvailable}>
+                      {hw.cudaAvailable ? t('v8DeviceCuda') : t('v8DeviceCudaMissing')}
+                    </option>
+                  </select>
+                </label>
+                <label className={css.formField}>
+                  <span className={css.factLabel}>{t('v8PrecisionLabel')}</span>
+                  <select
+                    className={css.controlInput}
+                    value={precision}
+                    onChange={(e) => { setPrecision(e.target.value as LifeV8PrecisionChoice) }}
+                  >
+                    <option value="auto">{t('v8PrecisionAuto')}</option>
+                    <option value="fp32">{t('v8PrecisionFp32')}</option>
+                    <option value="bf16">{t('v8PrecisionBf16')}</option>
+                  </select>
+                </label>
+                <label className={css.formField}>
+                  <span className={css.factLabel}>{t('v8StepsLabel')}</span>
+                  <input className={css.controlInput} type="number" min={1} value={steps} onChange={(e) => { setSteps(Math.max(1, Number(e.target.value) || 1)) }} />
+                </label>
+                <label className={css.formField}>
+                  <span className={css.factLabel}>{t('v8BatchSizeLabel')}</span>
+                  <input className={css.controlInput} type="number" min={1} value={batchSize} onChange={(e) => { setBatchSize(Math.max(1, Number(e.target.value) || 1)) }} />
+                </label>
+                <label className={css.formField}>
+                  <span className={css.factLabel}>{t('v8SeqLenLabel')}</span>
+                  <input className={css.controlInput} type="number" min={16} step={16} value={seqLen} onChange={(e) => { setSeqLen(Math.max(16, Number(e.target.value) || 16)) }} />
+                </label>
+              </div>
+              <label className={css.checkboxRow}>
+                <input type="checkbox" checked={autoGrow} onChange={(e) => { setAutoGrow(e.target.checked) }} />
+                <span>{t('v8AutoGrowLabel')}</span>
+              </label>
+            </div>
+
+            <div className={css.organ}>
+              <h4 className={css.organTitle}>{t('v8Step1Title')}</h4>
+              <div className={css.actions}>
+                <input
+                  ref={rawInput}
+                  className={css.fileInput}
+                  type="file"
+                  accept={DATASET_ACCEPT}
+                  onChange={pickRawFile}
+                />
+                <Button disabled={busy || isPrepRunning} onClick={() => { rawInput.current?.click() }}>{t('v8PickRaw')}</Button>
+                {rawPicked !== null && <Button disabled={busy} onClick={() => { setRawPicked(null) }}>{t('v8ClearRaw')}</Button>}
+                <Button
+                  variant="primary"
+                  disabled={!canStartPrepare}
+                  aria-busy={pending === 'prepareV8Corpus' || isPrepRunning}
+                  onClick={runPrepare}
+                >
+                  {isPrepRunning ? t('v8PrepareRunning') : t('v8PrepareAction')}
+                </Button>
+              </div>
+              {rawPicked !== null && (
+                <p className={css.muted}>{t('v8RawPicked', { name: rawPicked.name, size: formatBytes(rawPicked.size) })}</p>
+              )}
+              {rawError !== null && <p className={css.errorLine} role="alert">{rawError}</p>}
+              {rawRoster.length > 0 && (
+                <>
+                  <p className={css.muted}>{t('v8RawSelectHint')}</p>
+                  <ul className={css.datasetList}>
+                    {rawRoster.slice(0, 12).map(ds => (
+                      <li key={ds.path} className={css.datasetRow}>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={selectedRaw.has(ds.path)}
+                            disabled={busy || isPrepRunning}
+                            onChange={() => { toggleRawDataset(ds.path) }}
+                          />
+                          <span className={css.datasetPath}>{ds.path}</span>
+                        </label>
+                        <span className={css.datasetSize}>{formatBytes(ds.sizeBytes)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              <div className={css.formGrid}>
+                <label className={css.formField}>
+                  <span className={css.factLabel}>{t('v8PackNameLabel')}</span>
+                  <input
+                    className={css.controlInput}
+                    type="text"
+                    placeholder={t('v8PackNamePlaceholder')}
+                    value={packName}
+                    onChange={(e) => { setPackName(e.target.value) }}
+                  />
+                </label>
+                <label className={css.formField}>
+                  <span className={css.factLabel}>{t('v8ValModeLabel')}</span>
+                  <select className={css.controlInput} value={valMode} onChange={(e) => { setValMode(e.target.value as LifeV8ValMode) }}>
+                    <option value="reuse_frozen" disabled={v8.frozenRulers.length === 0}>{t('v8ValModeFrozen')}</option>
+                    <option value="split_new">{t('v8ValModeSplit')}</option>
+                  </select>
+                </label>
+                {valMode === 'reuse_frozen' && v8.frozenRulers.length > 0
+                  ? (
+                    <label className={css.formField}>
+                      <span className={css.factLabel}>{t('v8FrozenRulerLabel')}</span>
+                      <select className={css.controlInput} value={frozenValBin} onChange={(e) => { setFrozenValBin(e.target.value) }}>
+                        {v8.frozenRulers.map(r => (
+                          <option key={r.path} value={r.path}>{`${r.name} (${formatBytes(r.sizeBytes)})`}</option>
+                        ))}
+                      </select>
+                    </label>
+                  )
+                  : (
+                    <label className={css.formField}>
+                      <span className={css.factLabel}>{t('v8ValRatioLabel')}</span>
+                      <input className={css.controlInput} type="number" min={0.01} max={0.3} step={0.01} value={valRatio} onChange={(e) => { setValRatio(Math.min(0.3, Math.max(0.01, Number(e.target.value) || 0.05))) }} />
+                    </label>
+                  )}
+              </div>
+              <label className={css.checkboxRow}>
+                <input type="checkbox" checked={decontaminateAll} onChange={(e) => { setDecontaminateAll(e.target.checked) }} />
+                <span>{t('v8DecontamAllLabel')}</span>
+              </label>
+              <label className={css.checkboxRow}>
+                <input type="checkbox" checked={autoTrain} onChange={(e) => { setAutoTrain(e.target.checked) }} />
+                <span>{t('v8AutoTrainLabel')}</span>
+              </label>
+              {prep !== null && (
+                <div className={css.receiptBox}>
+                  <p className={css.trainingBadges}>
+                    <Tag tone={prep.status === 'completed' ? 'solid' : prep.status === 'failed' ? 'warning' : 'info'}>
+                      {v8StatusLabel(prep.status, t)}
+                    </Tag>
+                    <span className={css.badgeText}>{t('v8PrepareJobTitle')}</span>
+                  </p>
+                  {prep.error !== '' && <p className={css.errorLine} role="alert">{prep.error}</p>}
+                  {prep.manifest !== null && (
+                    <>
+                      <p className={css.muted}>
+                        {t('v8PrepareKept', {
+                          docs: String(prep.manifest.stats.keptTrainDocs),
+                          tokens: String(prep.manifest.stats.trainTokens),
+                        })}
+                      </p>
+                      <p className={css.muted}>
+                        {t('v8PrepareVal', {
+                          tokens: String(prep.manifest.stats.valTokens),
+                          disjoint: prep.manifest.valCtrlDisjointSeq256 ? t('v8DisjointYes') : t('v8DisjointNo'),
+                        })}
+                      </p>
+                      <p className={css.muted}>
+                        {t('v8PrepareDropped', {
+                          dup: String(prep.manifest.stats.droppedTrainDupExact + prep.manifest.stats.droppedTrainDupPrefix),
+                          leak: String(prep.manifest.stats.droppedValLeakExact + prep.manifest.stats.droppedValLeakPrefix),
+                          evalPrompt: String(prep.manifest.stats.droppedEvalPrompt),
+                          noise: String(prep.manifest.stats.droppedNoise),
+                        })}
+                      </p>
+                      {prep.manifest.frozenRulersChecked.length > 0 && (
+                        <p className={css.muted}>
+                          {t('v8PrepareRulers', { list: prep.manifest.frozenRulersChecked.join(', ') })}
+                        </p>
+                      )}
+                    </>
+                  )}
+                  {prep.autoTrainStarted && <p className={css.successLine}>{t('v8PrepareAutoStarted')}</p>}
+                  {prep.autoTrainError !== '' && <p className={css.errorLine}>{t('v8PrepareAutoError', { error: prep.autoTrainError })}</p>}
+                </div>
+              )}
+            </div>
+
+            <div className={css.organ}>
+              <h4 className={css.organTitle}>{t('v8Step2Title')}</h4>
+              <div className={css.formGrid}>
+                <label className={css.formField}>
+                  <span className={css.factLabel}>{t('v8PackLabel')}</span>
+                  {v8.packs.length === 0
+                    ? <span className={css.muted}>{t('v8NoPacks')}</span>
+                    : (
+                      <select className={css.controlInput} value={selectedPackId} onChange={(e) => { setSelectedPackId(e.target.value) }}>
+                        {v8.packs.map(p => (
+                          <option key={p.packId} value={p.packId}>
+                            {`${p.name} (${formatBytes(p.trainBytes)})`}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                </label>
+                <label className={css.formField}>
+                  <span className={css.factLabel}>{t('v8ResumeBaseLabel')}</span>
+                  <select className={css.controlInput} value={resumeCheckpoint} onChange={(e) => { setResumeCheckpoint(e.target.value) }}>
+                    <option value="">{t('v8FromZero')}</option>
+                    {v8.checkpoints.map(cp => (
+                      <option key={cp.path} value={cp.path}>{cp.path}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <div className={css.actions}>
+                <Button
+                  variant="primary"
+                  disabled={!canStartTrain}
+                  aria-busy={pending === 'startV8Training'}
+                  onClick={() => {
+                    run('startV8Training', async () => {
+                      const res = await life.startV8Training({
+                        packId: selectedPackId,
+                        ...(resumeCheckpoint === '' ? {} : { resumeCheckpoint }),
+                        device,
+                        precision,
+                        steps,
+                        batchSize,
+                        seqLen,
+                        autoGrow,
+                        r2Protocol: true,
+                        resetCorpusState: resumeCheckpoint !== '',
+                      })
+                      setV8Ack(res.message)
+                      await life.refresh().catch(() => undefined)
+                    })
+                  }}
+                >
+                  {t('v8StartTrain')}
+                </Button>
+                <Button
+                  disabled={busy || activeRun === null || !activeRun.active || activeRun.status === 'paused'}
+                  aria-busy={pending === 'pauseV8Training'}
+                  onClick={() => { run('pauseV8Training', () => life.pauseV8Training()) }}
+                >
+                  {t('v8PauseTrain')}
+                </Button>
+                <Button
+                  disabled={busy || activeRun === null || !activeRun.active || activeRun.status !== 'paused'}
+                  aria-busy={pending === 'resumeV8Training'}
+                  onClick={() => { run('resumeV8Training', () => life.resumeV8Training()) }}
+                >
+                  {t('v8ResumeTrain')}
+                </Button>
+                {confirming === 'stopV8Training' && <span className={css.confirmLine}>{t('v8ConfirmStop')}</span>}
+                <Button className={css.dangerAction} disabled={busy || !isRunActive} aria-busy={pending === 'stopV8Training'} onClick={() => { run('stopV8Training', () => life.stopV8Training()) }}>{t('v8StopTrain')}</Button>
+              </div>
+              {activeRun !== null && (
+                <div className={css.receiptBox}>
+                  <p className={css.trainingBadges}>
+                    <Tag tone={activeRun.active ? 'solid' : activeRun.status === 'failed' ? 'warning' : 'neutral'}>
+                      {v8StatusLabel(activeRun.status, t)}
+                    </Tag>
+                    <span className={css.badgeText}>{t('v8RunTitle')}</span>
+                  </p>
+                  <span
+                    className={css.progressTrack}
+                    role="progressbar"
+                    aria-label={t('v8RunTitle')}
+                    aria-valuenow={Math.round(activeRun.fraction * 100)}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                  >
+                    <span className={css.progressFill} style={{ width: `${clampPct(activeRun.fraction * 100)}%` }} />
+                  </span>
+                  <dl className={css.facts}>
+                    <Fact label={t('v8RunDeviceLabel')}>{`${activeRun.device.toUpperCase()} / ${activeRun.precision.toUpperCase()}`}</Fact>
+                    <Fact label={t('stepLabel')}>{`${activeRun.stepsDone} / ${activeRun.targetSteps}`}</Fact>
+                    <Fact label={t('v8RunValLabel')}>
+                      {activeRun.valLoss === null ? '-' : `${activeRun.valLoss.toFixed(4)} / ${activeRun.valBpb === null ? '-' : activeRun.valBpb.toFixed(4)}`}
+                    </Fact>
+                    <Fact label={t('v8RunCtrlLabel')}>
+                      {activeRun.ctrlValLoss === null ? '-' : activeRun.ctrlValLoss.toFixed(4)}
+                    </Fact>
+                    <Fact label={t('v8RunSpeedLabel')}>{t('v8BpsUnit', { count: activeRun.bps.toFixed(1) })}</Fact>
+                    <Fact label={t('v8RunParamsLabel')}>
+                      {t('v8RunParamsValue', {
+                        params: activeRun.params === null ? '-' : activeRun.params.toLocaleString(),
+                        events: String(activeRun.growthEvents),
+                      })}
+                    </Fact>
+                  </dl>
+                  {!activeRun.valCtrlDisjoint && <p className={css.muted}>{t('v8ValCtrlWarn')}</p>}
+                  {activeRun.error !== '' && <p className={css.errorLine} role="alert">{activeRun.error}</p>}
+                </div>
+              )}
+            </div>
+
+            <div className={css.organ}>
+              <h4 className={css.organTitle}>{t('v8Step3Title')}</h4>
+              <p className={css.muted}>
+                {v8.runtime.active
+                  ? t('v8RuntimeActive', { name: v8.runtime.name })
+                  : t('v8RuntimeInactive')}
+              </p>
+              {confirming === 'activateV8Checkpoint' && <p className={css.confirmLine}>{t('v8ConfirmActivate')}</p>}
+              {v8.checkpoints.length === 0
+                ? <p className={css.muted}>{t('v8NoCheckpoints')}</p>
+                : (
+                  <ul className={css.datasetList}>
+                    {v8.checkpoints.map((cp) => {
+                      const isLive = v8.runtime.active && v8.runtime.checkpointPath.endsWith(cp.path)
+                      return (
+                        <li key={cp.path} className={css.v8CheckpointRow}>
+                          <span className={css.datasetPath}>
+                            {cp.path}
+                            {isLive && <> <Tag tone="solid">{t('artifactsActiveBadge')}</Tag></>}
+                          </span>
+                          <span className={css.datasetSize}>{formatBytes(cp.sizeBytes)}</span>
+                          <Button
+                            disabled={busy || isLive}
+                            aria-busy={pending === 'activateV8Checkpoint'}
+                            onClick={() => {
+                              run('activateV8Checkpoint', async () => {
+                                const res = await life.activateV8Checkpoint({
+                                  checkpointPath: cp.path,
+                                  device: hw.cudaAvailable && device !== 'cpu' ? 'cuda' : 'cpu',
+                                })
+                                setV8Ack(res.message)
+                                await life.refresh().catch(() => undefined)
+                              })
+                            }}
+                          >
+                            {t('v8Activate')}
+                          </Button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+            </div>
+            {v8Ack !== null && <p className={css.successLine}>{v8Ack}</p>}
+          </>
+        )}
+    </details>
   )
 }
 

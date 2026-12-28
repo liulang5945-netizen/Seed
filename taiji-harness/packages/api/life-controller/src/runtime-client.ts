@@ -37,6 +37,20 @@ import type {
   LifeTrainStartRequest,
   LifeUploadDatasetRequest,
   LifeUploadKnowledgeRequest,
+  LifeV8ActivateRequest,
+  LifeV8AutoTrainConfig,
+  LifeV8CheckpointView,
+  LifeV8ComputePreset,
+  LifeV8HardwareView,
+  LifeV8PackStatsView,
+  LifeV8PackView,
+  LifeV8PipelineView,
+  LifeV8PrepareCorpusRequest,
+  LifeV8PrepareJobView,
+  LifeV8RulerView,
+  LifeV8RunView,
+  LifeV8RuntimeView,
+  LifeV8StartTrainingRequest,
   LifeWorkbenchView,
 } from './types.ts'
 
@@ -60,6 +74,13 @@ const KNOWLEDGE_FILE_PATH = '/api/rag/file'
 const LEGACY_LIFE_START_PATH = '/api/taiji/life/start'
 const LEGACY_LIFE_STOP_PATH = '/api/taiji/life/stop'
 const LEGACY_LIFE_ACTION_PATH = '/api/taiji/life/action'
+const V8_STATUS_PATH = '/api/train/v8/status'
+const V8_PREPARE_CORPUS_PATH = '/api/train/v8/prepare_corpus'
+const V8_START_PATH = '/api/train/v8/start'
+const V8_PAUSE_PATH = '/api/train/v8/pause'
+const V8_RESUME_PATH = '/api/train/v8/resume'
+const V8_STOP_PATH = '/api/train/v8/stop'
+const V8_ACTIVATE_PATH = '/api/taiji/ops/v8/activate'
 
 /** Runtime address, timeout, and roster bound after schema defaults. */
 export interface LifeRuntimeOptions {
@@ -182,6 +203,12 @@ export class LifeRuntimeClient {
     const artifacts = runtime === 'down'
       ? undefined
       : await this.readArtifacts(signal, unavailable)
+    // The V8 Stage-1 closed-loop pipeline is optional: older runtimes or test
+    // stubs that answer 404 or omit the schema keep `v8Pipeline` absent without
+    // polluting `unavailable`.
+    const v8Pipeline = runtime === 'down'
+      ? undefined
+      : await this.readV8Pipeline(signal)
     const source = lifeSource(status?.body)
 
     return {
@@ -204,6 +231,7 @@ export class LifeRuntimeClient {
       ...(knowledgeReading === undefined ? {} : { knowledge: knowledgeReading }),
       ...(consolidationReading === undefined ? {} : { consolidation: consolidationReading }),
       ...(artifacts === undefined ? {} : { artifacts }),
+      ...(v8Pipeline === undefined ? {} : { v8Pipeline }),
       availability: {
         runtime,
         legacy: legacy.state,
@@ -302,6 +330,73 @@ export class LifeRuntimeClient {
    */
   trainStop(signal: AbortSignal): Promise<LifeControlValue> {
     return this.command('/api/train/stop', signal)
+  }
+
+  /**
+   * Deduplicate, decontaminate against frozen rulers, and pack raw datasets for V8.
+   * @param request - raw dataset selection, validation strategy, and optional auto-train settings.
+   * @param signal - caller lifetime.
+   * @returns the runtime's acceptance message.
+   */
+  async prepareV8Corpus(request: LifeV8PrepareCorpusRequest, signal: AbortSignal): Promise<LifeControlValue> {
+    const reply = await this.send(V8_PREPARE_CORPUS_PATH, v8PrepareBody(request), signal)
+    return controlValue(reply)
+  }
+
+  /**
+   * Start a managed local Taiji V8 Stage-1 training run (CPU or CUDA).
+   * @param request - pack or bin paths, compute device/precision, and hyperparameters.
+   * @param signal - caller lifetime.
+   * @returns the runtime's acceptance message.
+   */
+  async startV8Training(request: LifeV8StartTrainingRequest, signal: AbortSignal): Promise<LifeControlValue> {
+    const reply = await this.send(V8_START_PATH, v8StartBody(request), signal)
+    return controlValue(reply)
+  }
+
+  /**
+   * Pause the active local V8 Stage-1 training run.
+   * @param signal - caller lifetime.
+   * @returns the runtime's message.
+   */
+  pauseV8Training(signal: AbortSignal): Promise<LifeControlValue> {
+    return this.command(V8_PAUSE_PATH, signal)
+  }
+
+  /**
+   * Resume a paused local V8 Stage-1 training run.
+   * @param signal - caller lifetime.
+   * @returns the runtime's message.
+   */
+  resumeV8Training(signal: AbortSignal): Promise<LifeControlValue> {
+    return this.command(V8_RESUME_PATH, signal)
+  }
+
+  /**
+   * Gracefully stop the active local V8 Stage-1 training run after saving `latest_v8.pt`.
+   * @param signal - caller lifetime.
+   * @returns the runtime's message.
+   */
+  stopV8Training(signal: AbortSignal): Promise<LifeControlValue> {
+    return this.command(V8_STOP_PATH, signal)
+  }
+
+  /**
+   * Activate a trained Taiji V8 living checkpoint inside the runtime.
+   * @param request - project-relative checkpoint path and optional device/subjectId.
+   * @param signal - caller lifetime.
+   * @returns the runtime's acceptance message.
+   */
+  async activateV8Checkpoint(request: LifeV8ActivateRequest, signal: AbortSignal): Promise<LifeControlValue> {
+    const reply = await this.send(V8_ACTIVATE_PATH, {
+      checkpoint_path: request.checkpointPath,
+      device: request.device ?? 'cpu',
+      ...(request.subjectId === undefined ? {} : { subject_id: request.subjectId }),
+    }, signal)
+    if (reply.status >= 200 && reply.status < 300) {
+      return { message: text(reply.body, 'message') || `已激活 V8 检查点 ${request.checkpointPath}` }
+    }
+    return controlValue(reply)
   }
 
   /**
@@ -549,6 +644,17 @@ export class LifeRuntimeClient {
     }
   }
 
+  private async readV8Pipeline(signal: AbortSignal): Promise<LifeV8PipelineView | undefined> {
+    try {
+      const reply = await this.read(V8_STATUS_PATH, signal)
+      if (reply.status !== 200) return undefined
+      if (text(reply.body, 'schema') !== 'taiji-v8-pipeline-v1') return undefined
+      return v8PipelineView(reply.body)
+    } catch {
+      return undefined
+    }
+  }
+
   private async readGated(
     path: string,
     signal: AbortSignal,
@@ -609,7 +715,7 @@ function lifeSource(body: unknown): LifeSource {
   const life = object(body, 'life')
   if (life === undefined) return 'absent'
   const status = text(life, 'status')
-  if (status === 'seed') return 'native'
+  if (status === 'seed' || status === 'taiji-v8') return 'native'
   return status === 'ok' ? 'legacy' : 'absent'
 }
 
@@ -668,7 +774,7 @@ function lifeView(body: unknown): LifeLifeView | undefined {
   if (life === undefined) return undefined
   const status = text(life, 'status')
   const needs = numericMap(life['needs'])
-  if (status === 'seed') {
+  if (status === 'seed' || status === 'taiji-v8') {
     if (!flag(life, 'is_running')) return { isRunning: false }
     const native: LifeNativeView = {
       tick: number(life, 'tick'),
@@ -778,6 +884,246 @@ function passReportView(report: Record<string, unknown>, spec: Record<string, un
     weaknesses: stringList(report['weaknesses']),
     notes: stringList(report['notes']),
     workbenchCapabilities: number(value(value(report, 'projection'), 'by_source'), 'workbench_capabilities'),
+  }
+}
+
+/** Optional auto-train request body converted to runtime snake_case. */
+function v8AutoTrainBody(cfg: LifeV8AutoTrainConfig): Record<string, unknown> {
+  return {
+    ...(cfg.resumeCheckpoint === undefined ? {} : { resume_checkpoint: cfg.resumeCheckpoint }),
+    ...(cfg.device === undefined ? {} : { device: cfg.device }),
+    ...(cfg.precision === undefined ? {} : { precision: cfg.precision }),
+    ...(cfg.steps === undefined ? {} : { steps: cfg.steps }),
+    ...(cfg.batchSize === undefined ? {} : { batch_size: cfg.batchSize }),
+    ...(cfg.seqLen === undefined ? {} : { seq_len: cfg.seqLen }),
+    ...(cfg.lr === undefined ? {} : { lr: cfg.lr }),
+    ...(cfg.minLr === undefined ? {} : { min_lr: cfg.minLr }),
+    ...(cfg.warmupSteps === undefined ? {} : { warmup_steps: cfg.warmupSteps }),
+    ...(cfg.evalEvery === undefined ? {} : { eval_every: cfg.evalEvery }),
+    ...(cfg.valBatches === undefined ? {} : { val_batches: cfg.valBatches }),
+    ...(cfg.autoGrow === undefined ? {} : { auto_grow: cfg.autoGrow }),
+    ...(cfg.growMaxParams === undefined ? {} : { grow_max_params: cfg.growMaxParams }),
+    ...(cfg.r2Protocol === undefined ? {} : { r2_protocol: cfg.r2Protocol }),
+    ...(cfg.resetCorpusState === undefined ? {} : { reset_corpus_state: cfg.resetCorpusState }),
+    ...(cfg.runName === undefined ? {} : { run_name: cfg.runName }),
+  }
+}
+
+/** Request body for `POST /api/train/v8/prepare_corpus`. */
+function v8PrepareBody(request: LifeV8PrepareCorpusRequest): Record<string, unknown> {
+  return {
+    datasets: [...request.datasets],
+    ...(request.packName === undefined ? {} : { pack_name: request.packName }),
+    ...(request.valMode === undefined ? {} : { val_mode: request.valMode }),
+    ...(request.frozenValBin === undefined ? {} : { frozen_val_bin: request.frozenValBin }),
+    ...(request.decontaminateAllRulers === undefined ? {} : { decontaminate_all_rulers: request.decontaminateAllRulers }),
+    ...(request.valRatio === undefined ? {} : { val_ratio: request.valRatio }),
+    sync: false,
+    ...(request.autoTrain === undefined ? {} : { auto_train: v8AutoTrainBody(request.autoTrain) }),
+  }
+}
+
+/** Request body for `POST /api/train/v8/start`. */
+function v8StartBody(request: LifeV8StartTrainingRequest): Record<string, unknown> {
+  return {
+    ...(request.packId === undefined ? {} : { pack_id: request.packId }),
+    ...(request.trainBin === undefined ? {} : { train_bin: request.trainBin }),
+    ...(request.valBin === undefined ? {} : { val_bin: request.valBin }),
+    ...(request.resumeCheckpoint === undefined ? {} : { resume_checkpoint: request.resumeCheckpoint }),
+    ...(request.device === undefined ? {} : { device: request.device }),
+    ...(request.precision === undefined ? {} : { precision: request.precision }),
+    ...(request.steps === undefined ? {} : { steps: request.steps }),
+    ...(request.batchSize === undefined ? {} : { batch_size: request.batchSize }),
+    ...(request.seqLen === undefined ? {} : { seq_len: request.seqLen }),
+    ...(request.lr === undefined ? {} : { lr: request.lr }),
+    ...(request.minLr === undefined ? {} : { min_lr: request.minLr }),
+    ...(request.warmupSteps === undefined ? {} : { warmup_steps: request.warmupSteps }),
+    ...(request.evalEvery === undefined ? {} : { eval_every: request.evalEvery }),
+    ...(request.valBatches === undefined ? {} : { val_batches: request.valBatches }),
+    ...(request.autoGrow === undefined ? {} : { auto_grow: request.autoGrow }),
+    ...(request.growMaxParams === undefined ? {} : { grow_max_params: request.growMaxParams }),
+    ...(request.r2Protocol === undefined ? {} : { r2_protocol: request.r2Protocol }),
+    ...(request.resetCorpusState === undefined ? {} : { reset_corpus_state: request.resetCorpusState }),
+    ...(request.runName === undefined ? {} : { run_name: request.runName }),
+  }
+}
+
+function v8PresetView(raw: unknown, fallbackDevice: 'cpu' | 'cuda'): LifeV8ComputePreset {
+  const dev = text(raw, 'device') === 'cuda' ? 'cuda' : fallbackDevice
+  const prec = text(raw, 'precision') === 'bf16' ? 'bf16' : 'fp32'
+  return {
+    device: dev,
+    precision: prec,
+    bf16: flag(raw, 'bf16'),
+    tf32: flag(raw, 'tf32'),
+    threads: number(raw, 'threads'),
+    batchSize: number(raw, 'batch_size'),
+    seqLen: number(raw, 'seq_len'),
+    steps: number(raw, 'steps'),
+    evalEvery: number(raw, 'eval_every'),
+    valBatches: number(raw, 'val_batches'),
+    lr: number(raw, 'lr'),
+    minLr: number(raw, 'min_lr'),
+    warmupSteps: number(raw, 'warmup_steps'),
+  }
+}
+
+function v8HardwareView(raw: unknown): LifeV8HardwareView {
+  const presets = object(raw, 'presets')
+  return {
+    cpuCores: number(raw, 'cpu_cores'),
+    ramGb: number(raw, 'ram_gb'),
+    cudaAvailable: flag(raw, 'cuda_available'),
+    gpuName: text(raw, 'gpu_name'),
+    vramGb: number(raw, 'vram_gb'),
+    cudaCapability: text(raw, 'cuda_capability'),
+    cudaBf16Supported: flag(raw, 'cuda_bf16_supported'),
+    cudaTf32Supported: flag(raw, 'cuda_tf32_supported'),
+    cpuBf16Supported: flag(raw, 'cpu_bf16_supported'),
+    recommendedDevice: text(raw, 'recommended_device') === 'cuda' ? 'cuda' : 'cpu',
+    presets: {
+      cpu: v8PresetView(presets?.['cpu'], 'cpu'),
+      cuda: v8PresetView(presets?.['cuda'], 'cuda'),
+    },
+  }
+}
+
+function v8PackStatsView(raw: unknown): LifeV8PackStatsView {
+  return {
+    rawDocs: number(raw, 'raw_docs'),
+    droppedShort: number(raw, 'dropped_short'),
+    droppedNoise: number(raw, 'dropped_noise'),
+    droppedEvalPrompt: number(raw, 'dropped_eval_prompt'),
+    droppedValLeakExact: number(raw, 'dropped_val_leak_exact'),
+    droppedValLeakPrefix: number(raw, 'dropped_val_leak_prefix'),
+    droppedTrainDupExact: number(raw, 'dropped_train_dup_exact'),
+    droppedTrainDupPrefix: number(raw, 'dropped_train_dup_prefix'),
+    keptTrainDocs: number(raw, 'kept_train_docs'),
+    keptValDocs: number(raw, 'kept_val_docs'),
+    trainTokens: number(raw, 'train_tokens'),
+    valTokens: number(raw, 'val_tokens'),
+  }
+}
+
+function v8PackView(raw: unknown): LifeV8PackView {
+  return {
+    packId: text(raw, 'pack_id'),
+    name: text(raw, 'name'),
+    createdAtUtc: text(raw, 'created_at_utc'),
+    sourceDatasets: stringList(value(raw, 'source_datasets')),
+    valMode: text(raw, 'val_mode'),
+    trainBin: text(raw, 'train_bin'),
+    valBin: text(raw, 'val_bin'),
+    trainBytes: number(raw, 'train_bytes'),
+    valBytes: number(raw, 'val_bytes'),
+    trainTokens: number(raw, 'train_tokens'),
+    valTokens: number(raw, 'val_tokens'),
+    frozenRulersChecked: stringList(value(raw, 'frozen_rulers_checked')),
+    valCtrlDisjointSeq256: flag(raw, 'val_ctrl_disjoint_seq256'),
+    valCtrlDisjointSeq512: flag(raw, 'val_ctrl_disjoint_seq512'),
+    deletable: flag(raw, 'deletable'),
+    stats: v8PackStatsView(object(raw, 'stats')),
+  }
+}
+
+function v8PrepareJobView(raw: unknown): LifeV8PrepareJobView {
+  const manifestRaw = object(raw, 'manifest')
+  return {
+    jobId: text(raw, 'job_id'),
+    status: text(raw, 'status'),
+    startedAtUtc: text(raw, 'started_at_utc'),
+    finishedAtUtc: text(raw, 'finished_at_utc'),
+    datasets: stringList(value(raw, 'datasets')),
+    valMode: text(raw, 'val_mode'),
+    manifest: manifestRaw === undefined ? null : v8PackView(manifestRaw),
+    error: text(raw, 'error'),
+    autoTrainStarted: flag(raw, 'auto_train_started'),
+    autoTrainError: text(raw, 'auto_train_error'),
+  }
+}
+
+function v8RunView(raw: unknown): LifeV8RunView {
+  return {
+    runId: text(raw, 'run_id'),
+    status: text(raw, 'status'),
+    active: flag(raw, 'active'),
+    pid: number(raw, 'pid'),
+    packId: text(raw, 'pack_id'),
+    outDir: text(raw, 'out_dir'),
+    device: text(raw, 'device') === 'cuda' ? 'cuda' : 'cpu',
+    precision: text(raw, 'precision') === 'bf16' ? 'bf16' : 'fp32',
+    deviceReason: text(raw, 'device_reason'),
+    batchSize: number(raw, 'batch_size'),
+    seqLen: number(raw, 'seq_len'),
+    targetSteps: number(raw, 'target_steps'),
+    startStep: number(raw, 'start_step'),
+    step: number(raw, 'step'),
+    stepsDone: number(raw, 'steps_done'),
+    fraction: number(raw, 'fraction'),
+    elapsedS: number(raw, 'elapsed_s'),
+    etaS: optionalNumber(raw, 'eta_s') ?? null,
+    bps: number(raw, 'bps'),
+    trainLoss: optionalNumber(raw, 'train_loss') ?? null,
+    valLoss: optionalNumber(raw, 'val_loss') ?? null,
+    valBpb: optionalNumber(raw, 'val_bpb') ?? null,
+    ctrlValLoss: optionalNumber(raw, 'ctrl_val_loss') ?? null,
+    bestValLoss: optionalNumber(raw, 'best_val_loss') ?? null,
+    params: optionalNumber(raw, 'params') ?? null,
+    growthEvents: number(raw, 'growth_events'),
+    valCtrlDisjoint: flag(raw, 'val_ctrl_disjoint'),
+    bestCheckpoint: text(raw, 'best_checkpoint'),
+    latestCheckpoint: text(raw, 'latest_checkpoint'),
+    startedAtUtc: text(raw, 'started_at_utc'),
+    finishedAtUtc: text(raw, 'finished_at_utc'),
+    exitCode: optionalNumber(raw, 'exit_code') ?? null,
+    error: text(raw, 'error'),
+  }
+}
+
+function v8RulerView(raw: unknown): LifeV8RulerView {
+  return {
+    path: text(raw, 'path'),
+    name: text(raw, 'name'),
+    sizeBytes: number(raw, 'size_bytes'),
+    tokenCount: number(raw, 'token_count'),
+    modifiedUtc: text(raw, 'modified_utc'),
+  }
+}
+
+function v8CheckpointView(raw: unknown): LifeV8CheckpointView {
+  return {
+    path: text(raw, 'path'),
+    name: text(raw, 'name'),
+    group: text(raw, 'group'),
+    sizeBytes: number(raw, 'size_bytes'),
+    mtimeEpoch: number(raw, 'mtime_epoch'),
+  }
+}
+
+function v8RuntimeView(raw: unknown): LifeV8RuntimeView {
+  return {
+    active: flag(raw, 'active'),
+    name: text(raw, 'name'),
+    checkpointPath: text(raw, 'checkpoint_path'),
+    parameters: number(raw, 'parameters'),
+  }
+}
+
+/** Full projection from `GET /api/train/v8/status`. */
+function v8PipelineView(body: unknown): LifeV8PipelineView {
+  const rulersRaw = value(body, 'frozen_rulers')
+  const packsRaw = value(body, 'packs')
+  const ckptsRaw = value(body, 'checkpoints')
+  const prepRaw = object(body, 'prepare_job')
+  const runRaw = object(body, 'run')
+  return {
+    hardware: v8HardwareView(object(body, 'hardware')),
+    frozenRulers: Array.isArray(rulersRaw) ? rulersRaw.map(v8RulerView) : [],
+    packs: Array.isArray(packsRaw) ? packsRaw.map(v8PackView) : [],
+    prepareJob: prepRaw === undefined ? null : v8PrepareJobView(prepRaw),
+    run: runRaw === undefined ? null : v8RunView(runRaw),
+    checkpoints: Array.isArray(ckptsRaw) ? ckptsRaw.map(v8CheckpointView) : [],
+    runtime: v8RuntimeView(object(body, 'runtime')),
   }
 }
 
