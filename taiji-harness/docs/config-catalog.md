@@ -236,7 +236,7 @@ export interface Config {
 }
 ```
 
-Source: [`packages/api/life-controller/src/index.ts:43`](../packages/api/life-controller/src/index.ts)
+Source: [`packages/api/life-controller/src/index.ts:46`](../packages/api/life-controller/src/index.ts)
 
 <a id="taijidsh-api-session-controller"></a>
 

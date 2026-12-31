@@ -8,11 +8,24 @@
 
 ![态极 V8 260k 因果消融验证](design/v8_260k_causal_ablation.svg)
 
-## 260k 里程碑：在线生长的因果消融验证
+## 547k 主线发布：持续在线生长至 8.35M
 
-从零反向传播的语料解析种子（**1.21M** 参数）出发，单一连续谱系（`taiji/v8`）历经本地 CPU 训练（**3.66M** @ `231,845` 步）与 Colab L4 续训，自然生长至 **4.84M**（`4,836,336` 参数 @ `260,160` 步，`best_v8.pt`）：期间完成 **3 次在线结构生长**（`bus_dim: 160→192`、`group_units: 176→182`、`work_buffer_cap: 64→96`），**0 次无效罚分 / 0 轴锁定**，且 **182/182 全部单元保持未饱和**（`mean tanh' = 0.802–0.882`）。
+从零反向传播的语料解析种子（**1.21M** 参数）出发，单一连续谱系（`taiji/v8`）历经本地 CPU 训练（**3.66M** @ `231,845` 步）、Colab L4 续训（**4.84M** @ `260,160` 步）、Colab T4（`v12.1` 均衡中文续训）以及魔搭 A10/ROCm Stage 3 冷却，自然生长至 **8.35M**（`8,352,068` 参数 @ `547,217` 步，`best_v8.pt`）：期间累计完成 **50 次在线结构生长**（覆盖 7 个轴：`units: 29, expr_layer: 4, serial_stage: 4, bus_dim: 4, window: 3, evidence_head: 4, cog_dim: 2`），**0 轴锁定**（`axis_ineffective.evidence_head = 1`）。
 
-### `best_v8.pt`（`4.84M @ 260,160`）核心因果消融
+- **当前拓扑（`8,352,068` 参数 @ `547,217`）**：`d_model = 224`（`7` 头 × `32`，`d_ref = 224.0`），`d_cog = 112`，`group_units = [31, 45, 55, 71]`（共 `202` 单元），`n_serial_stages = 5`（`gates = [1.0, 1.0, 1.0, 1.0, 0.6776]`），`n_expr_layers = 5`，`n_evidence_heads = 3`，`work_buffer_cap = 128`（`window_tail_start = 96`，`window_tail_gate = 1.0`）。
+
+### 6 标尺基准读数（`best_v8.pt`，`8.35M @ 547,217`）
+
+- **验证集 BPB**：`val_primary (v12.1) = 1.8218`（`seq 128→256→512→1024: 2.0311 → 1.9104 → 1.8401 → 1.7919`），`val_v12 = 1.8442`，`val_v11 = 1.8383`，`val_v10 = 1.7042`（较 `260k` 的 `1.8244` 下降 `-0.1202`），`val_v9_clean = 1.8118`（`seq 128→1024: 2.0649 → 1.9772 → 1.9083 → 1.8275`），`val_v7 = 2.1334`（较 `260k` 的 `2.1769` 下降 `-0.0435`）。
+- **上下文精确复制增益（BPB）**：`gap_75 = +0.8375`，`gap_147 = +0.7035`，`gap_219 = +0.6733`（窗口扩至 `128` 后较 `260k` 的 `+0.1880` 跃升 `+0.4853`）。
+- **6 领域探针（BPB）**：`modern_zh = 1.3011`，`qa_dialogue = 1.8563`，`math_logic = 1.3760`，`python_code = 0.7075`，`english = 1.3894`，`classical_zh = 2.5174`。
+- **子系统读数**：证据检索 `cross_topic_margin = 0.5688`（`discrimination_margin = 0.2138`）；世界预测 `cos_next = 0.8718`（`mse_next = 0.00681`，`mse_copy_u0 = 0.00454`）。
+
+## 历史 260k 里程碑：在线生长的因果消融验证
+
+在早期的 **4.84M** 里程碑（`4,836,336` 参数 @ `260,160` 步，历史归档 Release [`v8-260k-4.84m`](https://github.com/liulang5945-netizen/Seed/releases/tag/v8-260k-4.84m)）上，期间完成 **3 次在线结构生长**（`bus_dim: 160→192`、`group_units: 176→182`、`work_buffer_cap: 64→96`），**0 次无效罚分 / 0 轴锁定**，且 **182/182 全部单元保持未饱和**（`mean tanh' = 0.802–0.882`）。
+
+### 归档 `260k` 检查点（`4.84M @ 260,160`）核心因果消融
 
 | 消融操作 | 改动内容 | `val_v10` ΔBPB | `val_v9_clean` ΔBPB | 功能实测影响 |
 | --- | --- | ---: | ---: | --- |
@@ -21,20 +34,20 @@
 | `expr_layer[3] → 0` | 置零第 4 层 GatedDeltaNet 表达层 | **+0.4567** | **+0.3128** | 证实顶层表达平面高度承重 |
 | `serial_stage[3] → 0 / 1` | 扰动学到的门控值（`0.3438`） | +0.0364 / +0.1051 | +0.0250 / +0.1018 | 双向扰动均变差，处于严格内部最优点 |
 
-### 基准读数（`best_v8.pt`，`4.84M @ 260,160`）
+### 归档 `260k` 基准读数（`4.84M @ 260,160`）
 
-- **验证集 BPB**：`val_v10 = 1.8244`（随上下文单调改善，`seq 128→1024: 1.9841 → 1.8083 → 1.7528 → 1.7482`），`val_v9_clean = 1.8043`，`val_v9_old = 1.7171`，`val_v7 = 2.1769`。
+- **验证集 BPB**：`val_v10 = 1.8244`（`seq 128→1024: 1.9841 → 1.8083 → 1.7528 → 1.7482`），`val_v9_clean = 1.8043`，`val_v9_old = 1.7171`，`val_v7 = 2.1769`。
 - **上下文精确复制增益（BPB）**：`gap_75 = +0.6913`，`gap_147 = +0.6866`，`gap_219 = +0.1880`，`gap_363 = +0.1379`，`gap_507 = +0.0927`。
 - **子系统读数**：证据检索 `cross_topic_margin = 0.7802`（`discrimination_margin = 0.2137`）；`val_v9_clean` 世界预测 `mean32_cos_z = 0.9206`（`mse = 0.02667`）。
 
 ### 踩坑记录（近期反面实证）
 
-在 `260k` 基础上进行的 6,056 步 `Route A` 隔离微调（`@266,215`）证实：混入约 10% 干净代码可将 `python_code` 探针 BPB 大幅压低 **`-0.4540`**（`2.1550 → 1.7010`），但重复摄入模板化合成算术题导致严重的模板过拟合（`math_logic` BPB 从 `1.4821` 恶化至 `2.0205`）并引起 `val_v10` 遗忘（`1.8244 → 1.8804`）。因此主线明确回退至 `260k`，并在当前正在进行的 2B-token `v11` 长训语料中彻底清除了模板化算术数据。
+在 `260k` 基础上进行的 6,056 步 `Route A` 隔离微调（`@266,215`）证实：混入约 10% 干净代码可将 `python_code` 探针 BPB 大幅压低 **`-0.4540`**（`2.1550 → 1.7010`），但重复摄入模板化合成算术题导致严重的模板过拟合（`math_logic` BPB 从 `1.4821` 恶化至 `2.0205`）并引起 `val_v10` 遗忘（`1.8244 → 1.8804`）。因此后续 `v11`/`v12.1` 扩训语料彻底清除了模板化合成算术数据。
 
 ## 设计理念与明确的非目标（Non-Goals）
 
 - **单一个体持续演进，而非固定终点省算力**：主流模型生长研究（如 Gstack）瞄准的是固定目标规模下的预训练 FLOPs 提速；态极刻意**不以“比静态大初始化从零训练更省算力”为目标**，核心验证的是单一个体在不重启、不丢弃记忆的前提下，能否持续长出新容量并突破上一阶段的表达上限。
-- **当前能力边界**：`4.84M` 字节级权重是用于研究在线结构生长与多时间尺度动力学的研究型检查点，**不是**可用的通用对话模型。开放域中文对话、稳定多步推理、超出 `1024` 字节窗口的长程泛化，以及跨数量级生长（`10M–30M+`）仍在进行中。
+- **当前能力边界**：`8.35M` 字节级权重是用于研究在线结构生长与多时间尺度动力学的研究型检查点，**不是**可用的通用对话模型。开放域中文对话、稳定多步推理、超出 `1024` 字节窗口的长程泛化，以及跨数量级生长（`10M–30M+`）仍在进行中。
 
 ## 快速开始（1 分钟复现评测）
 
@@ -47,17 +60,17 @@ python -m pip install -e ".[dev]"
 python -m pytest tests/seed/test_project_identity.py -q
 ```
 
-### 1. 下载并复现 `260k`（`4.84M`）公开发布权重
+### 1. 下载并复现 `547k`（`8.35M`）公开发布权重
 
-从 [`v8-260k-4.84m` GitHub Release](https://github.com/liulang5945-netizen/Seed/releases/tag/v8-260k-4.84m) 下载 `best_v8.pt`（`56.77 MB`），无需私有训练语料即可直接在 CPU 上运行内置的复制增益、6 领域探针、证据检索与字节级生成评测：
+从 [`v8-547k-8.35m` GitHub Release](https://github.com/liulang5945-netizen/Seed/releases/tag/v8-547k-8.35m) 下载 `best_v8.pt`（`90.09 MiB` / `94.46 MB`），无需私有训练语料即可直接在 CPU 上运行内置的复制增益、6 领域探针、证据检索与字节级生成评测：
 
 ```bash
-mkdir -p data/v8_stage1_l4_v10
-curl -L -o data/v8_stage1_l4_v10/best_v8.pt \
-  https://github.com/liulang5945-netizen/Seed/releases/download/v8-260k-4.84m/best_v8.pt
+mkdir -p data/v8_stage1_ms_s3_cool
+curl -L -o data/v8_stage1_ms_s3_cool/best_v8.pt \
+  https://github.com/liulang5945-netizen/Seed/releases/download/v8-547k-8.35m/best_v8.pt
 
 python -m scripts.training.eval_v8_capability_suite \
-  --ckpt data/v8_stage1_l4_v10/best_v8.pt \
+  --ckpt data/v8_stage1_ms_s3_cool/best_v8.pt \
   --seed 42
 ```
 
@@ -67,7 +80,7 @@ python -m scripts.training.eval_v8_capability_suite \
 import torch
 from taiji.v8 import TaijiEventGraphV8
 
-ck = torch.load("data/v8_stage1_l4_v10/best_v8.pt", map_location="cpu", weights_only=False)
+ck = torch.load("data/v8_stage1_ms_s3_cool/best_v8.pt", map_location="cpu", weights_only=False)
 model = TaijiEventGraphV8.from_capsule(ck["capsule"], device="cpu").eval()
 print(model.topology_summary())
 ```

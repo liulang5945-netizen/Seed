@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Seed 为态极（Taiji）原生字节级认知模型提供运行时、训练协议与因果评测套件。V8 事件图在 260k 步自然生长到 4.84M 参数，3 次在线结构生长零罚分、182/182 单元未饱和，并已公开权重。">
+  <meta name="description" content="Seed 为态极（Taiji）原生字节级认知模型提供运行时、训练协议与因果评测套件。V8 事件图在 547k 步自然生长到 8.35M 参数，累计 50 次在线结构生长、0 轴锁定，并已公开权重。">
   <meta name="theme-color" content="#173f32">
   <link rel="canonical" href="https://taij-seed-liulang.traesite.cn/">
   <title>Seed × 态极 — 让智能继续生长</title>
@@ -487,11 +487,11 @@
             <a data-i18n-html="hero.btn1" class="button button-primary" href="https://github.com/liulang5945-netizen/Seed" target="_blank" rel="noreferrer">查看 GitHub 仓库 <span class="arrow" aria-hidden="true">↗</span></a>
             <a data-i18n-html="hero.btn2" class="button button-ghost" href="#positioning">这个项目在做什么 <span aria-hidden="true">→</span></a>
           </div>
-          <div data-i18n-html="hero.note" class="hero-note"><span class="status-dot"></span>MIT + NO CLAUDE（MITNC-1.0）· 主线 <code>taiji/v8</code> · 260k 步自然生长至 4.84M 参数，权重已公开</div>
+          <div data-i18n-html="hero.note" class="hero-note"><span class="status-dot"></span>MIT + NO CLAUDE（MITNC-1.0）· 主线 <code>taiji/v8</code> · 547k 步自然生长至 8.35M 参数，权重已公开</div>
         </div>
 
         <div class="living-system" aria-label="纯字节感知、共享加法事件总线、可撤销证据记忆与五轴零扰动生长循环示意图">
-          <div class="system-top"><span>TAIJI EVENT GRAPH V8 / 01</span><span>260K · 4.84M PARAMS</span></div>
+          <div class="system-top"><span>TAIJI EVENT GRAPH V8 / 01</span><span>547K · 8.35M PARAMS</span></div>
           <div class="orbit-stage">
             <div class="orbit orbit-one"></div>
             <div class="orbit orbit-two"></div>
@@ -510,23 +510,23 @@
             <div class="feed-row"><span class="feed-index">01</span><span data-i18n="hero.feed.1">原始 UTF-8 字节流直接进入模型 · 无分词器</span><time>BYTE</time></div>
             <div class="feed-row"><span class="feed-index">02</span><span data-i18n="hero.feed.2">四个连续时间事件组 τ ∈ {0.1, 1, 10, 100} · 跨事件持久状态</span><time>STATE</time></div>
             <div class="feed-row"><span class="feed-index">03</span><span data-i18n="hero.feed.3">因果深度卷积 + Chunkwise-WY GatedDeltaNet 表达平面</span><time>EXPR</time></div>
-            <div class="feed-row"><span class="feed-index">04</span><span data-i18n="hero.feed.4">训练中在线生长 3 次 · 0 罚分 · 0 轴锁定</span><time>GROW</time></div>
+            <div class="feed-row"><span class="feed-index">04</span><span data-i18n="hero.feed.4">训练中在线生长 50 次 · 覆盖 7 轴 · 0 轴锁定</span><time>GROW</time></div>
           </div>
         </div>
 
         <div class="hero-stats">
-          <div class="stat"><strong>4.84M</strong><span data-i18n="hero.stat.1">参数 @ 260,160 步（1.21M 语料解析种子起步）</span></div>
-          <div class="stat"><strong>03</strong><span data-i18n="hero.stat.2">次在线结构生长（总线 160→192 · 单元 176→182 · 窗口 64→96）</span></div>
-          <div class="stat"><strong>182</strong><span data-i18n="hero.stat.3">/182 单元保持未饱和（mean tanh′ = 0.802–0.882）</span></div>
-          <div class="stat"><strong>1.82</strong><span data-i18n="hero.stat.4">val_v10 bpb（seq 128→1024 单调降至 1.7482）</span></div>
+          <div class="stat"><strong>8.35M</strong><span data-i18n="hero.stat.1">参数 @ 547,217 步（1.21M 语料解析种子起步）</span></div>
+          <div class="stat"><strong>50</strong><span data-i18n="hero.stat.2">次在线结构生长（7 轴扩增 · 0 轴锁定）</span></div>
+          <div class="stat"><strong>128</strong><span data-i18n="hero.stat.3">工作记忆窗口（gap_219 复制增益 +0.6733）</span></div>
+          <div class="stat"><strong>1.70</strong><span data-i18n="hero.stat.4">val_v10 bpb（较 260k 的 1.8244 降至 1.7042）</span></div>
         </div>
       </div>
     </section>
 
     <div class="word-stream" aria-hidden="true">
       <div class="stream-track">
-        <span>RAW UTF-8 BYTES</span><i></i><span>CONTINUOUS-TIME EVENT CORE</span><i></i><span>GATEDDELTANET EXPRESSION PLANE</span><i></i><span>ONLINE STRUCTURAL GROWTH</span><i></i><span>260K · 4.84M PARAMS</span><i></i><span>TAIJI EVENT GRAPH V8</span><i></i>
-        <span>RAW UTF-8 BYTES</span><i></i><span>CONTINUOUS-TIME EVENT CORE</span><i></i><span>GATEDDELTANET EXPRESSION PLANE</span><i></i><span>ONLINE STRUCTURAL GROWTH</span><i></i><span>260K · 4.84M PARAMS</span><i></i><span>TAIJI EVENT GRAPH V8</span><i></i>
+        <span>RAW UTF-8 BYTES</span><i></i><span>CONTINUOUS-TIME EVENT CORE</span><i></i><span>GATEDDELTANET EXPRESSION PLANE</span><i></i><span>ONLINE STRUCTURAL GROWTH</span><i></i><span>547K · 8.35M PARAMS</span><i></i><span>TAIJI EVENT GRAPH V8</span><i></i>
+        <span>RAW UTF-8 BYTES</span><i></i><span>CONTINUOUS-TIME EVENT CORE</span><i></i><span>GATEDDELTANET EXPRESSION PLANE</span><i></i><span>ONLINE STRUCTURAL GROWTH</span><i></i><span>547K · 8.35M PARAMS</span><i></i><span>TAIJI EVENT GRAPH V8</span><i></i>
       </div>
     </div>
 
@@ -816,8 +816,8 @@ W_out 对半</code><h4 data-i18n="ker.eq3.h4">P 侧信用反对称分裂</h4><p 
       </div>
 
       <div class="current-target reveal">
-        <div class="is-current"><span data-i18n="ker.cur.span">当前已落位 / IMPLEMENTED</span><h4 data-i18n="ker.cur.h4">V8 自含实现 · 260k 里程碑 · 公开权重</h4><p data-i18n="ker.cur.p">从 1.21M 语料解析种子出发，经本地 CPU 训练到 3.66M，再上 Colab L4 续训至 4.84M（260,160 步）：期间 3 次在线生长，0 罚分 0 锁轴，182/182 单元未饱和，val_v10 由零样本 2.1286 降至 1.8244 bpb。权重已作为 GitHub Release 公开。</p></div>
-        <div><span data-i18n="ker.tgt.span">未竟目标 / RESEARCH TARGET</span><h4 data-i18n="ker.tgt.h4">开放对话泛化、可靠推理与跨数量级生长</h4><p data-i18n="ker.tgt.p">4.84M 是用于研究在线结构生长与多时间尺度动力学的研究型检查点，不是可用的通用对话模型：开放域中文对话、稳定多步推理、超出 1024 字节窗口的长程泛化，以及 10M–30M+ 的跨数量级生长仍在进行中。</p></div>
+        <div class="is-current"><span data-i18n="ker.cur.span">当前已落位 / IMPLEMENTED</span><h4 data-i18n="ker.cur.h4">V8 自含实现 · 547k 主线 · 公开权重</h4><p data-i18n="ker.cur.p">从 1.21M 语料解析种子出发，经本地 CPU（3.66M）、Colab L4（4.84M @ 260k）、Colab T4 与魔搭 Stage 3 冷却续训至 8.35M（547,217 步）：累计 50 次在线生长（覆盖 7 轴），0 轴锁定，val_v10 降至 1.7042 bpb，gap_219 复制增益升至 +0.6733。权重已作为 Latest Release 公开。</p></div>
+        <div><span data-i18n="ker.tgt.span">未竟目标 / RESEARCH TARGET</span><h4 data-i18n="ker.tgt.h4">开放对话泛化、可靠推理与跨数量级生长</h4><p data-i18n="ker.tgt.p">8.35M 是用于研究在线结构生长与多时间尺度动力学的研究型检查点，不是可用的通用对话模型：开放域中文对话、稳定多步推理、超出 1024 字节窗口的长程泛化，以及 10M–30M+ 的跨数量级生长仍在进行中。</p></div>
       </div>
     </section>
 
@@ -826,7 +826,7 @@ W_out 对半</code><h4 data-i18n="ker.eq3.h4">P 侧信用反对称分裂</h4><p 
         <div class="progress-heading reveal">
           <div>
             <p class="eyebrow">04 · RESEARCH PROGRESS</p>
-            <h2 data-i18n-html="prog.h2">从 1.21M 种子，<br>到 4.84M 的在线生长。</h2>
+            <h2 data-i18n-html="prog.h2">从 1.21M 种子，<br>到 8.35M 的在线生长。</h2>
           </div>
           <p data-i18n="prog.lead">下面每个数字都来自仓库内的训练与评测记录，而不是能力宣称。V8 是一条单一连续谱系：不重启、不丢弃记忆，在持续训练中扩增异构容量。</p>
         </div>
@@ -861,6 +861,14 @@ W_out 对半</code><h4 data-i18n="ker.eq3.h4">P 侧信用反对称分裂</h4><p 
             <div class="milestone-body">
               <p data-i18n="prog.m4.p">对 best_v8.pt 做逐项消融：置零新长出的第 6 个总线头，val_v10 恶化 +0.2642；置零第 4 层表达层恶化 +0.4567；截断新扩出的窗口尾部，gap_147 复制增益由 +0.6866 骤降至 +0.1952（−71.6%）。</p>
               <ul><li data-i18n="prog.m4.i1">bus_head[5] → 0：val_v10 +0.2642 · val_v9_clean +0.2195</li><li data-i18n="prog.m4.i2">expr_layer[3] → 0：val_v10 +0.4567</li><li data-i18n="prog.m4.i3">serial_stage[3] 双向扰动均变差：+0.0364 / +0.1051</li></ul>
+            </div>
+          </article>
+
+          <article class="milestone">
+            <div class="milestone-date"><span>2026-12-19 → 12-31</span><strong data-i18n="prog.m5.t">547k 里程碑与 8.35M 公开权重</strong></div>
+            <div class="milestone-body">
+              <p data-i18n="prog.m5.p">延续同一谱系完成 Colab T4（v12.1 均衡中文续训）与魔搭 A10/ROCm Stage 3 冷却，累计完成 50 次在线结构生长（覆盖 7 轴，0 轴锁定）：总线 224、单元 202、表达层 5、串行阶段 5、工作记忆窗口 128。</p>
+              <ul><li data-i18n="prog.m5.i1">8.35M @ 547,217 步（v8-547k-8.35m Release）</li><li data-i18n="prog.m5.i2">val_primary(v12.1) = 1.8218 · val_v10 = 1.7042 bpb</li><li data-i18n="prog.m5.i3">gap_75 +0.8375 · gap_147 +0.7035 · gap_219 +0.6733</li></ul>
             </div>
           </article>
         </div>
@@ -1013,7 +1021,7 @@ W_out 对半</code><h4 data-i18n="ker.eq3.h4">P 侧信用反对称分裂</h4><p 
         </div>
         <ol class="boundary-list">
           <li><span>01</span><div><strong data-i18n="bnd.1.s">被证明的是“能长且承重”，不是“变强”</strong><p data-i18n="bnd.1.p">260k 的在线生长与逐项消融证明：新长出的总线头、表达层与窗口尾部都在真实承重，置零它们会让验证损失与复制增益显著恶化。它不构成能力跃升的证据，也不代表多轴生长在更大规模上必然有效。</p></div></li>
-          <li><span>02</span><div><strong data-i18n="bnd.2.s">4.84M 不是通用对话模型</strong><p data-i18n="bnd.2.p">它是用于研究在线结构生长与多时间尺度动力学的研究型检查点：开放域中文对话、稳定多步推理、超出 1024 字节窗口的长程泛化，以及 10M–30M+ 的跨数量级生长都仍在进行中。</p></div></li>
+          <li><span>02</span><div><strong data-i18n="bnd.2.s">8.35M 不是通用对话模型</strong><p data-i18n="bnd.2.p">它是用于研究在线结构生长与多时间尺度动力学的研究型检查点：开放域中文对话、稳定多步推理、超出 1024 字节窗口的长程泛化，以及 10M–30M+ 的跨数量级生长都仍在进行中。</p></div></li>
           <li><span>03</span><div><strong data-i18n="bnd.3.s">一次真实的失败也被完整记录</strong><p data-i18n="bnd.3.p">在 260k 基础上做 6,056 步 Route A 隔离微调：混入约 10% 干净代码把 python_code 探针压低 0.4540 bpb，但重复摄入模板化合成算术题导致 math_logic 由 1.4821 恶化到 2.0205，并让 val_v10 由 1.8244 回升到 1.8804。主线因此回退至 260k，并在 v11 长训语料中清除模板化算术数据。</p></div></li>
           <li><span>04</span><div><strong data-i18n="bnd.4.s">世界事实不可逆，模型不能假装回滚</strong><p data-i18n="bnd.4.p">台账禁止对已执行的外部动作做伪回滚，迟到与超窗事件显式降级为重新核验；所有能力表述以实际源码与可复现读数为准。</p></div></li>
         </ol>
@@ -1025,20 +1033,20 @@ W_out 对半</code><h4 data-i18n="ker.eq3.h4">P 侧信用反对称分裂</h4><p 
         <div class="start-copy reveal">
           <p class="eyebrow">11 · BEGIN WITH SEED</p>
           <h2 data-i18n-html="start.h2">下载公开权重，<br><em>一分钟复现评测。</em></h2>
-          <p data-i18n-html="start.p">4.84M 的 <code>best_v8.pt</code> 已作为 GitHub Release 公开（56.77 MB），无需私有训练语料即可在 CPU 上跑内置的复制增益、领域探针、证据检索与字节级生成评测。</p>
+          <p data-i18n-html="start.p">8.35M 的 <code>best_v8.pt</code> 已作为 GitHub Release 公开（90.09 MiB / 94.46 MB），无需私有训练语料即可在 CPU 上跑内置的复制增益、领域探针、证据检索与字节级生成评测。</p>
         </div>
         <div class="code-card reveal">
           <div class="code-top"><span>v8_quick_start.py</span><button data-i18n="start.copy" class="copy-button" type="button" id="copy-code">复制代码</button></div>
           <pre id="code-sample"><code data-i18n-html="manual.start.code"><span class="code-green">import</span> torch
 <span class="code-green">from</span> taiji.v8 <span class="code-green">import</span> TaijiEventGraphV8
 
-ck = torch.load(<span class="code-orange">"data/v8_stage1_l4_v10/best_v8.pt"</span>,
+ck = torch.load(<span class="code-orange">"data/v8_stage1_ms_s3_cool/best_v8.pt"</span>,
                 map_location=<span class="code-orange">"cpu"</span>, weights_only=<span class="code-orange">False</span>)
 model = TaijiEventGraphV8.from_capsule(ck[<span class="code-orange">"capsule"</span>], device=<span class="code-orange">"cpu"</span>).eval()
 <span class="code-green">print</span>(model.topology_summary())
 
-<span class="code-muted"># 4.84M @ 260,160：bus 192 / units 182 / window 96</span></code></pre>
-          <p data-i18n="start.note" class="code-note">需要 Python 3.12+ 与 PyTorch；权重从 v8-260k-4.84m Release 下载，语料不随 Git 分发。示例展示模型加载与拓扑摘要，不构成开放对话能力签署。</p>
+<span class="code-muted"># 8.35M @ 547,217：bus 224 / units 202 / window 128</span></code></pre>
+          <p data-i18n="start.note" class="code-note">需要 Python 3.12+ 与 PyTorch；权重从 v8-547k-8.35m Release 下载，语料不随 Git 分发。示例展示模型加载与拓扑摘要，不构成开放对话能力签署。</p>
         </div>
       </div>
     </section>
@@ -1047,7 +1055,7 @@ model = TaijiEventGraphV8.from_capsule(ck[<span class="code-orange">"capsule"</s
   <footer class="site-footer">
     <div class="footer-inner shell">
       <a class="footer-brand" href="#top"><img src="seed-mark-color.svg" alt="" width="25" height="25">SEED</a>
-      <span data-i18n-html="ftr.brand">态极原生认知模型的运行时 · © <span id="year">2026</span> Seed · 内容对应仓库 2026-12-21 状态</span>
+      <span data-i18n-html="ftr.brand">态极原生认知模型的运行时 · © <span id="year">2026</span> Seed · 内容对应仓库 2026-12-31 状态</span>
       <div class="footer-links"><a data-i18n="ftr.positioning" href="#positioning">项目定位</a><a data-i18n="nav.progress" href="#progress">研究进展</a><a href="https://github.com/liulang5945-netizen/Seed" target="_blank" rel="noreferrer">GitHub ↗</a><a data-i18n="ftr.top" href="#top">回到顶部 ↑</a></div>
     </div>
   </footer>

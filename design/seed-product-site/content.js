@@ -13,12 +13,12 @@ window.SITE_CONTENT = {
     zh: {
       title: "Seed × 态极 — 让智能继续生长",
       description:
-        "Seed 为态极（Taiji）原生字节级认知模型提供运行时、训练协议与因果评测套件。V8 事件图在 260k 步自然生长到 4.84M 参数，3 次在线结构生长零罚分、182/182 单元未饱和，并已公开权重。",
+        "Seed 为态极（Taiji）原生字节级认知模型提供运行时、训练协议与因果评测套件。V8 事件图在 547k 步自然生长到 8.35M 参数，累计 50 次在线结构生长、0 轴锁定，并已公开权重。",
     },
     en: {
       title: "Seed × Taiji — Let intelligence keep growing",
       description:
-        "Seed provides the runtime, training protocols and causal evaluation suite for the Taiji native byte-level cognitive model. The V8 event graph grew on its own to 4.84M parameters over 260k steps, with three online structural growths, zero penalty, 182/182 units unsaturated, and public weights.",
+        "Seed provides the runtime, training protocols and causal evaluation suite for the Taiji native byte-level cognitive model. The V8 event graph grew on its own to 8.35M parameters over 547k steps, with 50 online structural growths, 0 locked axes, and public weights.",
     },
   },
 
@@ -56,8 +56,8 @@ window.SITE_CONTENT = {
       en: 'GitHub repository <span aria-hidden="true">↗</span>',
     },
     "ftr.brand": {
-      zh: "态极原生认知模型的运行时 · © 2026 Seed · 内容对应仓库 2026-12-21 状态",
-      en: 'Runtime for the Taiji native cognitive model · © <span id="year">2026</span> Seed · content matches the repository as of 2026-12-21',
+      zh: "态极原生认知模型的运行时 · © 2026 Seed · 内容对应仓库 2026-12-31 状态",
+      en: 'Runtime for the Taiji native cognitive model · © <span id="year">2026</span> Seed · content matches the repository as of 2026-12-31',
     },
     "ftr.positioning": { zh: "项目定位", en: "What this is" },
     "ftr.top": { zh: "回到顶部 ↑", en: "Back to top ↑" },
@@ -84,8 +84,8 @@ window.SITE_CONTENT = {
       en: 'What this project is <span aria-hidden="true">→</span>',
     },
     "hero.note": {
-      zh: "MIT + NO CLAUDE（MITNC-1.0）· 主线 taiji/v8 · 260k 步自然生长至 4.84M 参数，权重已公开",
-      en: '<span class="status-dot"></span>MIT + NO CLAUDE (MITNC-1.0) · mainline <code>taiji/v8</code> · grew on its own to 4.84M parameters over 260k steps, weights released',
+      zh: "MIT + NO CLAUDE（MITNC-1.0）· 主线 taiji/v8 · 547k 步自然生长至 8.35M 参数，权重已公开",
+      en: '<span class="status-dot"></span>MIT + NO CLAUDE (MITNC-1.0) · mainline <code>taiji/v8</code> · grew on its own to 8.35M parameters over 547k steps, weights released',
     },
     "hero.node.a": { zh: "字节器官", en: "Byte organ" },
     "hero.node.b": { zh: "事件核", en: "Event core" },
@@ -104,24 +104,24 @@ window.SITE_CONTENT = {
       en: "Causal depthwise convolution + Chunkwise-WY GatedDeltaNet expression plane",
     },
     "hero.feed.4": {
-      zh: "训练中在线生长 3 次 · 0 罚分 · 0 轴锁定",
-      en: "Three online growths during training · 0 penalties · 0 axis locks",
+      zh: "训练中在线生长 50 次 · 覆盖 7 轴 · 0 轴锁定",
+      en: "50 online growths during training · 7 axes · 0 locked axes",
     },
     "hero.stat.1": {
-      zh: "参数 @ 260,160 步（1.21M 语料解析种子起步）",
-      en: "parameters @ step 260,160 (grown from a 1.21M corpus-analytic seed)",
+      zh: "参数 @ 547,217 步（1.21M 语料解析种子起步）",
+      en: "parameters @ step 547,217 (grown from a 1.21M corpus-analytic seed)",
     },
     "hero.stat.2": {
-      zh: "次在线结构生长（总线 160→192 · 单元 176→182 · 窗口 64→96）",
-      en: "online structural growths (bus 160→192 · units 176→182 · window 64→96)",
+      zh: "次在线结构生长（7 轴扩增 · 0 轴锁定）",
+      en: "online structural growths (7 axes expanded · 0 locked axes)",
     },
     "hero.stat.3": {
-      zh: "/182 单元保持未饱和（mean tanh′ = 0.802–0.882）",
-      en: "/182 units stay unsaturated (mean tanh′ = 0.802–0.882)",
+      zh: "工作记忆窗口（gap_219 复制增益 +0.6733）",
+      en: "working-memory window (gap_219 copy gain +0.6733)",
     },
     "hero.stat.4": {
-      zh: "val_v10 bpb（seq 128→1024 单调降至 1.7482）",
-      en: "val_v10 bpb (monotonically down to 1.7482 from seq 128→1024)",
+      zh: "val_v10 bpb（较 260k 的 1.8244 降至 1.7042）",
+      en: "val_v10 bpb (down from 1.8244 at 260k to 1.7042)",
     },
 
     /* ---- 01 项目定位 ---- */
@@ -440,12 +440,12 @@ window.SITE_CONTENT = {
     },
     "ker.cur.span": { zh: "当前已落位 / IMPLEMENTED", en: "Implemented today / IMPLEMENTED" },
     "ker.cur.h4": {
-      zh: "V8 自含实现 · 260k 里程碑 · 公开权重",
-      en: "Self-contained V8 · 260k milestone · public weights",
+      zh: "V8 自含实现 · 547k 主线 · 公开权重",
+      en: "Self-contained V8 · 547k mainline · public weights",
     },
     "ker.cur.p": {
-      zh: "从 1.21M 语料解析种子出发，经本地 CPU 训练到 3.66M，再上 Colab L4 续训至 4.84M（260,160 步）：期间 3 次在线生长，0 罚分 0 锁轴，182/182 单元未饱和，val_v10 由零样本 2.1286 降至 1.8244 bpb。权重已作为 GitHub Release 公开。",
-      en: "Starting from a 1.21M corpus-analytic seed, trained on local CPU to 3.66M and then continued on Colab L4 to 4.84M (step 260,160): three online growths, 0 penalties and 0 axis locks, 182/182 units unsaturated, and val_v10 down from 2.1286 zero-shot to 1.8244 bpb. The weights are published as a GitHub Release.",
+      zh: "从 1.21M 语料解析种子出发，经本地 CPU（3.66M）、Colab L4（4.84M @ 260k）、Colab T4 与魔搭 Stage 3 冷却续训至 8.35M（547,217 步）：累计 50 次在线生长（覆盖 7 轴），0 轴锁定，val_v10 降至 1.7042 bpb，gap_219 复制增益升至 +0.6733。权重已作为 Latest Release 公开。",
+      en: "Starting from a 1.21M corpus-analytic seed, continuing through local CPU (3.66M), Colab L4 (4.84M @ 260k), Colab T4 and ModelScope Stage 3 cooling to 8.35M (step 547,217): 50 online growths across 7 axes, 0 locked axes, val_v10 down to 1.7042 bpb, and gap_219 copy gain up to +0.6733. The weights are published as the Latest GitHub Release.",
     },
     "ker.tgt.span": { zh: "未竟目标 / RESEARCH TARGET", en: "Open target / RESEARCH TARGET" },
     "ker.tgt.h4": {
@@ -453,14 +453,14 @@ window.SITE_CONTENT = {
       en: "Open-domain dialogue, reliable reasoning and cross-order growth",
     },
     "ker.tgt.p": {
-      zh: "4.84M 是用于研究在线结构生长与多时间尺度动力学的研究型检查点，不是可用的通用对话模型：开放域中文对话、稳定多步推理、超出 1024 字节窗口的长程泛化，以及 10M–30M+ 的跨数量级生长仍在进行中。",
-      en: "The 4.84M checkpoint is a research checkpoint for studying online structural growth and multi-timescale dynamics, not a usable general chat model: open-domain Chinese dialogue, reliable multi-step reasoning, long-range generalisation beyond the 1024-byte window, and cross-order growth to 10M–30M+ are all still in progress.",
+      zh: "8.35M 是用于研究在线结构生长与多时间尺度动力学的研究型检查点，不是可用的通用对话模型：开放域中文对话、稳定多步推理、超出 1024 字节窗口的长程泛化，以及 10M–30M+ 的跨数量级生长仍在进行中。",
+      en: "The 8.35M checkpoint is a research checkpoint for studying online structural growth and multi-timescale dynamics, not a usable general chat model: open-domain Chinese dialogue, reliable multi-step reasoning, long-range generalisation beyond the 1024-byte window, and cross-order growth to 10M–30M+ are all still in progress.",
     },
 
     /* ---- 04 研究进展 ---- */
     "prog.h2": {
-      zh: "从 1.21M 种子，到 4.84M 的在线生长。",
-      en: "From a 1.21M seed<br>to 4.84M grown online.",
+      zh: "从 1.21M 种子，到 8.35M 的在线生长。",
+      en: "From a 1.21M seed<br>to 8.35M grown online.",
     },
     "prog.lead": {
       zh: "下面每个数字都来自仓库内的训练与评测记录，而不是能力宣称。V8 是一条单一连续谱系：不重启、不丢弃记忆，在持续训练中扩增异构容量。",
@@ -531,6 +531,26 @@ window.SITE_CONTENT = {
     "prog.m4.i3": {
       zh: "serial_stage[3] 双向扰动均变差：+0.0364 / +0.1051",
       en: "serial_stage[3] worsens under both perturbations: +0.0364 / +0.1051",
+    },
+    "prog.m5.t": {
+      zh: "547k 里程碑与 8.35M 公开权重",
+      en: "547k milestone and 8.35M public weights",
+    },
+    "prog.m5.p": {
+      zh: "延续同一谱系完成 Colab T4（v12.1 均衡中文续训）与魔搭 A10/ROCm Stage 3 冷却，累计完成 50 次在线结构生长（覆盖 7 轴，0 轴锁定）：总线 224、单元 202、表达层 5、串行阶段 5、工作记忆窗口 128。",
+      en: "Continuing the same lineage through Colab T4 (v12.1 balanced Chinese continuation) and ModelScope A10/ROCm Stage 3 cooling reached 50 online structural growths across 7 axes with 0 locked axes: bus 224, units 202, expression layers 5, serial stages 5, and working-memory window 128.",
+    },
+    "prog.m5.i1": {
+      zh: "8.35M @ 547,217 步（v8-547k-8.35m Release）",
+      en: "8.35M @ step 547,217 (v8-547k-8.35m Release)",
+    },
+    "prog.m5.i2": {
+      zh: "val_primary(v12.1) = 1.8218 · val_v10 = 1.7042 bpb",
+      en: "val_primary(v12.1) = 1.8218 · val_v10 = 1.7042 bpb",
+    },
+    "prog.m5.i3": {
+      zh: "gap_75 +0.8375 · gap_147 +0.7035 · gap_219 +0.6733",
+      en: "gap_75 +0.8375 · gap_147 +0.7035 · gap_219 +0.6733",
     },
     "prog.note": {
       zh: "口径说明：以上为仓库 2026-12 的记录。生长收益目前只在语言建模损失与上下文复制上被确认，它证明的是“结构可以在线零扰动地长出来并真正承重”，不等于模型能力发生了可外推的跃升。",
@@ -708,7 +728,7 @@ window.SITE_CONTENT = {
       zh: "260k 的在线生长与逐项消融证明：新长出的总线头、表达层与窗口尾部都在真实承重，置零它们会让验证损失与复制增益显著恶化。它不构成能力跃升的证据，也不代表多轴生长在更大规模上必然有效。",
       en: "The 260k online growth and the term-by-term ablation show that the newly grown bus head, expression layer and window tail all really carry load — zeroing them significantly worsens validation loss and copy gain. It is not evidence of a capability leap, and it does not mean multi-axis growth necessarily works at larger scale.",
     },
-    "bnd.2.s": { zh: "4.84M 不是通用对话模型", en: "The 4.84M checkpoint is not a general chat model" },
+    "bnd.2.s": { zh: "8.35M 不是通用对话模型", en: "The 8.35M checkpoint is not a general chat model" },
     "bnd.2.p": {
       zh: "它是用于研究在线结构生长与多时间尺度动力学的研究型检查点：开放域中文对话、稳定多步推理、超出 1024 字节窗口的长程泛化，以及 10M–30M+ 的跨数量级生长都仍在进行中。",
       en: "It is a research checkpoint for studying online structural growth and multi-timescale dynamics: open-domain Chinese dialogue, reliable multi-step reasoning, long-range generalisation beyond the 1024-byte window, and cross-order growth to 10M–30M+ are all still in progress.",
@@ -733,17 +753,17 @@ window.SITE_CONTENT = {
       en: "Download the public weights,<br><em>and reproduce the evaluation in a minute.</em>",
     },
     "start.p": {
-      zh: "4.84M 的 best_v8.pt 已作为 GitHub Release 公开（56.77 MB），无需私有训练语料即可在 CPU 上跑内置的复制增益、领域探针、证据检索与字节级生成评测。",
-      en: "The 4.84M <code>best_v8.pt</code> is published as a GitHub Release (56.77 MB); no private training corpus is needed to run the built-in copy-gain, domain-probe, evidence-retrieval and byte-level generation evaluation on CPU.",
+      zh: "8.35M 的 best_v8.pt 已作为 GitHub Release 公开（90.09 MiB / 94.46 MB），无需私有训练语料即可在 CPU 上跑内置的复制增益、领域探针、证据检索与字节级生成评测。",
+      en: "The 8.35M <code>best_v8.pt</code> is published as a GitHub Release (90.09 MiB / 94.46 MB); no private training corpus is needed to run the built-in copy-gain, domain-probe, evidence-retrieval and byte-level generation evaluation on CPU.",
     },
     "start.copy": { zh: "复制代码", en: "Copy code" },
     "manual.start.code": {
-      zh: "torch taiji.v8 TaijiEventGraphV8 ck = torch.load(, map_location=, weights_only=) model = TaijiEventGraphV8.from_capsule(ck[], device=).eval() print(model.topology_summary()) # 4.84M @ 260,160：bus 192 / units 182 / window 96",
-      en: 'import torch\nfrom taiji.v8 import TaijiEventGraphV8\n\nck = torch.load("data/v8_stage1_l4_v10/best_v8.pt",\n                map_location="cpu", weights_only=False)\nmodel = TaijiEventGraphV8.from_capsule(ck["capsule"], device="cpu").eval()\nprint(model.topology_summary())\n# 4.84M @ 260,160: bus 192 / units 182 / window 96',
+      zh: "torch taiji.v8 TaijiEventGraphV8 ck = torch.load(, map_location=, weights_only=) model = TaijiEventGraphV8.from_capsule(ck[], device=).eval() print(model.topology_summary()) # 8.35M @ 547,217：bus 224 / units 202 / window 128",
+      en: 'import torch\nfrom taiji.v8 import TaijiEventGraphV8\n\nck = torch.load("data/v8_stage1_ms_s3_cool/best_v8.pt",\n                map_location="cpu", weights_only=False)\nmodel = TaijiEventGraphV8.from_capsule(ck["capsule"], device="cpu").eval()\nprint(model.topology_summary())\n# 8.35M @ 547,217: bus 224 / units 202 / window 128',
     },
     "start.note": {
-      zh: "需要 Python 3.12+ 与 PyTorch；权重从 v8-260k-4.84m Release 下载，语料不随 Git 分发。示例展示模型加载与拓扑摘要，不构成开放对话能力签署。",
-      en: "Requires Python 3.12+ and PyTorch; weights come from the v8-260k-4.84m Release and corpora are not distributed with Git. The example shows model loading and the topology summary; it is not a sign-off on open-domain dialogue.",
+      zh: "需要 Python 3.12+ 与 PyTorch；权重从 v8-547k-8.35m Release 下载，语料不随 Git 分发。示例展示模型加载与拓扑摘要，不构成开放对话能力签署。",
+      en: "Requires Python 3.12+ and PyTorch; weights come from the v8-547k-8.35m Release and corpora are not distributed with Git. The example shows model loading and the topology summary; it is not a sign-off on open-domain dialogue.",
     },
   },
 
@@ -805,7 +825,7 @@ window.SITE_CONTENT = {
         title: "检查点保存的不只是权重，而是全部控制器状态",
         description:
           "模型以胶囊形式整体存取：拓扑、参数、活跃孪生对注册表、软冷却计数、平台期统计与全池修剪账本全部序列化（INV-2）。恢复后可直接续训，优化器状态与生长节拍保持连续；窗口尾部按 EMA 逐步解冻，避免扩窗瞬间的读数跳变。",
-        code: "ck = torch.load(\"best_v8.pt\", map_location=\"cpu\", weights_only=False)\nmodel = TaijiEventGraphV8.from_capsule(ck[\"capsule\"], device=\"cpu\").eval()\nprint(model.topology_summary())   # 4.84M @ 260,160：bus 192 / units 182 / window 96",
+        code: "ck = torch.load(\"best_v8.pt\", map_location=\"cpu\", weights_only=False)\nmodel = TaijiEventGraphV8.from_capsule(ck[\"capsule\"], device=\"cpu\").eval()\nprint(model.topology_summary())   # 8.35M @ 547,217：bus 224 / units 202 / window 128",
         facts: ["胶囊整体存取", "含孪生与冷却状态", "恢复后可直接续训"],
         source: "taiji/v8/model.py",
       },
@@ -867,7 +887,7 @@ window.SITE_CONTENT = {
         title: "A checkpoint stores far more than weights: the whole controller state",
         description:
           "The model is stored and restored as one capsule: topology, parameters, the active twin-pair registry, soft-cooldown counters, plateau statistics and the full-pool pruning ledger are all serialised (INV-2). Restoring lets training resume directly, with optimiser state and growth cadence intact; the window tail thaws by EMA so widening never causes a reading jump.",
-        code: "ck = torch.load(\"best_v8.pt\", map_location=\"cpu\", weights_only=False)\nmodel = TaijiEventGraphV8.from_capsule(ck[\"capsule\"], device=\"cpu\").eval()\nprint(model.topology_summary())   # 4.84M @ 260,160: bus 192 / units 182 / window 96",
+        code: "ck = torch.load(\"best_v8.pt\", map_location=\"cpu\", weights_only=False)\nmodel = TaijiEventGraphV8.from_capsule(ck[\"capsule\"], device=\"cpu\").eval()\nprint(model.topology_summary())   # 8.35M @ 547,217: bus 224 / units 202 / window 128",
         facts: ["stored as one capsule", "includes twin and cooldown state", "resumes training directly"],
         source: "taiji/v8/model.py",
       },
