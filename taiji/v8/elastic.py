@@ -97,16 +97,37 @@ class PrefixEnergyTracker:
                 self.ratios[int(k)] = max(1e-3, min(1.0, float(v)))
 
 
+def _mark_dynamic_dim(t: torch.Tensor, dim: int) -> None:
+    d_idx = dim if dim >= 0 else t.ndim + dim
+    if d_idx < 0 or d_idx >= t.ndim or int(t.shape[d_idx]) < 2:
+        return
+    dynamo = getattr(torch, "_dynamo", None)
+    if dynamo is None:
+        return
+    maybe_fn = getattr(dynamo, "maybe_mark_dynamic", None)
+    if callable(maybe_fn):
+        maybe_fn(t, d_idx)
+        return
+    mark_fn = getattr(dynamo, "mark_dynamic", None)
+    if callable(mark_fn):
+        mark_fn(t, d_idx)
+
+
 def scale_floor_norm_v7(
     x: torch.Tensor,
     *,
     d_ref: float,
     energy_ratio: float = 1.0,
     floor: float = 1e-3,
+    inv_eff_d: torch.Tensor | float | None = None,
 ) -> torch.Tensor:
     """Expansion- and prefix-energy-invariant RMS norm anchored to `d_ref * rho_b`."""
-    inv_eff_d = 1.0 / max(1.0, float(d_ref) * max(1e-3, min(1.0, float(energy_ratio))))
-    return x * torch.rsqrt((x * x).sum(dim=-1, keepdim=True) * inv_eff_d + (floor * floor))
+    scale: torch.Tensor | float = (
+        inv_eff_d
+        if inv_eff_d is not None
+        else (1.0 / max(1.0, float(d_ref) * max(1e-3, min(1.0, float(energy_ratio)))))
+    )
+    return x * torch.rsqrt((x * x).sum(dim=-1, keepdim=True) * scale + (floor * floor))
 
 
 def bound_vec_v7(x: torch.Tensor, *, energy_ratio: float = 1.0) -> torch.Tensor:
@@ -301,8 +322,9 @@ class V7SerialResidualBlock(nn.Module):
         dead_mask: torch.Tensor | None,
         d_ref: float,
         energy_ratio: float,
+        inv_eff_d: torch.Tensor | None = None,
     ) -> torch.Tensor:
-        xn = scale_floor_norm_v7(x, d_ref=d_ref, energy_ratio=energy_ratio)
+        xn = scale_floor_norm_v7(x, d_ref=d_ref, energy_ratio=energy_ratio, inv_eff_d=inv_eff_d)
         h = F.silu(F.linear(xn, w_gate_w, w_gate_b)) * F.linear(xn, w_up_w, w_up_b)
         delta = F.linear(h, w_down_w, w_down_b)
         if isinstance(gate, torch.Tensor) or float(gate) != 1.0:
@@ -350,20 +372,70 @@ class V7SerialResidualBlock(nn.Module):
             w_down_w = self.w_down.weight[:d_a, :h_a]
             w_down_b = None if self.w_down.bias is None else self.w_down.bias[:d_a]
 
-        compiled_fn = (
-            getattr(self, "_compiled_ffn_fn", None)
-            if (
-                full_width
-                and bus_gate_vec is None
-                and dead_mask is None
-                and not isinstance(gate, torch.Tensor)
+        use_tensor_scalars = full_width and bus_gate_vec is None and dead_mask is None
+        compiled_fn = getattr(self, "_compiled_ffn_fn", None) if use_tensor_scalars else None
+        if use_tensor_scalars:
+            inv_eff_d_val = 1.0 / max(1.0, float(d_ref) * max(1e-3, min(1.0, float(energy_ratio))))
+            inv_eff_d_t = x.new_full((), inv_eff_d_val, dtype=torch.float32)
+            gate_t = (
+                gate.to(device=x.device, dtype=torch.float32)
+                if isinstance(gate, torch.Tensor)
+                else x.new_full((), float(gate), dtype=torch.float32)
             )
-            else None
-        )
-        body_fn = compiled_fn or self._swiglu_body
+            if compiled_fn is not None:
+                w_gate_v = w_gate_w.view_as(w_gate_w)
+                w_up_v = w_up_w.view_as(w_up_w)
+                w_down_v = w_down_w.view_as(w_down_w)
+                w_gate_bv = None if w_gate_b is None else w_gate_b.view_as(w_gate_b)
+                w_up_bv = None if w_up_b is None else w_up_b.view_as(w_up_b)
+                w_down_bv = None if w_down_b is None else w_down_b.view_as(w_down_b)
+                _mark_dynamic_dim(x, -2)
+                _mark_dynamic_dim(w_gate_v, 0)
+                _mark_dynamic_dim(w_up_v, 0)
+                _mark_dynamic_dim(w_down_v, 1)
+                if w_gate_bv is not None:
+                    _mark_dynamic_dim(w_gate_bv, 0)
+                if w_up_bv is not None:
+                    _mark_dynamic_dim(w_up_bv, 0)
+                return cast(
+                    torch.Tensor,
+                    compiled_fn(
+                        x,
+                        w_gate_v,
+                        w_gate_bv,
+                        w_up_v,
+                        w_up_bv,
+                        w_down_v,
+                        w_down_bv,
+                        gate_t,
+                        None,
+                        None,
+                        0.0,
+                        1.0,
+                        inv_eff_d_t,
+                    ),
+                )
+            return cast(
+                torch.Tensor,
+                self._swiglu_body(
+                    x,
+                    w_gate_w,
+                    w_gate_b,
+                    w_up_w,
+                    w_up_b,
+                    w_down_w,
+                    w_down_b,
+                    gate_t,
+                    None,
+                    None,
+                    0.0,
+                    1.0,
+                    inv_eff_d_t,
+                ),
+            )
         return cast(
             torch.Tensor,
-            body_fn(
+            self._swiglu_body(
                 x,
                 w_gate_w,
                 w_gate_b,

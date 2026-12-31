@@ -354,10 +354,11 @@ class GatedDeltaNetRecurrence(nn.Module):
         q_scaled_all = exp_g.unsqueeze(-1) * q_c
         k_scaled_all = exp_tail_diff.unsqueeze(-1) * k_c
 
-        s_state = s0.to(dtype=k_c.dtype).reshape(bn, hd, hd)
+        scan_state_dt = torch.promote_types(k_c.dtype, exp_g_last.dtype)
+        s_state = s0.to(dtype=scan_state_dt).reshape(bn, hd, hd)
         if dead_mask is not None:
             head_alive_m = (
-                dead_mask.to(dtype=k_c.dtype).reshape(nh_a, hd).mean(dim=-1).view(1, nh_a, 1, 1)
+                dead_mask.to(dtype=scan_state_dt).reshape(nh_a, hd).mean(dim=-1).view(1, nh_a, 1, 1)
             )
             s_state = (s_state.view(bsz, nh_a, hd, hd) * head_alive_m).reshape(bn, hd, hd)
 
@@ -374,7 +375,7 @@ class GatedDeltaNetRecurrence(nn.Module):
             if s0_is_zero and ci == 0:
                 u_ci = u_list[0]
                 y_ci = torch.bmm(qk_list[0], u_ci)
-                s_state = torch.bmm(u_ci.transpose(1, 2), k_sc_list[0])
+                s_state = torch.bmm(u_ci.transpose(1, 2), k_sc_list[0]).to(dtype=scan_state_dt)
             else:
                 y_ci, s_state = scan_fn(
                     u_list[ci],

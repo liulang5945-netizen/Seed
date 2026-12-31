@@ -474,6 +474,7 @@ class V7EventGraphCore(nn.Module):
         r_mask: torch.Tensor | None = None,
         bus_gate_vec: torch.Tensor | None = None,
         dead_mask: torch.Tensor | None = None,
+        inv_eff_d: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Single unified EventJump step on `(G, B, ...)` shared by Stage-1 and live runtime."""
         bsz = int(H.shape[1])
@@ -483,7 +484,7 @@ class V7EventGraphCore(nn.Module):
         attn_scale = 1.0 / math.sqrt(float(hd))
 
         H_in = H if dead_mask is None else H * dead_mask
-        H_n = scale_floor_norm_v7(H_in, d_ref=d_ref, energy_ratio=energy_ratio)
+        H_n = scale_floor_norm_v7(H_in, d_ref=d_ref, energy_ratio=energy_ratio, inv_eff_d=inv_eff_d)
         K_st, V_st, q_h, ph = torch.bmm(H_n, KVQP_w).chunk(4, dim=-1)
         q_all = q_h + q_static_p
         if bus_gate_vec is not None:
@@ -591,10 +592,11 @@ class V7EventGraphCore(nn.Module):
         bsz, n_patches, d_a = u_patches.shape
         G = self.n_groups
         dev, dt = u_patches.device, u_patches.dtype
+        state_dt = torch.promote_types(dt, self.R.dtype)
         au, u_m, r_m, u_mask, r_mask = self._eff_limits(active_units)
 
         def _expand_batch_pad(t: torch.Tensor, target_w: int) -> torch.Tensor:
-            td = t.to(device=dev, dtype=dt)
+            td = t.to(device=dev, dtype=state_dt)
             if td.ndim == 1:
                 td = td.unsqueeze(0).expand(bsz, -1)
             td = td[..., :target_w]
@@ -606,7 +608,7 @@ class V7EventGraphCore(nn.Module):
             if dead_mask is not None:
                 H = H * dead_mask
         else:
-            H = torch.zeros(G, bsz, d_a, device=dev, dtype=dt)
+            H = torch.zeros(G, bsz, d_a, device=dev, dtype=state_dt)
 
         if init_z is not None:
             Z = torch.stack(
@@ -615,7 +617,7 @@ class V7EventGraphCore(nn.Module):
             if u_mask is not None:
                 Z = Z * u_mask
         else:
-            Z = torch.zeros(G, bsz, u_m, device=dev, dtype=dt)
+            Z = torch.zeros(G, bsz, u_m, device=dev, dtype=state_dt)
 
         if init_a is not None:
             A = torch.stack(
@@ -624,7 +626,7 @@ class V7EventGraphCore(nn.Module):
             if u_mask is not None:
                 A = A * u_mask
         else:
-            A = torch.zeros(G, bsz, u_m, device=dev, dtype=dt)
+            A = torch.zeros(G, bsz, u_m, device=dev, dtype=state_dt)
 
         # Hoist static projections outside loop as a single 2D GEMM over u_patches (B, N_p, d_a)
         w_qp_2d = (
@@ -694,7 +696,7 @@ class V7EventGraphCore(nn.Module):
         has_res = residual_groups is not None and len(residual_groups) > 0
         res_states = (
             [
-                torch.zeros(bsz, d_a, device=dev, dtype=dt)
+                torch.zeros(bsz, d_a, device=dev, dtype=state_dt)
                 for _ in cast(nn.ModuleList, residual_groups)
             ]
             if has_res
@@ -702,6 +704,9 @@ class V7EventGraphCore(nn.Module):
         )
         res_seq_steps: list[torch.Tensor] = []
         h_steps: list[torch.Tensor] = []
+
+        inv_eff_d_val = 1.0 / max(1.0, float(d_ref) * max(1e-3, min(1.0, float(energy_ratio))))
+        inv_eff_d_t = u_patches.new_full((), inv_eff_d_val, dtype=torch.float32)
 
         step_fn = getattr(self, "_compiled_step_patch_fn", None) or self.step_patch_batched
         chunk_len = max(1, int(self.grad_checkpoint_chunk))
@@ -737,6 +742,7 @@ class V7EventGraphCore(nn.Module):
                 r_m_t: torch.Tensor | None,
                 bg_v: torch.Tensor | None,
                 dm_t: torch.Tensor | None,
+                inv_d_t: torch.Tensor,
             ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
                 h_c, z_c, a_c = h_in, z_in, a_in
                 seg_h: list[torch.Tensor] = []
@@ -760,13 +766,14 @@ class V7EventGraphCore(nn.Module):
                         eta_s=eta_s_t,
                         u_m=u_m,
                         d_a=d_a,
-                        d_ref=d_ref,
-                        energy_ratio=energy_ratio,
+                        d_ref=0.0,
+                        energy_ratio=1.0,
                         res_delta=None,
                         u_mask=u_m_t,
                         r_mask=r_m_t,
                         bus_gate_vec=bg_v,
                         dead_mask=dm_t,
+                        inv_eff_d=inv_d_t,
                     )
                     seg_h.append(h_c)
                 return h_c, z_c, a_c, torch.stack(seg_h, dim=0)
@@ -798,6 +805,7 @@ class V7EventGraphCore(nn.Module):
                         r_mask,
                         bus_gate_vec,
                         dead_mask,
+                        inv_eff_d_t,
                         use_reentrant=False,
                         preserve_rng_state=False,
                     ),
@@ -813,8 +821,8 @@ class V7EventGraphCore(nn.Module):
                 if has_res:
                     assert residual_groups is not None
                     u_raw_p = u_patches[:, p_idx, :]
-                    res_sum = torch.zeros(bsz, d_a, device=dev, dtype=dt)
-                    res_d = torch.zeros(bsz, d_a, device=dev, dtype=dt)
+                    res_sum = torch.zeros(bsz, d_a, device=dev, dtype=state_dt)
+                    res_d = torch.zeros(bsz, d_a, device=dev, dtype=state_dt)
                     for r_idx, rg_mod in enumerate(residual_groups):
                         rg = cast(V7AdditiveResidualGroup, rg_mod)
                         nxt_rh, d_rh = rg.step(
@@ -852,13 +860,14 @@ class V7EventGraphCore(nn.Module):
                     eta_s=eta_s,
                     u_m=u_m,
                     d_a=d_a,
-                    d_ref=d_ref,
-                    energy_ratio=energy_ratio,
+                    d_ref=0.0,
+                    energy_ratio=1.0,
                     res_delta=res_delta,
                     u_mask=u_mask,
                     r_mask=r_mask,
                     bus_gate_vec=bus_gate_vec,
                     dead_mask=dead_mask,
+                    inv_eff_d=inv_eff_d_t,
                 )
                 h_steps.append(H)
 
